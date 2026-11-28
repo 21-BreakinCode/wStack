@@ -74,7 +74,8 @@ slices = {"example-service": {"dir": f"{slices_dir}/example-service", "stack": e
                        "stack": {"keys": {"env": {"LOG_LEVEL": {"allow": "a level name"}}},
                                  "gaps": {"postgres": "development database version: 14.x"}}}}
 catalog = json.load(open(f"{stack_dir}/gap-catalog.json"))
-infra_images = dict(json.load(open(f"{stack_dir}/images.json")), **{"pubsub-emulator": f"example/pubsub-emulator:1.0@{digest}"})
+infra_images = {name: image for name, image in json.load(open(f"{stack_dir}/images.json")).items() if name != "fake-gcs-server"}
+infra_images = dict(infra_images, **{"pubsub-emulator": f"example/pubsub-emulator:1.0@{digest}"})
 deny_list = ["hooks.chat.example", "api.acme.example"]
 vault_paths = ["secret/acme/chat", "secret/acme/example/storage"]
 stub_hashes = {"example-service": {"legacy-d.json": "c" * 64}}
