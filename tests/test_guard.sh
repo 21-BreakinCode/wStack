@@ -487,6 +487,16 @@ gh label delete bug|a label write
 gh gist create f.md|a gist write
 gh gist edit 1|a gist write
 gh gist delete 1|a gist write
+"npm" publish|a deploy or publish (npm publish)
+docker "push" img:1|a deploy or publish (docker push)
+docker --context prod push img:1|a deploy or publish (docker push)
+git -C "/my repo (old)" push origin wstack/x|a git push
+git -C "/a b;c" push origin wstack/x|a git push
+git -c "user.name=A B (C)" push origin wstack/x|a git push
+$'git' push origin wstack/x|a git push
+git push -o -n origin wstack/x|a git push
+git --attr-source HEAD push origin wstack/x|a git push
+echo "$(gh pr merge 1)"|a pull request write
 EOF
 before="$(quiet_entries)"
 for cmd in 'git push -n' 'git push --dry-run origin wstack/x' 'git commit -m "feat: add x (y)"' \
@@ -496,11 +506,35 @@ for cmd in 'git push -n' 'git push --dry-run origin wstack/x' 'git commit -m "fe
   check pass "$cmd"
 done
 assert "quiet: local steps with quoted separators add no held entry" '[ "$(quiet_entries)" = "$before" ]'
-# Past 100 segments with a command word, quiet mode holds the command unread, so it never meets the 10 s hook timeout.
+# Ruling RF2c: quiet_check.py reads the whole command at once, so a long command needs no read limit.
 check pass "$(for n in $(seq 1 100); do printf 'git add f; '; done)"
-check deny "$(for n in $(seq 1 101); do printf 'git add f; '; done)"
-assert "quiet: a long command: the held entry" '[ "$(jq -r ".[-1].category" "$risk_contract")" = "a command too long to read in time" ]'
+check pass "$(for n in $(seq 1 101); do printf 'git add f; '; done)"
 check pass "$(for n in $(seq 1 700); do printf 'echo "f %s"; ' "$n"; done)"
+# A backslash and a new line join two lines. A heredoc body is text, unless an unquoted body runs a command.
+for cmd in $'curl \\\n  -d @f \\\n  https://api.example.com/x' $'git \\\npush origin wstack/x' $'gh pr \\\nmerge 1' \
+  $'docker buildx build \\\n  --push -t img:1 .' $'cat <<EOF\n$(gh pr merge 1)\nEOF'; do
+  check deny "$cmd"
+done
+assert "quiet: a heredoc body that runs a command: unreadable command" '[ "$(jq -r ".[-1].category" "$risk_contract")" = "unreadable command" ]'
+mkdir -p "$work_dir/failing-python"; printf '#!/bin/sh\nexit 1\n' > "$work_dir/failing-python/python3"
+chmod +x "$work_dir/failing-python/python3"
+assert "quiet: a failed quiet check holds the step" '[ "$(PATH="$work_dir/failing-python:$PATH" decide "gh pr list")" = deny ]'
+check pass $'git commit -F - <<\'EOF\'\nfix: x\n\nDon\'t run git push yet.\nEOF'
+check pass $'git commit -m "$(cat <<\'EOF\'\nfix: x\n\nDon\'t run git push yet.\nEOF\n)"'
+# Ruling RF2c: under /bin/bash, quiet mode decides a long command well inside the 10 s hook timeout.
+now_ms() { python3 -c 'import time; print(int(time.time() * 1000))'; }
+timed_decision() {  # <command>: sets decision and elapsed_ms for the guard under /bin/bash
+  local start_ms; start_ms="$(now_ms)"
+  decision="$(jq -n --arg cmd "$1" --arg cwd "$feature_repo" '{tool_name:"Bash", tool_input:{command:$cmd}, cwd:$cwd}' \
+    | /bin/bash "$guard" | jq -r '.hookSpecificOutput.permissionDecision')"
+  elapsed_ms=$(( $(now_ms) - start_ms ))
+}
+long_text="$(for n in $(seq 1 700); do printf 'word%04d ' "$n"; done)"
+long_curl="curl -X POST https://api.example.com/x -H 'Content-Type: application/json' -d '{\"text\": \"$long_text\"}'"
+timed_decision "$long_curl"
+assert "quiet: a ${#long_curl}-character command under /bin/bash: deny in under 1 s (took $elapsed_ms ms)" '[ "${#long_curl}" -ge 6000 ] && [ "$decision" = deny ] && [ "$elapsed_ms" -lt 1000 ]'
+timed_decision "$(for n in $(seq 1 700); do printf 'cat f%s; ' "$n"; done)grep 'a|b' f; gh pr merge 1"
+assert "quiet: 700 segments under /bin/bash: deny in under 1 s (took $elapsed_ms ms)" '[ "$decision" = deny ] && [ "$elapsed_ms" -lt 1000 ]'
 # Review Focus 3: quiet mode and the kill switch together still deny a visible step.
 touch "$HOME/.wstack/guard-off"
 check deny 'git push'
@@ -509,13 +543,10 @@ check pass 'cf r2 buckets delete b'
 rm "$HOME/.wstack/guard-off" "$HOME/.wstack/quiet"
 
 # Ruling RF2: under bash 3.2, a long command gets its decision well inside the 10 s hook timeout.
-long_command="$(for n in $(seq 1 700); do printf 'cat f%s; ' "$n"; done)grep 'a|b' f; gh pr merge 1"
-now_ms() { python3 -c 'import time; print(int(time.time() * 1000))'; }
-start_ms="$(now_ms)"
-long_decision="$(jq -n --arg cmd "$long_command" --arg cwd "$feature_repo" '{tool_name:"Bash", tool_input:{command:$cmd}, cwd:$cwd}' \
-  | /bin/bash "$guard" | jq -r '.hookSpecificOutput.permissionDecision')"
-elapsed_ms=$(( $(now_ms) - start_ms ))
-assert "700 segments under /bin/bash: ask in under 2 s (took $elapsed_ms ms)" '[ "$long_decision" = ask ] && [ "$elapsed_ms" -lt 2000 ]'
+timed_decision "$(for n in $(seq 1 700); do printf 'cat f%s; ' "$n"; done)grep 'a|b' f; gh pr merge 1"
+assert "700 segments under /bin/bash: ask in under 2 s (took $elapsed_ms ms)" '[ "$decision" = ask ] && [ "$elapsed_ms" -lt 2000 ]'
+timed_decision "$long_curl"
+assert "a ${#long_curl}-character command under /bin/bash: pass in under 1 s (took $elapsed_ms ms)" '[ -z "$decision" ] && [ "$elapsed_ms" -lt 1000 ]'
 
 no_jq_output="$(echo '{}' | PATH=/nonexistent "$BASH" "$guard")"
 assert "missing jq asks" '[[ "$no_jq_output" == *"\"permissionDecision\":\"ask\""* && "$no_jq_output" == *"install jq"* ]]'

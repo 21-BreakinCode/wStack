@@ -55,16 +55,6 @@ cf_flags='([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*
 deploy_commands=("npm publish" "gh release create" "docker push" "terraform apply" "kubectl apply" "helm install" \
   "helm upgrade" "vercel --prod" "vercel deploy --prod" "pnpm publish" "yarn publish" "yarn npm publish" "cargo publish" \
   "fly deploy" "firebase deploy" "wrangler deploy" "cf workers deploy")
-# gh writes that quiet mode holds: <command group>:<verbs>:<category>
-gh_writes=("pr:create|comment|review|edit|merge|close|ready|reopen:a pull request write"
-  "issue:create|comment|edit|close|reopen|delete|transfer|pin|unpin|lock|unlock:an issue write"
-  "release:create|delete|delete-asset|edit|upload:a release write" "repo:create|delete|edit|rename|archive|fork:a repository write"
-  "workflow:run:a workflow run" "run:rerun|cancel:a workflow run change" "secret:set|delete:a secret write"
-  "variable:set|delete:a variable write" "label:create|edit|delete:a label write" "gist:create|edit|delete:a gist write")
-# A word that every quiet category needs. Quiet mode reads the words of a segment only when its text has one.
-quiet_trigger="${start}(git|gh|cf|jira|docker|curl|wget"
-for deploy_command in "${deploy_commands[@]}"; do quiet_trigger+="|${deploy_command%% *}"; done
-quiet_trigger+=")"
 
 default_branch="$(safe_git -C "$cwd" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
 default_branch="${default_branch#origin/}"
@@ -196,70 +186,10 @@ judge_segment() {
   return 0
 }
 
-# Sets quiet_words to the shell words of one segment, read by xargs as rule 1 reads them. If xargs cannot read the
-# segment (a separator cut a quote in two), quiet_words holds its plain words without quote characters, and quiet_loose=1.
-read_quiet_words() {  # <segment>
-  local word_lines word
-  quiet_words=() quiet_loose=0
-  # shellcheck disable=SC2206
-  if [[ "$1" != *[\'\"\\]* ]]; then quiet_words=($1); return 0; fi
-  if word_lines="$(printf '%s\n' "$1" | xargs printf '%s\n' 2>/dev/null)"; then
-    while IFS= read -r word; do quiet_words+=("$word"); done <<< "$word_lines"
-  else
-    word="${1//[\'\"\\]/}" quiet_loose=1
-    # shellcheck disable=SC2206
-    quiet_words=($word)
-  fi
-}
-
 # Prints the category of a step that other people can see, or nothing (design "The guard in each mode").
-quiet_category() {  # <segment>
-  local words_text word entry i j dry loose names_local=0 deploy_command verb_end='([^[:alnum:]_-]|$)'
-  local write_method="(POST|PUT|PATCH|DELETE|post|put|patch|delete)"
-  read_quiet_words "$1"; [ "${#quiet_words[@]}" -gt 0 ] || return 0
-  local -a words=("${quiet_words[@]}"); loose="$quiet_loose" words_text="${words[*]}"
-  for word in "${words[@]}"; do  # a quoted command, as in bash -c "git push"
-    [[ "$word" == *[[:space:]]* && "${word//[\'\"\\]/}" =~ $quiet_trigger ]] || continue
-    word="$(quiet_category "$word")"; [ -z "$word" ] || { echo "$word"; return 0; }
-  done
-  for ((i = 0; i < ${#words[@]}; i++)); do  # git, its global options, then the subcommand
-    [ "${words[i]##*/}" = git ] || continue
-    j=$((i + 1))
-    while [ "$j" -lt "${#words[@]}" ]; do
-      case "${words[j]}" in -C|-c|--git-dir|--work-tree|--namespace) j=$((j + 2)) ;; -*) j=$((j + 1)) ;; *) break ;; esac
-    done
-    # With a cut quote, a git call that ends after its options can hide a quoted path and then a push.
-    if [ "$j" -ge "${#words[@]}" ]; then [ "$loose" = 0 ] || [ "$j" = $((i + 1)) ] || { echo "a git push"; return 0; }; continue; fi
-    [ "${words[j]}" = push ] || continue
-    dry=0; for word in "${words[@]:j+1}"; do case "$word" in '#'*) break ;; --dry-run|-n) dry=1 ;; esac; done
-    [ "$dry" = 1 ] || { echo "a git push"; return 0; }
-  done
-  for entry in "${gh_writes[@]}"; do
-    word="${entry#*:}"
-    if [[ "$words_text" =~ ${start}gh${cf_flags}${space}${entry%%:*}${cf_flags}${space}(${word%%:*})$verb_end ]]; then echo "${entry##*:}"; return 0; fi
-  done
-  if [[ "$words_text" =~ ${start}gh${cf_flags}${space}api([[:space:]]|$) && "$words_text" =~ [[:space:]]((-X|--method)[[:space:]=]*${write_method}|-[fF]|--field|--raw-field|--input) ]]; then
-    echo "a GitHub API write"
-  elif [[ "$words_text" =~ ${start}cf${cf_flags}${space}r2${cf_flags}${space}objects${cf_flags}${space}(put|[a-z-]*delete)$verb_end ]]; then
-    echo "an R2 object write"
-  elif [[ "$words_text" =~ ${start}jira\.py${space}(create|update|comment|comment-edit|link|unlink)([[:space:]]|$) ]]; then
-    echo "a Jira write"
-  elif [[ "$words_text" =~ ${start}docker(-compose|${cf_flags}${space}(image|compose))${cf_flags}${space}push$verb_end \
-    || ( "$words_text" =~ ${start}docker${cf_flags}${space}(buildx${cf_flags}${space})?build([[:space:]]|$) && "$words_text" =~ [[:space:]]--push([[:space:]=]|$) ) ]]; then
-    echo "an image push"
-  elif [[ ( "$words_text" =~ ${start}curl[[:space:]] && "$words_text" =~ [[:space:]](-[a-zA-Z]*[dFT]|--data|--form|--upload-file|--json|(-[a-zA-Z]*X|--request)[[:space:]=]*${write_method}) ) \
-    || ( "$words_text" =~ ${start}wget[[:space:]] && "$words_text" =~ [[:space:]]--(post-|body-|method[[:space:]=]*${write_method}) ) ]]; then
-    # A write to this machine only is not visible. shortcut: a bare host name without :// is not checked, add one if it matters.
-    for word in "${words[@]}"; do
-      if [[ "$word" =~ ^([a-z]+://)?(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?(/|$) ]]; then names_local=1
-      elif [[ "$word" == *://* ]]; then names_local=0; break; fi
-    done
-    [ "$names_local" = 1 ] || echo "an HTTP write"
-  else
-    for deploy_command in "${deploy_commands[@]}"; do
-      if [[ "$segment" =~ ${start}${deploy_command// /$space} ]]; then echo "a deploy or publish ($deploy_command)"; return 0; fi
-    done
-  fi
+# quiet_check.py reads the whole command with shlex. It prints "unreadable" when it cannot read the command.
+quiet_category() {  # <command text>
+  printf '%s' "$1" | python3 "$scripts_dir/lib/quiet_check.py" "${deploy_commands[@]}"
 }
 
 # Rule 1 (spec section 5): the reason for a tree approval, from plan.json and git. Never fetches.
@@ -357,16 +287,10 @@ if [ "$exemption_allowed" = 1 ]; then
   [ "$exemption_allowed" = 0 ] || exit 0
 fi
 # Quiet mode comes before the kill switch, so the switch never lets a visible step through.
-held_category="" quiet_reads=0
+held_category=""
 if quiet_on; then
-  while IFS= read -r segment; do
-    [[ "${segment//[\'\"\\]/}" =~ $quiet_trigger ]] || continue  # skips a subshell for each segment
-    # A read starts a few processes. Past 100 reads, hold the command unread, well before the 10 s hook timeout.
-    quiet_reads=$((quiet_reads + 1))
-    [ "$quiet_reads" -le 100 ] || { held_category="a command too long to read in time"; break; }
-    held_category="$(quiet_category "$segment")"
-    [ -z "$held_category" ] || break
-  done <<< "$separated"
+  held_category="$(quiet_category "$command_text")" || held_category="unreadable"  # a failed check holds the step
+  [ "$held_category" != unreadable ] || held_category="unreadable command"
 fi
 if [ -n "$held_category" ]; then
   held_reason="wStack quiet mode: held $held_category. It waits in the held list: run wstack-mode.sh report."
