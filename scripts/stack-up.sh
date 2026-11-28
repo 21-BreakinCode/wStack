@@ -36,13 +36,17 @@ compose_dir="$state_dir/compose"
 project="wstack-$stack_id" # the compose_names rule of stack_compose.py
 network="$project-net" volume="$project-render" holder="$project-holder"
 
-compose_env=() compose_files=()
+compose_env=() compose_files=() secret_env_names=()
 # compose/env holds the wStack values without secrets that every compose call gets in its environment (ruling R62).
+# compose/secret-env-names names the host variables that a compose build secret reads (ruling R119).
 read_compose_env() {
   local line
   compose_env=()
+  secret_env_names=()
   [ -f "$compose_dir/env" ] || return 0
   while IFS= read -r line; do compose_env+=("$line"); done < "$compose_dir/env"
+  [ -f "$compose_dir/secret-env-names" ] || return 0 # a stack started before ruling R119
+  while IFS= read -r line; do secret_env_names+=("$line"); done < "$compose_dir/secret-env-names"
 }
 # compose/infra.json first, then each compose/<app>.json
 collect_compose_files() {
@@ -53,8 +57,17 @@ collect_compose_files() {
     if [ -f "$file" ] && [ "$file" != "$compose_dir/infra.json" ]; then compose_files+=(-f "$file"); fi
   done
 }
+# Compose runs with a clean environment (ruling R119), so a host token cannot reach a container through ${VAR} or a
+# pass-through item. It keeps the Docker client variables, the build secret variables, and the wStack values.
+client_env_names=(PATH HOME USER LOGNAME TMPDIR
+  DOCKER_CONFIG DOCKER_HOST DOCKER_CONTEXT DOCKER_CERT_PATH DOCKER_TLS_VERIFY)
 compose() {
-  env ${compose_env[@]+"${compose_env[@]}"} docker compose -p "$project" --project-directory "$compose_dir" "$@"
+  local name kept_env=()
+  for name in "${client_env_names[@]}" ${secret_env_names[@]+"${secret_env_names[@]}"}; do
+    if [ -n "${!name+set}" ]; then kept_env+=("$name=${!name}"); fi
+  done
+  env -i ${kept_env[@]+"${kept_env[@]}"} ${compose_env[@]+"${compose_env[@]}"} \
+    docker compose -p "$project" --project-directory "$compose_dir" "$@"
 }
 # remove_stack: compose down with every compose file, then the holder container, then the render volume. Each step
 # runs, also after an earlier step fails. Returns 1 if a step failed. A volume that is already gone is no failure.
@@ -123,8 +136,11 @@ remove_on_exit=no
 on_exit() {
   [ "$remove_on_exit" = yes ] || return 0
   remove_on_exit=no
-  remove_stack || true
-  echo "stack-up: removed the stack, the holder container, and the render volume"
+  if remove_stack; then
+    echo "stack-up: removed the stack, the holder container, and the render volume"
+  else
+    echo "stack-up: the render volume may remain: run stack-up.sh $stack_id --down"
+  fi
   exit 1
 }
 trap on_exit EXIT

@@ -11,6 +11,9 @@ work_dir="$(cd "$work_dir" && pwd -P)"
 export HOME="$work_dir/home" DOCKER_CONFIG="$work_dir/docker-config"
 export PATH="$repo_root/tests/fixtures/bin:$PATH"
 export FAKE_LOG="$work_dir/docker.log" FAKE_ENV_LOG="$work_dir/docker-env.log"
+export FAKE_ENV_NAMES_LOG="$work_dir/docker-env-names.log"
+# Made-up host values (ruling R119): compose must not get the first, and gets the second because a secret names it.
+export PROBE_HOST_SECRET=made-up-host-value PROBE_BUILD_TOKEN=made-up-build-value
 unset FAKE_DOCKER_FAIL FAKE_RESOLVER_IP FAKE_HOLDER_RUNNING
 export FAKE_PS_JSON='{"Service":"example-api","Publishers":[{"URL":"0.0.0.0","TargetPort":8080,"PublishedPort":32768,"Protocol":"tcp"},{"URL":"::","TargetPort":8080,"PublishedPort":32768,"Protocol":"tcp"}]}
 {"Service":"pubsub","Publishers":[{"URL":"0.0.0.0","TargetPort":8085,"PublishedPort":32769,"Protocol":"tcp"}]}
@@ -37,7 +40,8 @@ example_compose() {  # [<extra environment line>]
     '    labels: { wstack.app: example-service }' '    ports: ["8080"]' \
     '    command: ["sh", "-c", "echo $${WSTACK_URL_WORKER_A}"]' '    environment:' '      - LOG_FORMAT=json' \
     '      - WSTACK_URL_WORKER_A=http://stale.acme.example' '      - PASS_THROUGH' "${1:-}" \
-    '    volumes: ["${WSTACK_RENDER_VOLUME}:/render:ro"]' > "$(slice_of example-service)/compose.yml"
+    '    volumes: ["${WSTACK_RENDER_VOLUME}:/render:ro"]' 'secrets:' '  probe-build-token:' \
+    '    environment: PROBE_BUILD_TOKEN' > "$(slice_of example-service)/compose.yml"
 }
 worker_compose() {  # [<extra service lines>...]
   printf '%s\n' 'services:' '  worker-api:' '    build: ${WSTACK_TREE_WORKER_A}' '    labels: { wstack.app: worker-a }' \
@@ -99,6 +103,12 @@ run_up() {  # [<scripts dir> --] <arguments>: sets out and status, with fresh fa
   if [ "${2:-}" = -- ]; then dir="$1"; shift 2; fi
   : > "$FAKE_LOG"
   : > "$FAKE_ENV_LOG"
+  : > "$FAKE_ENV_NAMES_LOG"
+  local name
+  # The compose calls run under env -i (ruling R119), so the fake docker reads the FAKE_* values from HOME.
+  for name in FAKE_LOG FAKE_ENV_LOG FAKE_ENV_NAMES_LOG FAKE_PS_JSON FAKE_DOCKER_FAIL FAKE_RESOLVER_IP FAKE_HOLDER_RUNNING; do
+    if [ -n "${!name+set}" ]; then printf '%s=%q\n' "$name" "${!name}"; fi
+  done > "$HOME/.fake-docker.env"
   status=0
   out="$("$BASH" "$dir/stack-up.sh" "$@" 2>&1)" || status=$?
 }
@@ -199,6 +209,10 @@ example_compose '      - PEER=${WSTACK_URL_WORKER_A}'
 run_up "$stack_id"
 assert "a compose.yml that names \${WSTACK_URL_ exits 3" \
   '[ "$status" = 3 ] && [[ "$out" == *'"'"'example-service: compose.yml uses ${WSTACK_URL_...}: read it from the service environment'"'"'* ]] && no_state_change'
+example_compose '      - PEER=$$${WSTACK_URL_WORKER_A}'
+run_up "$stack_id"
+assert "R122: a literal dollar sign before \${WSTACK_URL_ is still an interpolation, so check 8 exits 3" \
+  '[ "$status" = 3 ] && [[ "$out" == *"example-service: compose.yml uses"* ]]'
 example_compose
 
 echo "== R60: the swap step"
@@ -243,6 +257,10 @@ assert "R62: infra up has the tree, volume, network, and project values, and no 
   '[[ "$infra_env" == *"WSTACK_TREE_WORKER_A=$(tree_of worker-a) "* && "$infra_env" == *"WSTACK_RENDER_VOLUME=$project-render "* && "$infra_env" == *"WSTACK_NETWORK=$project-net "* && "$infra_env" == *"WSTACK_PROJECT=wstack-local "* && "$infra_env" != *WSTACK_RESOLVER_IP* ]]'
 assert "R62: services up adds the resolver IP, and no compose call gets a WSTACK_URL_ value" \
   '[[ "$services_env" == *"WSTACK_RESOLVER_IP=172.18.0.53 "* ]] && ! grep -q WSTACK_URL_ "$FAKE_ENV_LOG"'
+assert "R119: no compose call gets a host variable outside the allow-list" \
+  '[ -s "$FAKE_ENV_NAMES_LOG" ] && ! grep -qw PROBE_HOST_SECRET "$FAKE_ENV_NAMES_LOG"'
+assert "R119: every compose call keeps DOCKER_CONFIG, HOME, PATH, and the variable that a top-level secret names" \
+  '! grep -v " DOCKER_CONFIG .*HOME .*PATH .*PROBE_BUILD_TOKEN " "$FAKE_ENV_NAMES_LOG"'
 assert "R63: one tap starts in the tools container" \
   'logged "docker exec -d fake-tools-id python3 /scripts/stack_tap.py --emulator pubsub:8085 --project wstack-local --out /render/taps/messages.jsonl --interval 5"'
 assert "R64: ports.json maps each service with a published port to its container and host ports" \
@@ -306,7 +324,24 @@ FAKE_DOCKER_FAIL=up run_up "$stack_id"
 echo "$out" | sed 's/^/    | /'
 assert "a failed infra up prints one docker error line and no compose output" \
   '[[ "$out" == *"stack-up: docker error: infra up"* ]] && [[ "$out" != *"fake compose output"* ]] && [[ "$out" != *"fake docker"* ]]'
+assert "R120: a cleanup that removed everything says so" \
+  '[[ "$out" == *"stack-up: removed the stack, the holder container, and the render volume"* ]]'
+FAKE_DOCKER_FAIL="up -d --build,volume rm" run_up "$stack_id"
+assert "R120: a cleanup that cannot remove the render volume names --down, and does not say removed" \
+  '[ "$status" = 1 ] && [[ "$out" == *"stack-up: docker error: services up"* ]] && [[ "$out" == *"stack-up: the render volume may remain: run stack-up.sh $stack_id --down"* ]] && [[ "$out" != *"removed the stack"* ]]'
 FAKE_RESOLVER_IP="" run_up "$stack_id"
 assert "an empty resolver IP is a docker error, with the cleanup" \
   '[ "$status" = 1 ] && [[ "$out" == *"stack-up: docker error: resolver ip"* ]] && logged "volume rm" && ! logged "up -d --build"'
+python3 -c 'import sys
+sys.path.insert(0, sys.argv[1])
+import stack_up
+def failed_write(path, data):
+    raise OSError("made-up write failure")
+stack_up.write_json_atomic = failed_write
+try:
+    stack_up.mark(sys.argv[2], "up")
+except OSError:
+    pass' "$scripts/stack" "$stack_id"
+assert "R122: mark up writes the status first, so a failed status write adds no index entry" \
+  '[ "$(cat "$HOME/.wstack/stacks/index.json")" = "{}" ] && [ "$(plan_status)" = planned ]'
 finish

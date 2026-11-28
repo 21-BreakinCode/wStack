@@ -37,14 +37,18 @@ cleanup() {
   docker network rm "$network" >/dev/null 2>&1 || true
   images="$(docker images -q --filter "reference=$project-*")"
   [ -z "$images" ] || docker image rm -f $images >/dev/null 2>&1 || true
+  [ "$built_tools_image" = no ] || docker image rm "$tools_image" >/dev/null 2>&1 || true
   rm -rf "$work_dir"
 }
-trap cleanup EXIT
-
 tools_dockerfile="$stack_dir/images/tools.Dockerfile"
 tools_image="wstack-tools:$(shasum -a 256 "$tools_dockerfile" | cut -c1-12)" # the stack-render.sh rule
-docker image inspect "$tools_image" >/dev/null 2>&1 \
-  || docker build -q -t "$tools_image" -f "$tools_dockerfile" "$stack_dir/images" >/dev/null
+built_tools_image=no # the test removes the tools image only if it built it (ruling R122)
+trap cleanup EXIT
+
+if ! docker image inspect "$tools_image" >/dev/null 2>&1; then
+  docker build -q -t "$tools_image" -f "$tools_dockerfile" "$stack_dir/images" >/dev/null
+  built_tools_image=yes
+fi
 
 echo "== the made-up render: volume, holder, and rendered files"
 src="$work_dir/src"
@@ -184,5 +188,8 @@ assert "--down removes the index entries and keeps confirmed/" \
 assert "no output line holds the made-up rendered value" '! grep -qF "worker-a.acme.example" "$outputs"'
 images="$(docker images -q --filter "reference=$project-*")"
 [ -z "$images" ] || docker image rm -f $images >/dev/null
+[ "$built_tools_image" = no ] || docker image rm "$tools_image" >/dev/null 2>&1 || true
 assert "nothing named $project is left after --down and the image removal" '[ -z "$(leftovers)" ]'
+assert "R122: a tools image that the test built is removed (built here: $built_tools_image)" \
+  '[ "$built_tools_image" = no ] || ! docker image inspect "$tools_image" >/dev/null 2>&1'
 finish

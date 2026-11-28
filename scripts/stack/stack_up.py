@@ -34,8 +34,10 @@ GATE_STOPS = (("unclassified", "unclassified key"), ("needs_real", "a marked key
 PUBLIC_REGISTRY = "docker.io"  # public pulls work without a login
 GCLOUD_REGISTRY = re.compile(r".*-docker\.pkg\.dev|gcr\.io|.*\.gcr\.io")
 URL_PREFIX = "WSTACK_URL_"
-# ${WSTACK_URL_ or $WSTACK_URL_, but not the $$ escape, which a shell in the container expands from its environment
-URL_INTERPOLATION = re.compile(r"(?<!\$)\$\{?" + URL_PREFIX)
+# ${WSTACK_URL_ or $WSTACK_URL_ after an odd run of dollar signs. Each $$ pair is an escape, which a shell in the
+# container expands from its environment.
+URL_INTERPOLATION = re.compile(r"(?<!\$)(?:\$\$)*\$\{?" + URL_PREFIX)
+ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
 def _plan(stack_id: str) -> tuple:
@@ -138,10 +140,19 @@ def _environment_map(environment) -> dict:
 
 
 def files(stack_id: str) -> int:
-    """Write resolver/Corefile, compose/infra.json, compose/<app>.json, and compose/env (ruling R61). compose/env
-    holds the wStack values that no app differs in, for the compose process environment (ruling R62)."""
+    """Write resolver/Corefile, compose/infra.json, compose/<app>.json, compose/env, and compose/secret-env-names
+    (ruling R61). compose/env holds the wStack values that no app differs in, for the compose process environment
+    (ruling R62). compose/secret-env-names holds the variable names, never the values, that a top-level
+    secrets.<name>.environment entry of a slice names: compose reads a build secret from its own environment (R119)."""
     folder, plan = _plan(stack_id)
     slices = {app: _read_slice(service) for app, service in sorted((plan.get("services") or {}).items())}
+    composes = {app: slice_compose(stack_id, app, slice_["compose"], slice_["dir"]) for app, slice_ in slices.items()}
+    secret_env_names = sorted({str(secret["environment"]) for compose in composes.values()
+                               for secret in (compose.get("secrets") or {}).values()
+                               if isinstance(secret, dict) and secret.get("environment")})
+    bad_names = [name for name in secret_env_names if not ENV_NAME.fullmatch(name)]
+    if bad_names:
+        raise ValueError(f"compose.yml: a secret environment is not a variable name: {', '.join(bad_names)}")
     edges = plan.get("edges") or []
     ports = recorder_ports(edges, slices)
     os.makedirs(os.path.join(folder, "resolver"), exist_ok=True)
@@ -150,8 +161,7 @@ def files(stack_id: str) -> int:
     shutil.rmtree(compose_dir, ignore_errors=True)  # the file of an app that left the plan must not start
     images = load_json(os.path.join(STACK_DIR, "images.json"), {})
     write_json_atomic(os.path.join(compose_dir, "infra.json"), infra_compose(plan, images, edges, slices))
-    for app, slice_ in slices.items():
-        compose = slice_compose(stack_id, app, slice_["compose"], slice_["dir"])
+    for app, compose in composes.items():
         variables = service_env(plan, app, ports)
         services = {name: {**service, "environment": {**_environment_map(service.get("environment")), **variables}}
                     for name, service in compose["services"].items()}
@@ -159,6 +169,8 @@ def files(stack_id: str) -> int:
     shared = {name: value for name, value in service_env(plan, "", ports).items() if not name.startswith(URL_PREFIX)}
     Path(compose_dir, "env").write_text("".join(f"{name}={value}\n" for name, value in sorted(shared.items())),
                                         encoding="utf-8")
+    Path(compose_dir, "secret-env-names").write_text("".join(f"{name}\n" for name in secret_env_names),
+                                                     encoding="utf-8")
     print(f"stack-up: wrote the resolver Corefile and {len(slices) + 1} compose files")
     return 0
 
@@ -180,14 +192,15 @@ def ports(stack_id: str, ps_text: str) -> int:
 
 
 def mark(stack_id: str, status: str) -> int:
-    """up: add each service repo with its chosen branch to index.json, then set status up (ruling R65).
-    down: set status down. --down removes the index entries with stack_state.py index-remove."""
+    """Set the status. For up, then add each service repo with its chosen branch to index.json (ruling R65). The
+    status comes first, so a failed status write leaves no index entry for a stack that is not up (ruling R122).
+    --down removes the index entries with stack_state.py index-remove."""
     folder, plan = _plan(stack_id)
+    write_json_atomic(os.path.join(folder, "plan.json"), {**plan, "status": status})
     if status == "up":
         for service in (plan.get("services") or {}).values():
             if (service or {}).get("common_dir"):
                 index_add(service["common_dir"], stack_id, _tree_and_branch(service)[1])
-    write_json_atomic(os.path.join(folder, "plan.json"), {**plan, "status": status})
     return 0
 
 

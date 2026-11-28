@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 # Fake docker for tests/test_stack_up.sh. Logs each call as "docker <arguments>" to $FAKE_LOG.
 # FAKE_ENV_LOG: each compose call also logs "<compose command>: <WSTACK_* variables, sorted>" there.
-# FAKE_DOCKER_FAIL=<command>: a call with that command exits 1. The command is the first word ("run", "rm"), the
-#   first two words ("volume rm"), or for docker compose the compose command ("up", "down", "ps").
+# FAKE_ENV_NAMES_LOG: each compose call also logs "<compose command>: <every variable name it sees, sorted>" there,
+#   names only, no values.
+# FAKE_DOCKER_FAIL=<command>[,<command>...]: a call with one of these commands exits 1. A command is the first words
+#   of the call ("run", "rm", "volume rm"), or for docker compose the first words after the compose options ("up",
+#   "down", "up -d --build").
+# $HOME/.fake-docker.env: plain shell assignments of FAKE_* values, read first. A caller that runs docker under
+#   env -i (the compose calls of stack-up.sh, ruling R119) passes its values there. They stay out of the names log.
 # Canned output:
 #   compose ps -q <service>: fake-<service>-id
 #   compose ps --format json: $FAKE_PS_JSON
@@ -11,6 +16,8 @@
 #   run --entrypoint id: 1000
 #   compose up: one stdout and one stderr line, which stack-up.sh must never print
 set -euo pipefail
+fake_settings="${HOME:-}/.fake-docker.env"
+if [ -f "$fake_settings" ]; then source "$fake_settings"; fi
 echo "docker $*" >> "${FAKE_LOG:-/dev/null}"
 all_args="$*"
 first="${1:-}" second="${2:-}"
@@ -26,13 +33,16 @@ if [ "$first" = compose ]; then
   first="${1:-}" second="${2:-}"
   wstack_variables="$(env | grep '^WSTACK_' | sort | tr '\n' ' ' || true)"
   echo "$first: $wstack_variables" >> "${FAKE_ENV_LOG:-/dev/null}"
+  echo "$first: $(compgen -e | sort | tr '\n' ' ')" >> "${FAKE_ENV_NAMES_LOG:-/dev/null}"
   compose_command=yes
 fi
-fail="${FAKE_DOCKER_FAIL:-}"
-if [ -n "$fail" ] && { [ "$fail" = "$first" ] || [ "$fail" = "$first $second" ]; }; then
-  echo "fake docker: $fail failed" >&2
-  exit 1
-fi
+IFS=, read -r -a fail_commands <<< "${FAKE_DOCKER_FAIL:-}"
+for fail in ${fail_commands[@]+"${fail_commands[@]}"}; do
+  if [[ "$* " == "$fail "* ]]; then
+    echo "fake docker: $fail failed" >&2
+    exit 1
+  fi
+done
 if [ "${compose_command:-}" = yes ]; then
   case "$first" in
     ps) if [ "$second" = -q ]; then echo "fake-$3-id"; else printf '%s\n' "${FAKE_PS_JSON:-}"; fi ;;
