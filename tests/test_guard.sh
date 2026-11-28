@@ -281,6 +281,9 @@ assert "rule 5: the approval script may name the folder" '[ "$(guard_reason "bas
 # The script name in a comment or an argument is not an approval script call.
 check ask  'echo x > ~/.wstack/stacks/a/confirmed/tree-1 # stack-confirm-subs.sh'
 check ask  'tee ~/.wstack/stacks/a/confirmed/t stack-confirm-subs.sh'
+# A command substitution inside an approval script call is judged like any other text.
+check ask  'stack-confirm-subs.sh x `cp /etc/hosts ~/.wstack/stacks/a/confirmed/z`'
+check ask  'stack-confirm-subs.sh x $(cp a ~/.wstack/stacks/a/confirmed/z)'
 
 # Rule 6: raw Docker output while a stack is up. The rule 1 plan above has no status.
 check pass 'docker logs abc'

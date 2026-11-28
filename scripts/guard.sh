@@ -236,7 +236,8 @@ compose_run_command="${start}docker(${docker_word}compose${optional_quote}|-comp
 text_outside_approvals="" runs_raw_docker=0
 while IFS= read -r segment; do
   [[ "$segment" =~ $raw_docker_command || "$segment" =~ $compose_run_command ]] && runs_raw_docker=1
-  [[ "$segment" =~ $approval_script_call ]] || text_outside_approvals+="$segment"$'\n'
+  # A backtick runs a command inside the segment, so that segment is never exempt. "$(" is split on "(" above.
+  [[ "$segment" =~ $approval_script_call && "$segment" != *'`'* ]] || text_outside_approvals+="$segment"$'\n'
 done <<< "$separated"
 if [[ "$text_outside_approvals" == *.wstack/stacks/* && "$text_outside_approvals" == *confirmed* ]]; then
   stack_reasons+="$records_reason"$'\n'
