@@ -17,13 +17,15 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stack_gate import markers_for  # noqa: E402
 from stack_plan import _yaml_json  # noqa: E402
 from stack_state import load_json, write_json_atomic  # noqa: E402
-from stack_tpl import (ACTION, BLOCK_KEYWORDS, VAULT_MARKER_PREFIX, WITH_SECRET,  # noqa: E402
-                       apply_render_map, flatten_manifests, static_values)
+from stack_tpl import (BLOCK_KEYWORDS, VAULT_MARKER_PREFIX, WITH_SECRET, apply_render_map,  # noqa: E402
+                       flatten_manifests, static_values)
 
 USAGE = """usage: stack_render.py prepare <plan.json> <work dir>
        stack_render.py write <work dir> <render dir> <keys file>"""
 MIN_SECRET_LENGTH = 8  # a shorter value cannot be redacted safely by value
-STRING_LITERAL = re.compile(r'"(?:[^"\\\n]|\\.)*"|`[^`]*`')
+STRING_LITERAL = re.compile(r'"(?:[^"\\\n]|\\.)*"|`[^`]*`|\'(?:[^\'\\\n]|\\.)*\'')
+LEFT_TRIM = re.compile(r"-[ \t\r\n]")
+RIGHT_TRIM = re.compile(r"[ \t\r\n]-\Z")
 # $.X.Y, or .X.Y on the dot itself: not on a variable ($x.Y) or a call result ((f).Y)
 DATA_CHAIN = re.compile(r"(?<![\w$)\]])(\$?)((?:\.[A-Za-z_]\w*)+)")
 # .secret is a field and $secret a variable in the Go template lexer, never a call
@@ -45,13 +47,49 @@ def _line_of(tpl_text: str, offset: int) -> int:
     return tpl_text.count("\n", 0, offset) + 1
 
 
-def _data_chains(tpl_text: str):
-    """Yield (offset, chain match) for each deploy-tool data chain: $.X.Y anywhere, and .X.Y where the dot is
-    the root data (not inside with, range, define, or block). Comments and string literals are skipped."""
+def _lex_actions(tpl_text: str) -> list:
+    """Split a Go template into actions as the Go lexer does. Return [(body start, body end, closed)].
+    Inside an action, "..." and '...' (with backslash escapes) and `...` hide }}. A comment {{/* ... */}} ends
+    at its first */. An action whose literal, comment, or }} is missing runs to the end of the text, with
+    closed False, so the caller can refuse it."""
+    actions = []
+    start = tpl_text.find("{{")
+    while start != -1:
+        trimmed = bool(LEFT_TRIM.match(tpl_text, start + 2))
+        body_start = start + 3 if trimmed else start + 2
+        index = body_start
+        comment_at = start + 4 if trimmed else start + 2
+        if tpl_text.startswith("/*", comment_at):
+            comment_end = tpl_text.find("*/", comment_at + 2)
+            index = len(tpl_text) if comment_end == -1 else comment_end + 2
+        while index < len(tpl_text) and not tpl_text.startswith("}}", index):
+            quote = tpl_text[index]
+            if quote == "`":
+                close = tpl_text.find("`", index + 1)
+                index = len(tpl_text) if close == -1 else close + 1
+            elif quote in "\"'":
+                index += 1
+                while index < len(tpl_text) and tpl_text[index] != quote:
+                    index += 2 if tpl_text[index] == "\\" else 1
+                index += 1  # past the closing quote, or past the end when there is none
+            else:
+                index += 1
+        if index >= len(tpl_text):
+            return actions + [(body_start, len(tpl_text), False)]
+        body_end = index - 1 if RIGHT_TRIM.search(tpl_text, body_start, index) else index
+        actions.append((body_start, body_end, True))
+        start = tpl_text.find("{{", index + 2)
+    return actions
+
+
+def _data_chains(tpl_text: str, actions: list):
+    """Yield (offset, chain match) for each deploy-tool data chain in the lexed actions: $.X.Y anywhere, and
+    .X.Y where the dot is the root data (not inside with, range, define, or block). Comments and string
+    literals are skipped."""
     open_blocks: list = []
-    for action in ACTION.finditer(tpl_text):
+    for body_start, body_end, _closed in actions:
         # string literals blanked to spaces, so offsets stay; a missed chain still hits the <no value> backstop
-        code = STRING_LITERAL.sub(lambda literal: " " * len(literal.group(0)), action.group("body"))
+        code = STRING_LITERAL.sub(lambda literal: " " * len(literal.group(0)), tpl_text[body_start:body_end])
         first_word = (code.split() or [""])[0]
         if first_word.startswith("/*"):
             continue
@@ -61,7 +99,7 @@ def _data_chains(tpl_text: str):
         dot_is_root = all(block == "if" for block in open_blocks)
         for chain in DATA_CHAIN.finditer(code):
             if chain.group(1) or dot_is_root:
-                yield action.start("body") + chain.start(), chain
+                yield body_start + chain.start(), chain
         if first_word in BLOCK_KEYWORDS:
             open_blocks = open_blocks + [first_word]
 
@@ -71,7 +109,7 @@ def apply_render_data(tpl_text: str, data: dict) -> str:
     render.data key, in any case, by that value as a string literal."""
     values_by_name = {str(name).lower(): str(value) for name, value in (data or {}).items()}
     text = tpl_text
-    for offset, chain in reversed(list(_data_chains(tpl_text))):
+    for offset, chain in reversed(list(_data_chains(tpl_text, _lex_actions(tpl_text)))):
         last_field = chain.group(2).rsplit(".", 1)[-1].lower()
         if last_field in values_by_name:
             text = text[:offset] + json.dumps(values_by_name[last_field]) + text[offset + len(chain.group(0)):]
@@ -80,21 +118,24 @@ def apply_render_data(tpl_text: str, data: dict) -> str:
 
 def _template_problem(tpl_text: str):
     """Return (line, problem) for the first refused action of a values template, after the function and data
-    maps, else None. Refused: a forbidden word (FORBIDDEN_WORD) anywhere in an action; a secret read that the
-    static scan cannot see; and a data chain that render.data does not fill. The two word checks read the raw
-    action text, string literals and comments included. The problem text comes from the template, never from
-    Vault."""
-    for action in ACTION.finditer(tpl_text):
-        body = action.group("body")
+    maps, else None. All checks share one list of lexed actions. Refused: an action that is not closed; a
+    forbidden word (FORBIDDEN_WORD) anywhere in an action; a secret read that the static scan cannot see; and a
+    data chain that render.data does not fill. The two word checks read the raw action text, string literals
+    and comments included. The problem text comes from the template, never from Vault."""
+    actions = _lex_actions(tpl_text)
+    for body_start, body_end, closed in actions:
+        body = tpl_text[body_start:body_end]
+        if not closed:
+            return _line_of(tpl_text, body_start), "unclosed literal in a template action"
         forbidden = FORBIDDEN_WORD.search(body)
         if forbidden:
-            return _line_of(tpl_text, action.start("body") + forbidden.start()), \
+            return _line_of(tpl_text, body_start + forbidden.start()), \
                 f"word {forbidden.group(1)} is not allowed in a template action"
         secret = SECRET_CALL.search(body)
         if secret and not WITH_SECRET.fullmatch(body.strip()):
-            return _line_of(tpl_text, action.start("body") + secret.start()), \
+            return _line_of(tpl_text, body_start + secret.start()), \
                 'unsupported secret read: the static scan reads only {{ with secret (print "<path>") }}'
-    for offset, chain in _data_chains(tpl_text):
+    for offset, chain in _data_chains(tpl_text, actions):
         return _line_of(tpl_text, offset), f"no render.data for {chain.group(0)}"
     return None
 

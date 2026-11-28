@@ -18,7 +18,7 @@ printf 'apiVersion: v2\nname: worker-b\nversion: 0.1.0\n' > "$env_tree/packages/
 printf '%s\n' 'hook: {{ with secret (print "secret/acme/chat") }}{{ .Data.data.webhook }}{{ end }}' \
   > "$env_tree/packages/worker-b/values.yml.tpl"
 printf '%s\n' 'namespace: {{ $.Deploy.Namespace }}' 'root: {{ .Deploy.Namespace }}' 'encoded: {{ "x" | b64enc }}' \
-  'quoted: {{ "profile environment" }}' 'plain: b64enc' \
+  'quoted: {{ "profile environment" }}' 'braces: {{ "}}" }}' 'plain: b64enc' \
   >> "$env_tree/packages/worker-a/values-development.yml.tpl"
 
 # write_slice <name> <stack.yaml text>
@@ -61,6 +61,7 @@ assert "function map leaves plain text" 'grep -qx "plain: b64enc" "$prep/worker-
 assert "render.data replaces a \$-rooted field by its last name" 'grep -qx "namespace: {{ \"acme-dev\" }}" "$prep/worker-a/values.tpl"'
 assert "render.data replaces a root .X.Y field outside a with block" 'grep -qx "root: {{ \"acme-dev\" }}" "$prep/worker-a/values.tpl"'
 assert "a plain action with no forbidden whole word passes" 'grep -qx "quoted: {{ \"profile environment\" }}" "$prep/worker-a/values.tpl"'
+assert "a plain action with }} inside a string passes" 'grep -qxF "braces: {{ \"}}\" }}" "$prep/worker-a/values.tpl"'
 assert "secret reads stay in the template" 'grep -qF "{{ .Data.data.bucket }}" "$prep/worker-a/values.tpl"'
 assert "render.values become a nested override file" \
   '[ "$(python3 -c "import json,sys; print(json.dumps(json.load(open(sys.argv[1])), sort_keys=True))" "$prep/worker-a/overrides.json")" = "{\"image\": {\"pullPolicy\": \"Never\", \"tag\": \"wstack-local\"}}" ]'
@@ -116,6 +117,17 @@ bad_template "a raw string does not hide a forbidden word" "$(forbidden env)" \
 bad_template "a forbidden word inside a string literal is refused too" "$(forbidden plugin)" 'x: {{ "plugin" }}'
 bad_template "a char constant does not hide a bare secret read" "unsupported secret read" \
   "x: {{ print '\"' (secret \"acme/raw\") }}"
+bad_template "}} inside a string does not end the action early" "$(forbidden file)" 'x: {{ print "}}" (file "/t") }}'
+bad_template "}} inside a string before a pipe does not end the action early" "$(forbidden file)" 'x: {{ "}}" | file }}'
+bad_template "}} inside a raw string does not end the action early" "$(forbidden file)" \
+  'x: {{ print `}}` (file "/t") }}'
+bad_template "}} inside a char constant does not end the action early" "$(forbidden file)" \
+  "x: {{ print '}}' (file \"/t\") }}"
+bad_template "}} inside a string does not hide a bare secret read" "unsupported secret read" \
+  'x: {{ print "}}" (secret "a/b") }}'
+bad_template "an unclosed string is refused" "unclosed literal in a template action" 'x: {{ print "abc }}'
+bad_template "an unclosed comment is refused" "unclosed literal in a template action" 'x: {{/* no end }}'
+bad_template "an unclosed action is refused" "unclosed literal in a template action" 'x: {{ print "a"'
 bad_template "a \$.X.Y chain without render.data names its line" 'no render.data for $.Deploy.Cluster' \
   'ns: {{ $.Deploy.Namespace }}' 'cluster: {{ $.Deploy.Cluster }}'
 bad_template "a root .X.Y chain without render.data names its line" 'no render.data for .Deploy.Region' \
