@@ -158,6 +158,39 @@ judge_segment() {
   return 0
 }
 
+# Rule 1 (spec section 5): the reason for a tree approval, from plan.json and git. Never fetches.
+tree_approval_reason() {  # <segment>
+  local word stack_id="" tree="" task_id="" seen_script=0 next="" plan app branch sha default counts status_lines state reason_text
+  local -a words=()
+  # xargs splits the words with their shell quotes, without running them.
+  while IFS= read -r word; do words+=("$word"); done < <(printf '%s\n' "$1" | xargs printf '%s\n' 2>/dev/null || true)
+  for word in ${words[@]+"${words[@]}"}; do
+    if [ "$seen_script" = 0 ]; then [ "${word##*/}" = "stack-confirm-tree.sh" ] && seen_script=1; continue; fi
+    case "$next" in task) task_id="$word"; next=""; continue ;; skip) next=""; continue ;; esac
+    case "$word" in
+      --task) next=task ;;
+      --task-dir) next=skip ;;
+      *) if [ -z "$stack_id" ]; then stack_id="$word"; elif [ -z "$tree" ]; then tree="$word"; fi ;;
+    esac
+  done
+  plan="$HOME/.wstack/stacks/$stack_id/plan.json"
+  [[ "$stack_id" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] && [ -n "$tree" ] && [ -f "$plan" ] || { echo "unknown tree"; return 0; }
+  app="$(jq -r --arg tree "$tree" '[(.services // {} | to_entries[] | select(.value.chosen_tree == $tree) | .key),
+    (.env_repo // {} | select(.chosen_tree == $tree) | .app)] | .[0] // empty' "$plan" 2>/dev/null || true)"
+  [ -n "$app" ] || { echo "unknown tree"; return 0; }  # git runs only on a tree that plan.json names
+  sha="$(git -C "$tree" rev-parse --short HEAD 2>/dev/null || true)"
+  [ -n "$sha" ] || { echo "unknown tree"; return 0; }
+  branch="$(git -C "$tree" symbolic-ref --short -q HEAD 2>/dev/null || echo "(detached)")"
+  default="$(git -C "$tree" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
+  default="${default#origin/}"
+  counts="$(git -C "$tree" rev-list --left-right --count "origin/$default...HEAD" 2>/dev/null || echo "? ?")"
+  state=dirty  # also when git status fails
+  if status_lines="$(git --no-optional-locks -C "$tree" status --porcelain 2>/dev/null)" && [ -z "$status_lines" ]; then state=clean; fi
+  reason_text="wStack stack $stack_id: approve tree $tree of $app: branch $branch, sha $sha, ${counts##*[[:space:]]} ahead / ${counts%%[[:space:]]*} behind origin/${default:-?}, $state"
+  [ -z "$task_id" ] || reason_text+=$'\n'"task-scoped for task $task_id: covers later fast-forward commits on $branch until the task ends"
+  printf '%s\n' "$reason_text"
+}
+
 switches_to_default=0
 separated="${command_text//[&|;()<>]/$'\n'}"
 # The exemption holds only when every segment reads: text in one segment can reach another through a pipe or a loop variable.
@@ -168,12 +201,23 @@ if [ "$exemption_allowed" = 1 ]; then
   done <<< "$separated"
   [ "$exemption_allowed" = 0 ] || exit 0
 fi
+tree_reasons=""
+while IFS= read -r segment; do
+  [[ "$segment" =~ ${start}[^[:space:]]*stack-confirm-tree\.sh${optional_quote}([[:space:]]|$) ]] || continue
+  tree_reasons+="$(tree_approval_reason "$segment")"$'\n'
+done <<< "$separated"
 reason=""
 while IFS= read -r segment; do
   judge_segment "$segment"
   [ -z "$reason" ] || break
 done <<< "$separated"
 
+if [ -n "$tree_reasons" ]; then  # a tree approval shows its own reason, and any other risk in the same command
+  [ -z "$reason" ] || tree_reasons+="wStack guard: $reason. This step cannot be undone."
+  jq -cn --arg reason "${tree_reasons%$'\n'}" \
+    '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: $reason}}'
+  exit 0
+fi
 [ -n "$reason" ] || exit 0
 
 emit ask "wStack guard: $reason. This step cannot be undone. Ask the user first."

@@ -4,6 +4,8 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
+export HOME="$work_dir/home"; mkdir -p "$HOME"
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 guard="$repo_root/scripts/guard.sh"
 export FAKE_LOG="$work_dir/fake.log"
 export PATH="$repo_root/tests/fixtures/bin:$PATH"
@@ -199,6 +201,55 @@ check ask  '! git checkout main || git push'
 check ask  'for i in 1; do git checkout main; done; git push'
 check ask  '"/usr/bin/git" checkout main && git push'
 assert "tool Write: pass" '[ "$(decide_in "$feature_repo" Write "gh pr merge 1")" = "pass" ]'
+
+# Rule 1: tree approval (spec section 5). The reason comes from plan.json and git.
+g() { git -c user.name=t -c user.email=t@example.com "$@"; }
+stack_main="$work_dir/ws/example-service"
+stack_tree="$work_dir/trees/my tree"
+g init -q --bare -b main "$work_dir/origin.git"
+g clone -q "$work_dir/origin.git" "$stack_main" 2>/dev/null
+echo a > "$stack_main/README"; g -C "$stack_main" add -A; g -C "$stack_main" commit -q -m init
+g -C "$stack_main" push -q -u origin main 2>/dev/null; g -C "$stack_main" remote set-head origin main
+g -C "$stack_main" worktree add -q -b feat/x "$stack_tree" main
+echo b >> "$stack_tree/README"; g -C "$stack_tree" commit -q -am one
+stack_id="example-service-1a2b3c4d"
+mkdir -p "$HOME/.wstack/stacks/$stack_id"
+jq -n --arg id "$stack_id" --arg tree "$stack_tree" --arg main "$stack_main" '{stack_id: $id,
+  services: {"example-service": {trees: [{path: $main}, {path: $tree}], chosen_tree: $tree, needs_approval: true}},
+  env_repo: {app: "env-repo", trees: [{path: $main}], chosen_tree: $main, needs_approval: true}}' \
+  > "$HOME/.wstack/stacks/$stack_id/plan.json"
+guard_reason() {  # <command> -> the reason of the guard's answer
+  jq -n --arg cmd "$1" --arg cwd "$feature_repo" '{tool_name:"Bash", tool_input:{command:$cmd}, cwd:$cwd}' \
+    | "$BASH" "$guard" | jq -r '.hookSpecificOutput.permissionDecisionReason'
+}
+short_sha="$(git -C "$stack_tree" rev-parse --short HEAD)"
+tree_reason="wStack stack $stack_id: approve tree $stack_tree of example-service: branch feat/x, sha $short_sha, 1 ahead / 0 behind origin/main, clean"
+task_reason="$tree_reason"$'\n'"task-scoped for task 2026-11-28-x: covers later fast-forward commits on feat/x until the task ends"
+
+check ask 'bash scripts/stack-confirm-tree.sh example-service-1a2b3c4d "/w/t"'
+cmd='bash scripts/stack-confirm-tree.sh example-service-1a2b3c4d "/w/t"'
+assert "tree approval: a tree not in the plan: unknown tree" '[ "$(guard_reason "$cmd")" = "unknown tree" ]'
+cmd="bash scripts/stack-confirm-tree.sh no-such-stack \"$stack_tree\""
+assert "tree approval: an unknown stack: unknown tree" '[ "$(guard_reason "$cmd")" = "unknown tree" ]'
+cmd="bash scripts/stack-confirm-tree.sh ../$stack_id/../$stack_id \"$stack_tree\""
+assert "tree approval: a stack id with a path part: unknown tree" '[ "$(guard_reason "$cmd")" = "unknown tree" ]'
+cmd="bash scripts/stack-confirm-tree.sh $stack_id \"$stack_tree\""
+assert "tree approval: ask" '[ "$(decide "$cmd")" = "ask" ]'
+assert "tree approval: reason names app, branch, sha, ahead, behind, clean" '[ "$(guard_reason "$cmd")" = "$tree_reason" ]'
+assert "tree approval: reason contains the branch and ahead" '[[ "$(guard_reason "$cmd")" == *"branch feat/x"*"ahead"* ]]'
+cmd="/p/scripts/stack-confirm-tree.sh $stack_id '$stack_tree'"
+assert "tree approval: a full path without bash, single quotes" '[ "$(guard_reason "$cmd")" = "$tree_reason" ]'
+cmd="bash scripts/stack-confirm-tree.sh $stack_id \"$stack_tree\" --task 2026-11-28-x --task-dir \"/v/Tasks/2026-11-28-x\""
+assert "tree approval: --task adds the task scope line" '[ "$(guard_reason "$cmd")" = "$task_reason" ]'
+cmd="bash scripts/stack-confirm-tree.sh $stack_id \"$stack_main\""
+assert "tree approval: the env repo tree" '[[ "$(guard_reason "$cmd")" == *"approve tree $stack_main of env-repo: branch main, sha "*", 0 ahead / 0 behind origin/main, clean" ]]'
+echo c > "$stack_tree/untracked"
+cmd="bash scripts/stack-confirm-tree.sh $stack_id \"$stack_tree\""
+assert "tree approval: a dirty tree" '[[ "$(guard_reason "$cmd")" == *", dirty" ]]'
+rm "$stack_tree/untracked"
+cmd="bash scripts/stack-confirm-tree.sh $stack_id \"$stack_tree\" && gh pr merge 1"
+assert "tree approval with a merge: the reason names both" '[[ "$(guard_reason "$cmd")" == "$tree_reason"*"a pull request merge"* ]]'
+check pass 'cat -n scripts/stack-confirm-tree.sh'
 
 no_jq_output="$(echo '{}' | PATH=/nonexistent "$BASH" "$guard")"
 assert "missing jq asks" '[[ "$no_jq_output" == *"\"permissionDecision\":\"ask\""* && "$no_jq_output" == *"install jq"* ]]'
