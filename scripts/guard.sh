@@ -6,11 +6,18 @@ emit() {  # <decision> <reason>
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"%s","permissionDecisionReason":"%s"}}\n' "$1" "$2"
 }
 
+emit_json() {  # <decision> <reason>: emit, with JSON escapes for new lines and paths
+  jq -cn --arg decision "$1" --arg reason "$2" \
+    '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: $decision, permissionDecisionReason: $reason}}'
+}
+
 safe_git() {  # git that starts no program from the repo config (ruling R14)
   git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"
 }
 
 if ! command -v jq >/dev/null 2>&1; then
+  # Away mode never asks. This tests the flag file itself: modes.sh needs dirname, which can be missing too.
+  if [ -e "$HOME/.wstack/away" ]; then emit deny "wStack guard cannot parse the command: install jq"; exit 0; fi
   emit ask "wStack guard cannot parse the command: install jq"
   exit 0
 fi
@@ -23,10 +30,23 @@ command_text="$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/
 cwd="$(printf '%s' "$input" | jq -r '.cwd // "."' 2>/dev/null || echo .)"
 set -f  # word splitting below must not glob
 records_reason="wStack: approval records change only through the approval scripts"
+mode_files_reason="wStack: mode files change only through wstack-mode.sh and risk-record.sh"
+personal_reason="wStack: only the user adds a personal repository"
+held_note="It waits in the held list."
+
+# Away mode: a step that needs the user's own yes is recorded in the held list and denied.
+hold_for_consent() {  # <command> <category> <reason>
+  local reason="$3"
+  bash "$scripts_dir/risk-record.sh" --source consent --cwd "$cwd" --command "$1" --category "$2" \
+    --reason "away mode holds a step that needs the user's own yes" >/dev/null 2>&1 \
+    || reason="${reason//$held_note/The record in the held list failed, so note this step yourself.}"
+  emit_json deny "${reason%$'\n'}"
+}
+
 # The kill switch: rm ~/.wstack/guard-off to turn the guard back on. A Bash command meets it after the quiet mode check.
 if [ "$tool_name" != "Bash" ] && guard_off; then exit 0; fi
 
-# Rule 5 (spec sections 5 and 15): a Write or Edit into an approval record folder.
+# Rule 5 (spec sections 5 and 15): a Write or Edit into an approval record folder. Rule 7: a Write or Edit of a mode file.
 if [ "$tool_name" = "Write" ] || [ "$tool_name" = "Edit" ]; then
   file_path="$(printf '%s' "$input" | jq -r '.tool_input.file_path // ""' 2>/dev/null || true)"
   case "$file_path" in
@@ -39,7 +59,17 @@ if [ "$tool_name" = "Write" ] || [ "$tool_name" = "Edit" ]; then
   for part in $file_path; do
     case "$part" in ""|.) ;; ..) resolved_path="${resolved_path%/*}" ;; *) resolved_path+="/$part" ;; esac
   done
-  case "$resolved_path" in */.wstack/stacks/*/confirmed/*) emit ask "$records_reason" ;; esac
+  case "$resolved_path" in
+    */.wstack/stacks/*/confirmed/*)
+      if away_on; then
+        hold_for_consent "$tool_name $file_path" "an approval record change" \
+          "wStack away mode: an approval record change needs the user's own yes. $held_note"
+      else
+        emit ask "$records_reason"
+      fi ;;
+    */.wstack/away|*/.wstack/quiet|*/.wstack/guard-off|*/.wstack/personal-repos.txt|*/risk-contract.json)
+      if away_on; then emit deny "$mode_files_reason"; else emit ask "$mode_files_reason"; fi ;;
+  esac
   exit 0
 fi
 [ "$tool_name" = "Bash" ] || exit 0
@@ -294,14 +324,26 @@ if [ -n "$held_category" ]; then
   exit 0
 fi
 guard_off && exit 0
+# The judge records its judgment with a plain risk-record.sh call: one line, one command, no command substitution.
+# It only writes the risk contract, so the step text quoted in it is not judged (design "The judge agent").
+if [[ "$command_text" != *'`'* && "$command_text" != *'$('* \
+  && "$command_text" =~ ^[[:space:]]*((bash|sh)[[:space:]]+)?${optional_quote}([^[:space:]]*/)?risk-record\.sh${optional_quote}[[:space:]] ]] \
+  && record_segments="$(printf '%s' "$command_text" | python3 "$scripts_dir/lib/quiet_check.py" --exemption-segments)" \
+  && [[ "$record_segments" != *$'\n'* ]]; then
+  exit 0
+fi
 # An approval script in command position. Rule 5 exempts such a segment. Rule 2 shows table rows only for it.
 script_call_start="^[[:space:]]*${command_prefix}${optional_quote}([^[:space:]]*/)?stack-confirm-"
 approval_script_call="${script_call_start}(tree|subs)\.sh${optional_quote}([[:space:]]|$)"
 subs_script_call="${script_call_start}subs\.sh${optional_quote}([[:space:]]|$)"
 # Rule 2 triggers on the name anywhere, so every segment that rule 5 exempts as a subs call asks (ruling R32).
-stack_reasons="" subs_calls=0 subs_segment="" subs_reasons=""
+# consent_categories: one line for each rule that needs the user's own yes, for away mode.
+stack_reasons="" subs_calls=0 subs_segment="" subs_reasons="" consent_categories=""
 while IFS= read -r segment; do
-  [[ "$segment" =~ ${start}[^[:space:]]*stack-confirm-tree\.sh${optional_quote}([[:space:]]|$) ]] && stack_reasons+="$(tree_approval_reason "$segment")"$'\n'
+  if [[ "$segment" =~ ${start}[^[:space:]]*stack-confirm-tree\.sh${optional_quote}([[:space:]]|$) ]]; then
+    stack_reasons+="$(tree_approval_reason "$segment")"$'\n'
+    [[ "$consent_categories" == *"a tree approval"* ]] || consent_categories+="a tree approval"$'\n'
+  fi
   [[ "$segment" =~ ${start}[^[:space:]]*stack-confirm-subs\.sh${optional_quote}([[:space:]]|$) ]] && subs_calls=$((subs_calls + 1)) && subs_segment="$segment"
 done <<< "$separated"
 # Ruling R57: a second table would start past the 9 lines that the prompt shows, so more calls show no rows.
@@ -310,24 +352,43 @@ if [ "$subs_calls" -gt 1 ]; then
 elif [ "$subs_calls" = 1 ]; then
   subs_reasons="$(subs_approval_reason "$subs_segment")"$'\n'
 fi
+[ "$subs_calls" = 0 ] || consent_categories+="a substitution approval"$'\n'
 # Rule 5: a command that names the record folder outside the approval scripts.
 # Rule 6 (spec section 12, ruling R15): raw Docker output while a stack is up. Global flags count, as for cf.
 docker_word="${cf_flags}${space}${optional_quote}"
 raw_docker_command="${start}docker(${docker_word}(container|compose)${optional_quote}|-compose)?${docker_word}(logs|exec|cp|inspect|attach)${optional_quote}([^[:alnum:]_-]|$)"
 compose_run_command="${start}docker(${docker_word}compose${optional_quote}|-compose)${docker_word}run${optional_quote}([^[:alnum:]_-]|$)"
-text_outside_approvals="" runs_raw_docker=0
+# Rule 7 (design decision 5, rulings RF3a and RF3b): only the user turns away mode on or adds a personal repository,
+# and the mode files change only through the two mode scripts. "away" with any word but "off" counts as "away on".
+mode_script_call="^[[:space:]]*${command_prefix}${optional_quote}([^[:space:]]*/)?(wstack-mode|risk-record)\.sh${optional_quote}([[:space:]]|$)"
+mode_word="${optional_quote}[[:space:]]+${optional_quote}"
+away_call="wstack-mode\.sh${mode_word}away${optional_quote}([[:space:]]|$)"
+away_off_call="wstack-mode\.sh${mode_word}away${mode_word}off${optional_quote}([[:space:]]|$)"
+personal_call="wstack-mode\.sh${mode_word}personal${optional_quote}([[:space:]]|$)"
+text_outside_approvals="" text_outside_mode_scripts="" runs_raw_docker=0 mode_reasons="" docker_reason="" personal_add=0
 while IFS= read -r segment; do
   [[ "$segment" =~ $raw_docker_command || "$segment" =~ $compose_run_command ]] && runs_raw_docker=1
   # A backtick runs a command inside the segment, so that segment is never exempt. "$(" is split on "(" above.
   [[ "$segment" =~ $approval_script_call && "$segment" != *'`'* ]] || text_outside_approvals+="$segment"$'\n'
+  [[ "$segment" =~ $mode_script_call && "$segment" != *'`'* ]] || text_outside_mode_scripts+="$segment"$'\n'
+  if [[ "$segment" =~ $away_call && ! "$segment" =~ $away_off_call && "$mode_reasons" != *"away mode on"* ]]; then
+    mode_reasons+="wStack: only the user turns away mode on"$'\n'
+  fi
+  [[ "$segment" =~ $personal_call ]] && personal_add=1
 done <<< "$separated"
 if [[ "$text_outside_approvals" == *.wstack/stacks/* && "$text_outside_approvals" == *confirmed* ]]; then
   stack_reasons+="$records_reason"$'\n'
+  consent_categories+="an approval record change"$'\n'
 fi
+case "$text_outside_mode_scripts" in
+  *.wstack/away*|*.wstack/quiet*|*.wstack/guard-off*|*.wstack/personal-repos.txt*|*risk-contract.json*)
+    mode_reasons+="$mode_files_reason"$'\n' ;;
+esac
 if [ "$runs_raw_docker" = 1 ]; then
   while IFS= read -r plan_file; do
     jq -e '.status == "up"' "$plan_file" >/dev/null 2>&1 || continue
-    stack_reasons+="wStack: a stack is up; use scripts/stack-logs.sh for redacted logs"$'\n'
+    docker_reason="wStack: a stack is up; use scripts/stack-logs.sh for redacted logs"$'\n'
+    stack_reasons+="$docker_reason"
     break
   done < <(find "$HOME/.wstack/stacks" -mindepth 2 -maxdepth 2 -name plan.json 2>/dev/null)
 fi
@@ -337,12 +398,42 @@ while IFS= read -r segment; do
   [ -z "$reason" ] || break
 done <<< "$separated"
 
-if [ -n "$stack_reasons$subs_reasons" ]; then  # stack rules (1, 2, 5, 6) show their own reasons, and any other risk
+# Away mode (design "The guard in each mode"): the guard never asks. It allows or denies, then exits.
+away_decision() {
+  local category categories="" consent_lines="" judgment
+  while IFS= read -r category; do
+    [ -n "$category" ] || continue
+    consent_lines+="wStack away mode: $category needs the user's own yes. $held_note"$'\n'
+    categories+="${categories:+, }$category"
+  done <<< "$consent_categories"
+  if [ "$personal_add" = 1 ]; then
+    consent_lines+="$personal_reason. $held_note"$'\n'
+    categories+="${categories:+, }a personal repository add"
+  fi
+  if [ -n "$categories" ]; then hold_for_consent "$command_text" "$categories" "$consent_lines$mode_reasons$docker_reason"; exit 0; fi
+  local other_lines="$mode_reasons$docker_reason"
+  if [ -n "$other_lines" ]; then emit_json deny "${other_lines%$'\n'}"; exit 0; fi
+  [ -n "$reason" ] || exit 0
+  # A judgment is bound to the exact command text and folder. A failed or corrupt lookup counts as none.
+  # lookup prints the decision only: a judge entry holds only at level 2 (in quiet mode) and stops only at level 3.
+  judgment="$(bash "$scripts_dir/risk-record.sh" lookup --cwd "$cwd" --command "$command_text" 2>/dev/null)" || judgment=none
+  case "$judgment" in
+    proceed) emit_json allow "wStack away mode: a proceed judgment covers $reason" ;;
+    hold) emit_json deny "wStack away mode: hold (level 2): $reason" ;;
+    stop) emit_json deny "wStack away mode: stop (level 3): $reason" ;;
+    *) emit_json deny "wStack away mode: no risk judgment for this step. Run the wstack:risk-judge agent on it, then run it again." ;;
+  esac
+  exit 0
+}
+if away_on; then away_decision; fi
+stack_reasons+="$mode_reasons"
+[ "$personal_add" = 0 ] || stack_reasons+="$personal_reason"$'\n'
+
+if [ -n "$stack_reasons$subs_reasons" ]; then  # stack rules (1, 2, 5, 6, 7) show their own reasons, and any other risk
   [ -z "$reason" ] || stack_reasons+="wStack guard: $reason. This step cannot be undone."$'\n'
   # Rule 2 comes last: the prompt shows 9 lines (spike S-h), so its table rows never hide another reason.
   stack_reasons+="$subs_reasons"
-  jq -cn --arg reason "${stack_reasons%$'\n'}" \
-    '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: $reason}}'
+  emit_json ask "${stack_reasons%$'\n'}"
   exit 0
 fi
 [ -n "$reason" ] || exit 0

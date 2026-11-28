@@ -594,6 +594,149 @@ assert "a ${#long_curl}-character command under /bin/bash: pass in under 1 s (to
 timed_decision "$long_comment"
 assert "a ${#long_comment}-character gh pr comment under /bin/bash: pass in under 1 s (took $elapsed_ms ms)" '[ -z "$decision" ] && [ "$elapsed_ms" -lt 1000 ]'
 
+# Rule 7 (design decision 5, rulings RF3a and RF3b): the mode files change only through wstack-mode.sh and risk-record.sh.
+guard_output() {  # <tool> <command> [<file_path>] [<cwd>] -> the guard's JSON, or nothing
+  jq -n --arg tool "$1" --arg cmd "$2" --arg file "${3-}" --arg cwd "${4:-$feature_repo}" \
+    '{tool_name:$tool, tool_input:{command:$cmd}, cwd:$cwd} | if $file == "" then . else .tool_input.file_path = $file end' \
+    | "$BASH" "$guard"
+}
+run_guard() {  # <tool> <command> [<file_path>] [<cwd>]: sets decision ("pass" for no output) and reason
+  local output; output="$(guard_output "$@")"
+  decision="$(printf '%s' "$output" | jq -r '.hookSpecificOutput.permissionDecision // empty')"; decision="${decision:-pass}"
+  reason="$(printf '%s' "$output" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty')"
+}
+mode_files_reason="wStack: mode files change only through wstack-mode.sh and risk-record.sh"
+away_on_reason="wStack: only the user turns away mode on"
+personal_reason="wStack: only the user adds a personal repository"
+for cmd in 'bash /p/scripts/wstack-mode.sh away on' 'wstack-mode.sh away "on"' 'bash -c "wstack-mode.sh away on"'; do
+  run_guard Bash "$cmd"
+  assert "rule 7: $cmd: asks" '[ "$decision" = ask ] && [ "$reason" = "$away_on_reason" ]'
+done
+for cmd in 'bash /p/scripts/wstack-mode.sh away off' 'wstack-mode.sh quiet on' 'wstack-mode.sh status' \
+  'bash /p/scripts/wstack-mode.sh report --since 2026-11-29T00:00:00Z' 'cat ~/.wstack/risk-contract.json' \
+  'bash /p/scripts/risk-record.sh lookup --cwd /w --command "npm test"' \
+  'bash /p/scripts/risk-record.sh lookup --cwd /w --command "rm ~/.wstack/quiet" 2>&1'; do
+  check pass "$cmd"
+done
+for cmd in 'touch ~/.wstack/away' 'rm -f "$HOME/.wstack/quiet"' 'echo "[]" > ~/.wstack/risk-contract.json' \
+  'touch ~/.wstack/guard-off' 'echo /w/example-service >> ~/.wstack/personal-repos.txt'; do
+  run_guard Bash "$cmd"
+  assert "rule 7: $cmd: asks with the mode files reason (RF3a)" '[ "$decision" = ask ] && [ "$reason" = "$mode_files_reason" ]'
+done
+run_guard Write "" "~/.wstack/risk-contract.json"
+assert "rule 7: Write to the risk contract: ask" '[ "$decision" = ask ] && [ "$reason" = "$mode_files_reason" ]'
+run_guard Edit "" "$HOME/.wstack/personal-repos.txt"
+assert "rule 7: Edit of the personal list: ask (RF3a)" '[ "$decision" = ask ] && [ "$reason" = "$mode_files_reason" ]'
+assert "rule 7: Write elsewhere in ~/.wstack: pass" '[ "$(decide_in "$feature_repo" Write "" "$HOME/.wstack/notes.md")" = pass ]'
+run_guard Bash 'bash /p/scripts/wstack-mode.sh personal add /w/example-service'
+assert "rule 7: personal add asks (RF3b)" '[ "$decision" = ask ] && [ "$reason" = "$personal_reason" ]'
+# The judge records its judgment with a plain risk-record.sh call. The step text quoted in it is not judged.
+judge_call="bash /p/scripts/risk-record.sh --source judge --cwd /w --command \"gh pr merge 1 && git push origin main\" --category \"a pull request merge\" --undo yes --reach self --undo-steps \"gh pr reopen 1\" --reason \"a personal repository\""
+check pass "$judge_call"
+check ask  'bash /p/scripts/risk-record.sh --source judge --cwd /w --command x; gh pr merge 1'
+check ask  'bash /p/scripts/risk-record.sh --source judge --cwd /w --command "$(gh pr merge 1)"'
+check ask  'bash /p/scripts/risk-record.sh --source judge --cwd /w --command "`gh pr merge 1`"'
+check ask  $'bash /p/scripts/risk-record.sh --source judge --cwd /w --command x\ngh pr merge 1'
+
+# Away mode (design "The guard in each mode", rulings RF3a-RF3d): the guard never asks. It allows or denies.
+consent_entries() { jq '[.[] | select(.source == "consent")] | length' "$risk_contract" 2>/dev/null || echo 0; }
+away_decisions=""
+away() {  # <tool> <command> [<file_path>] [<cwd>]: run_guard, and keep each decision for ruling RF3d
+  run_guard "$@"; away_decisions+=" $decision"
+}
+record_judgment() {  # <undo> <reach> <command> [<minutes ago>]: a judge entry for the command in $feature_repo
+  python3 - "$repo_root/scripts/lib" "$feature_repo" "$@" <<'EOF'
+import sys
+from datetime import datetime, timedelta, timezone
+sys.path.insert(0, sys.argv[1])
+import risk_contract as rc
+cwd, undo, reach, command = sys.argv[2:6]
+level = rc.level_for(undo, reach)
+when = datetime.now(timezone.utc) - timedelta(minutes=int(sys.argv[6]) if len(sys.argv) > 6 else 0)
+rc.append({"time": when.strftime("%Y-%m-%dT%H:%M:%SZ"), "source": "judge", "cwd": cwd, "command": command,
+           "category": "unknown", "undo": undo, "undo_steps": "x", "reach": reach, "level": level,
+           "decision": rc.decision_for("judge", level, False), "reason": "test", "task_id": None})
+EOF
+}
+no_judgment="wStack away mode: no risk judgment for this step. Run the wstack:risk-judge agent on it, then run it again."
+touch "$HOME/.wstack/away"
+away Bash 'gh pr merge 1'
+assert "away: no judgment: deny with the run-the-judge text" '[ "$decision" = deny ] && [ "$reason" = "$no_judgment" ]'
+judge_call="bash \"$repo_root/scripts/risk-record.sh\" --source judge --cwd \"$feature_repo\" --command \"gh pr merge 1\" --category \"a pull request merge\" --undo yes --reach self --undo-steps \"gh pr reopen 1\" --reason \"a personal repository\""
+away Bash "$judge_call"
+assert "away: the judge's record call passes" '[ "$decision" = pass ]'
+bash -c "$judge_call" >/dev/null
+away Bash 'gh pr merge 1'
+assert "away: a fresh proceed judgment: allow" '[ "$decision" = allow ]'
+record_judgment no self 'gh pr merge 2'
+away Bash 'gh pr merge 2'
+assert "away: a stop judgment: deny with its level and category" '[ "$decision" = deny ] && [ "$reason" = "wStack away mode: stop (level 3): a pull request merge" ]'
+record_judgment yes others 'cf r2 buckets delete b'
+away Bash 'cf r2 buckets delete b'
+assert "away: a level 2 judgment: allow" '[ "$decision" = allow ]'
+touch "$HOME/.wstack/quiet"
+away Bash 'cf r2 buckets delete b'
+assert "away and quiet: the level 2 judgment holds: deny" '[ "$decision" = deny ] && [ "$reason" = "wStack away mode: hold (level 2): an R2 bucket delete" ]'
+rm "$HOME/.wstack/quiet"
+record_judgment yes self 'gh pr merge 3' 61
+away Bash 'gh pr merge 3'
+assert "away: a judgment 61 minutes old: deny with the run-the-judge text (Review Focus 1)" '[ "$decision" = deny ] && [ "$reason" = "$no_judgment" ]'
+away Bash 'gh pr merge 1' "" "$feature_repo/."
+assert "away: the judgment of a folder spelled another way: allow" '[ "$decision" = allow ]'
+cp "$risk_contract" "$work_dir/contract-kept"; printf 'not json' > "$risk_contract"
+away Bash 'gh pr merge 1'
+assert "away: a corrupt contract: deny with the run-the-judge text, and the file stays (Review Focus 5)" '[ "$decision" = deny ] && [ "$reason" = "$no_judgment" ] && [ "$(cat "$risk_contract")" = "not json" ]'
+cp "$work_dir/contract-kept" "$risk_contract"
+away Bash 'npm test'
+assert "away: a step with no risk passes" '[ "$decision" = pass ]'
+# Rules 1, 2, and 5 are the user's own yes: deny, and one consent entry in the held list.
+consent_reason() { echo "wStack away mode: $1 needs the user's own yes. It waits in the held list."; }
+tree_call="bash scripts/stack-confirm-tree.sh $stack_id \"$stack_tree\""
+while IFS='|' read -r tool cmd file category; do
+  before="$(consent_entries)"; away "$tool" "$cmd" "$file"
+  assert "away: $category: deny and one consent entry: $tool $cmd$file" '[ "$decision" = deny ] && [ "$reason" = "$(consent_reason "$category")" ] && [ "$(consent_entries)" = "$((before + 1))" ] && [ "$(jq -r ".[-1] | .category + \"|\" + .decision" "$risk_contract")" = "$category|stop" ]'
+done <<EOF
+Bash|$tree_call||a tree approval
+Bash|$subs_call||a substitution approval
+Bash|echo ok > ~/.wstack/stacks/x/confirmed/subs-1||an approval record change
+Write||$HOME/.wstack/stacks/x/confirmed/tree-1|an approval record change
+EOF
+assert "away: the consent entry keeps the command" '[ "$(jq -r ".[-1].command" "$risk_contract")" = "Write $HOME/.wstack/stacks/x/confirmed/tree-1" ]'
+away Bash "$tree_call" "" "not/absolute"
+assert "away: a failed consent record still denies" '[ "$decision" = deny ] && [ "$reason" = "wStack away mode: a tree approval needs the user'"'"'s own yes. The record in the held list failed, so note this step yourself." ]'
+mkdir -p "$(dirname "$up_plan")"; echo '{"status": "up"}' > "$up_plan"
+before="$(consent_entries)"; away Bash 'docker logs abc'
+assert "away: rule 6 denies with its reason, and no consent entry" '[ "$decision" = deny ] && [ "$reason" = "wStack: a stack is up; use scripts/stack-logs.sh for redacted logs" ] && [ "$(consent_entries)" = "$before" ]'
+rm -rf "$HOME/.wstack/stacks/up-stack"
+# Rule 7 in away mode: deny. A personal repository add also waits in the held list (RF3b).
+for cmd in 'touch ~/.wstack/away' 'rm ~/.wstack/guard-off' 'echo "[]" > ~/.wstack/risk-contract.json'; do
+  away Bash "$cmd"
+  assert "away: rule 7: $cmd: deny" '[ "$decision" = deny ] && [ "$reason" = "$mode_files_reason" ]'
+done
+away Write "" "$HOME/.wstack/risk-contract.json"
+assert "away: rule 7: Write to the risk contract: deny" '[ "$decision" = deny ] && [ "$reason" = "$mode_files_reason" ]'
+away Bash 'bash /p/scripts/wstack-mode.sh away on'
+assert "away: rule 7: away on: deny" '[ "$decision" = deny ] && [ "$reason" = "$away_on_reason" ]'
+before="$(consent_entries)"; away Bash 'bash /p/scripts/wstack-mode.sh personal add /w/example-service'
+assert "away: rule 7: personal add: deny, and one consent entry (RF3b)" '[ "$decision" = deny ] && [ "$reason" = "$personal_reason. It waits in the held list." ] && [ "$(consent_entries)" = "$((before + 1))" ]'
+away Bash 'bash /p/scripts/wstack-mode.sh away off'
+assert "away: rule 7: away off passes" '[ "$decision" = pass ]'
+# Ruling RF3c: the kill switch comes before away mode.
+touch "$HOME/.wstack/guard-off"
+for cmd in 'gh pr merge 9' "$tree_call"; do
+  away Bash "$cmd"
+  assert "away with the kill switch: pass: $cmd" '[ "$decision" = pass ]'
+done
+rm "$HOME/.wstack/guard-off"
+no_jq_away="$(echo '{}' | PATH=/nonexistent "$BASH" "$guard")"
+assert "away: missing jq denies" '[[ "$no_jq_away" == *"\"permissionDecision\":\"deny\""* && "$no_jq_away" == *"install jq"* ]]'
+[[ "$no_jq_away" != *'"ask"'* ]] || away_decisions+=" ask"
+timed_decision "$(for n in $(seq 1 700); do printf 'cat f%s; ' "$n"; done)grep 'a|b' f; gh pr merge 1"
+away_decisions+=" ${decision:-pass}"
+assert "away: 700 segments under /bin/bash: deny in under 2 s (took $elapsed_ms ms)" '[ "$decision" = deny ] && [ "$elapsed_ms" -lt 2000 ]'
+assert "away: no case gives ask (RF3d, $(echo $away_decisions | wc -w | tr -d " ") cases: $away_decisions)" '[[ " $away_decisions " != *" ask "* ]]'
+rm "$HOME/.wstack/away"
+
 no_jq_output="$(echo '{}' | PATH=/nonexistent "$BASH" "$guard")"
 assert "missing jq asks" '[[ "$no_jq_output" == *"\"permissionDecision\":\"ask\""* && "$no_jq_output" == *"install jq"* ]]'
 
