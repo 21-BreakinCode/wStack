@@ -117,11 +117,15 @@ check("the network default is named wstack-<id>-net",
       lambda: infra["networks"] == {"default": {"name": names["network"]}} and infra["name"] == names["project"])
 check("the render volume is external with its name",
       lambda: infra["volumes"] == {names["volume"]: {"external": True, "name": names["volume"]}})
-corefile_path = str(state_dir(sid) / "resolver" / "Corefile")
-check("the resolver mounts <state dir>/resolver/Corefile read-only",
-      lambda: resolver["command"] == ["-conf", "/Corefile"] and bind(resolver["volumes"], "/Corefile")
-      == [{"type": "bind", "source": corefile_path, "target": "/Corefile", "read_only": True, "bind": no_create}]
-      and corefile_path.startswith(os.environ["HOME"] + "/.wstack/stacks/"))
+resolver_dir = str(state_dir(sid) / "resolver")
+# R76: a folder mount, because a single-file mount served an old copy after a replace (Task 18a probe)
+check("the resolver mounts the folder <state dir>/resolver read-only and reads /etc/coredns/Corefile",
+      lambda: resolver["command"] == ["-conf", "/etc/coredns/Corefile"] and bind(resolver["volumes"], "/etc/coredns")
+      == [{"type": "bind", "source": resolver_dir, "target": "/etc/coredns", "read_only": True, "bind": no_create}]
+      and resolver_dir.startswith(os.environ["HOME"] + "/.wstack/stacks/"))
+check("tools mounts scripts/stack read-only at /scripts, for the tap (R63)",
+      lambda: bind(tools["volumes"], "/scripts")
+      == [{"type": "bind", "source": stack_dir, "target": "/scripts", "read_only": True, "bind": no_create}])
 check("pubsub uses WSTACK_PROJECT and port 8085",
       lambda: f"--project={env['client-c']['WSTACK_PROJECT']}" in services["pubsub"]["command"]
       and "--host-port=0.0.0.0:8085" in services["pubsub"]["command"] and services["pubsub"]["ports"] == ["8085"])

@@ -97,6 +97,18 @@ commit_in_tree three
 assert "task scope: two fast-forward commits need no new approval" '[ "$(missing "$task_id" "$task_dir")" = "" ]'
 assert "task scope: checked without --task counts as missing" '[ "$(missing)" = "$tree${tab}missing" ]'
 assert "task scope: checked for another task counts as missing" '[ "$(missing 2026-11-28-other "$task_dir")" = "$tree${tab}missing" ]'
+trees_cli() {  # <args...>: sets trees_out and trees_status from stack_records.py missing-trees (ruling R59)
+  trees_status=0
+  trees_out="$(python3 "$repo_root/scripts/stack/stack_records.py" missing-trees "$@" 2>&1)" || trees_status=$?
+}
+trees_cli "$stack_id" --task "$task_id" --task-dir "$task_dir"
+assert "missing-trees CLI with the task flags prints nothing and exits 0" '[ "$trees_status" = 0 ] && [ -z "$trees_out" ]'
+trees_cli "$stack_id"
+assert "missing-trees CLI prints <tree path>: <reason> and exits 1" '[ "$trees_status" = 1 ] && [ "$trees_out" = "$tree: missing" ]'
+trees_cli "$stack_id" --task "$task_id"
+assert "missing-trees CLI with --task and no --task-dir exits 2" '[ "$trees_status" = 2 ]'
+trees_cli no-such-stack
+assert "missing-trees CLI for a stack with no plan.json exits 2" '[ "$trees_status" = 2 ]'
 run_confirm "$stack_id" "$tree" --task "$task_id" --task-dir "$task_dir"
 g -C "$tree" commit -q --amend -m "three, amended"
 assert "task scope: git commit --amend of the approved sha is not a fast forward" '[ "$(missing "$task_id" "$task_dir")" = "$tree${tab}not a fast forward" ]'

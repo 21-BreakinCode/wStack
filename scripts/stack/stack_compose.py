@@ -123,7 +123,7 @@ def infra_compose(plan: dict, images: dict, edges: list, slices: dict) -> dict:
     """The infra compose of one stack (spec section 9). slices is {app: {"dir", "stack", "compose"}}."""
     names = compose_names(plan["stack_id"])
     volume = names["volume"]
-    corefile_path = str(state_dir(plan["stack_id"]) / "resolver" / "Corefile")
+    resolver_dir = str(state_dir(plan["stack_id"]) / "resolver")
     tools_tag = hashlib.sha256(Path(TOOLS_DOCKERFILE).read_bytes()).hexdigest()[:12]  # the stack-render.sh rule
     services = {
         "pubsub": {"image": images["pubsub-emulator"],
@@ -134,11 +134,12 @@ def infra_compose(plan: dict, images: dict, edges: list, slices: dict) -> dict:
                 "command": ["-scheme", "http", "-port", str(GCS_PORT), "-backend", "memory",
                             "-external-url", f"http://gcs:{GCS_PORT}"],
                 "ports": [str(GCS_PORT)]},
-        "resolver": {"image": images["coredns"], "command": ["-conf", "/Corefile"],
-                     "volumes": [_read_only_bind(corefile_path, "/Corefile")]},
+        # a folder mount: a single-file mount served an old copy after a replace (ruling R76, Task 18a probe)
+        "resolver": {"image": images["coredns"], "command": ["-conf", "/etc/coredns/Corefile"],
+                     "volumes": [_read_only_bind(resolver_dir, "/etc/coredns")]},
         "recorder": _recorder_service(images, edges, slices, volume),
         "tools": {"image": f"wstack-tools:{tools_tag}", "command": ["sleep", "infinity"],
-                  "volumes": [f"{volume}:/render"]},
+                  "volumes": [f"{volume}:/render", _read_only_bind(STACK_DIR, "/scripts")]},  # the tap (R63)
     }
     return {**_project_keys(names), "services": services}
 

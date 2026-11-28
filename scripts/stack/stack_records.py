@@ -5,6 +5,8 @@ Only scripts/stack-confirm-tree.sh and scripts/stack-confirm-subs.sh write a rec
 before they run. This module has no write path.
 
 usage: stack_records.py subs-approved <stack id> <sha256>  (exit 0 approved, 1 not approved, 2 bad call)
+       stack_records.py missing-trees <stack id> [--task <task id> --task-dir <dir>]
+         (one '<tree path>: <reason>' line per missing record; exit 0 none, 1 some, 2 bad call)
 """
 from __future__ import annotations
 
@@ -14,11 +16,12 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from stack_state import state_dir, tree_record_name  # noqa: E402
+from stack_state import load_json, state_dir, tree_record_name  # noqa: E402
 from stack_trees import _git  # noqa: E402
 
 TASK_ENDED_STATUSES = ("delivered", "cancelled")
 SHA256 = re.compile(r"[0-9a-f]{64}")
+STACK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")  # the stack-render.sh rule
 
 
 def _approval_entries(plan: dict) -> list:
@@ -126,10 +129,21 @@ def subs_approved(stack_id: str, sha: str) -> bool:
 
 
 def main(argv: list) -> int:
-    if len(argv) != 3 or argv[0] != "subs-approved":
-        print("usage: stack_records.py subs-approved <stack id> <sha256>", file=sys.stderr)
+    if len(argv) == 3 and argv[0] == "subs-approved":
+        return 0 if subs_approved(argv[1], argv[2]) else 1
+    flags = argv[2:]
+    task_flags = len(flags) == 4 and flags[0] == "--task" and flags[2] == "--task-dir"
+    if len(argv) < 2 or argv[0] != "missing-trees" or (flags and not task_flags):
+        print(__doc__.split("usage: ", 1)[1].strip(), file=sys.stderr)
         return 2
-    return 0 if subs_approved(argv[1], argv[2]) else 1
+    plan = load_json(state_dir(argv[1]) / "plan.json", None) if STACK_ID.fullmatch(argv[1]) else None
+    if not isinstance(plan, dict):
+        print(f"stack_records: no plan.json for stack {argv[1]}", file=sys.stderr)
+        return 2
+    missing = missing_trees(plan, *flags[1::2])  # stack-up.sh prints these lines and exits 3 (ruling R59)
+    for tree, reason in missing:
+        print(f"{tree}: {reason}")
+    return 1 if missing else 0
 
 
 if __name__ == "__main__":
