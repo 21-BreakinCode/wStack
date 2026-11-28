@@ -19,10 +19,27 @@ input="$(cat)"
 tool_name="$(printf '%s' "$input" | jq -r '.tool_name // ""' 2>/dev/null || true)"
 command_text="$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null || true)"
 cwd="$(printf '%s' "$input" | jq -r '.cwd // "."' 2>/dev/null || echo .)"
+set -f  # word splitting below must not glob
+records_reason="wStack: approval records change only through the approval scripts"
 
+# Rule 5 (spec sections 5 and 15): a Write or Edit into an approval record folder.
+if [ "$tool_name" = "Write" ] || [ "$tool_name" = "Edit" ]; then
+  file_path="$(printf '%s' "$input" | jq -r '.tool_input.file_path // ""' 2>/dev/null || true)"
+  case "$file_path" in
+    "~"|"~/"*) file_path="$HOME${file_path#\~}" ;;
+    /*) ;;
+    *) file_path="$cwd/$file_path" ;;
+  esac
+  # Collapse ".", "..", and "//" as plain text: the file may not exist yet, so realpath can fail.
+  resolved_path="" IFS=/
+  for part in $file_path; do
+    case "$part" in ""|.) ;; ..) resolved_path="${resolved_path%/*}" ;; *) resolved_path+="/$part" ;; esac
+  done
+  case "$resolved_path" in */.wstack/stacks/*/confirmed/*) emit ask "$records_reason" ;; esac
+  exit 0
+fi
 [ "$tool_name" = "Bash" ] || exit 0
 [ -n "$command_text" ] || exit 0
-set -f  # word splitting below must not glob
 
 start='(^|[^[:alnum:]_.-])'
 space='[[:space:]]+'
@@ -205,20 +222,38 @@ if [ "$exemption_allowed" = 1 ]; then
   done <<< "$separated"
   [ "$exemption_allowed" = 0 ] || exit 0
 fi
-tree_reasons=""
+stack_reasons=""
 while IFS= read -r segment; do
   [[ "$segment" =~ ${start}[^[:space:]]*stack-confirm-tree\.sh${optional_quote}([[:space:]]|$) ]] || continue
-  tree_reasons+="$(tree_approval_reason "$segment")"$'\n'
+  stack_reasons+="$(tree_approval_reason "$segment")"$'\n'
 done <<< "$separated"
+# Rule 5: a command that names the record folder outside the approval scripts.
+# Rule 6 (spec section 12): raw Docker output while a stack is up. Global flags count, as for cf.
+raw_docker_command="${start}docker(${cf_flags}${space}(container|compose)|-compose)?${cf_flags}${space}(logs|exec|cp|inspect)([^[:alnum:]_-]|$)"
+text_outside_approvals="" runs_raw_docker=0
+while IFS= read -r segment; do
+  [[ "$segment" =~ $raw_docker_command ]] && runs_raw_docker=1
+  [[ "$segment" =~ ${start}[^[:space:]]*stack-confirm-(tree|subs)\.sh ]] || text_outside_approvals+="$segment"$'\n'
+done <<< "$separated"
+if [[ "$text_outside_approvals" == *.wstack/stacks/* && "$text_outside_approvals" == *confirmed* ]]; then
+  stack_reasons+="$records_reason"$'\n'
+fi
+if [ "$runs_raw_docker" = 1 ]; then
+  while IFS= read -r plan_file; do
+    jq -e '.status == "up"' "$plan_file" >/dev/null 2>&1 || continue
+    stack_reasons+="wStack: a stack is up; use scripts/stack-logs.sh for redacted logs"$'\n'
+    break
+  done < <(find "$HOME/.wstack/stacks" -mindepth 2 -maxdepth 2 -name plan.json 2>/dev/null)
+fi
 reason=""
 while IFS= read -r segment; do
   judge_segment "$segment"
   [ -z "$reason" ] || break
 done <<< "$separated"
 
-if [ -n "$tree_reasons" ]; then  # a tree approval shows its own reason, and any other risk in the same command
-  [ -z "$reason" ] || tree_reasons+="wStack guard: $reason. This step cannot be undone."
-  jq -cn --arg reason "${tree_reasons%$'\n'}" \
+if [ -n "$stack_reasons" ]; then  # stack rules (1, 5, 6) show their own reasons, and any other risk in the same command
+  [ -z "$reason" ] || stack_reasons+="wStack guard: $reason. This step cannot be undone."
+  jq -cn --arg reason "${stack_reasons%$'\n'}" \
     '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: $reason}}'
   exit 0
 fi

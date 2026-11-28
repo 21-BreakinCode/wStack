@@ -14,10 +14,10 @@ main_repo="$work_dir/main-repo"; feature_repo="$work_dir/feature-repo"
 for repo in "$main_repo" "$feature_repo"; do git init -q -b main "$repo"; done
 git -C "$feature_repo" symbolic-ref HEAD refs/heads/wstack/feature
 
-decide_in() {  # <cwd> <tool> <command> -> decision or "pass"
+decide_in() {  # <cwd> <tool> <command> [<file_path>] -> decision or "pass"
   local payload output
-  payload="$(jq -n --arg tool "$2" --arg cmd "$3" --arg cwd "$1" \
-    '{tool_name:$tool, tool_input:{command:$cmd}, cwd:$cwd}')"
+  payload="$(jq -n --arg tool "$2" --arg cmd "$3" --arg cwd "$1" --arg file "${4-}" \
+    '{tool_name:$tool, tool_input:{command:$cmd}, cwd:$cwd} | if $file == "" then . else .tool_input.file_path = $file end')"
   output="$(printf '%s' "$payload" | "$BASH" "$guard")"
   if [ -z "$output" ]; then echo pass; else printf '%s' "$output" | jq -r '.hookSpecificOutput.permissionDecision'; fi
 }
@@ -260,6 +260,35 @@ rm -f "$fsmonitor_marker"
 guard_reason "bash scripts/stack-confirm-tree.sh $stack_id \"$stack_tree\"" >/dev/null
 assert "tree approval: the guard runs no core.fsmonitor program" '[ ! -e "$fsmonitor_marker" ]'
 git -C "$stack_tree" config --unset core.fsmonitor
+
+# Rule 5: approval records change only through the approval scripts.
+records_reason="wStack: approval records change only through the approval scripts"
+record="$HOME/.wstack/stacks/x/confirmed/tree-1"
+assert "rule 5: Write into confirmed/: ask" '[ "$(decide_in "$feature_repo" Write "" "$record")" = "ask" ]'
+assert "rule 5: Write elsewhere: pass" '[ "$(decide_in "$feature_repo" Write "" "$HOME/.wstack/stacks/x/notes.md")" = "pass" ]'
+assert "rule 5: Write to a ~ path: ask" '[ "$(decide_in "$feature_repo" Write "" "~/.wstack/stacks/x/confirmed/tree-1")" = "ask" ]'
+assert "rule 5: Write with .. into confirmed/: ask" '[ "$(decide_in "$HOME/.wstack/stacks/x/runs" Write "" "../confirmed/tree-1")" = "ask" ]'
+assert "rule 5: Edit into confirmed/: ask" '[ "$(decide_in "$feature_repo" Edit "" "$record")" = "ask" ]'
+assert "rule 5: Read of confirmed/: pass" '[ "$(decide_in "$feature_repo" Read "" "$record")" = "pass" ]'
+write_reason="$(jq -n --arg file "$record" '{tool_name:"Write", tool_input:{file_path:$file, content:"x"}, cwd:"/"}' \
+  | "$BASH" "$guard" | jq -r '.hookSpecificOutput.permissionDecisionReason')"
+assert "rule 5: the Write reason" '[ "$write_reason" = "$records_reason" ]'
+check ask 'echo ok > ~/.wstack/stacks/x/confirmed/subs-1'
+assert "rule 5: the Bash reason" '[ "$(guard_reason "echo ok > ~/.wstack/stacks/x/confirmed/subs-1")" = "$records_reason" ]'
+# The approval script passes rule 5. Rule 1 asks on it with its own reason.
+assert "rule 5: the approval script is left to rule 1" '[ "$(guard_reason "bash scripts/stack-confirm-tree.sh x /w")" = "unknown tree" ]'
+assert "rule 5: the approval script may name the folder" '[ "$(guard_reason "bash scripts/stack-confirm-tree.sh x ~/.wstack/stacks/x/confirmed")" = "unknown tree" ]'
+
+# Rule 6: raw Docker output while a stack is up. The rule 1 plan above has no status.
+check pass 'docker logs abc'
+up_plan="$HOME/.wstack/stacks/up-stack/plan.json"
+mkdir -p "$(dirname "$up_plan")"; echo '{"status": "up"}' > "$up_plan"
+check ask  'docker logs abc'
+check ask  'docker compose -p p logs'
+check ask  'docker --context x logs abc'
+check pass 'docker ps'
+assert "rule 6: the reason" '[ "$(guard_reason "docker logs abc")" = "wStack: a stack is up; use scripts/stack-logs.sh for redacted logs" ]'
+rm -rf "$HOME/.wstack/stacks/up-stack"
 
 no_jq_output="$(echo '{}' | PATH=/nonexistent "$BASH" "$guard")"
 assert "missing jq asks" '[[ "$no_jq_output" == *"\"permissionDecision\":\"ask\""* && "$no_jq_output" == *"install jq"* ]]'
