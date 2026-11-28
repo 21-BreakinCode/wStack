@@ -4,7 +4,8 @@ Usage: leaks.py <value-list.json> <vault token file> <log file> <values template
 value-list.json is a JSON array with the .Data.data map of each Vault path the template reads.
 A value counts as found when the log holds it raw, base64, JSON-escaped, or URL-encoded.
 A multi-line value also counts when the log holds one of its lines.
-A value that the values template text already holds is public, so the check skips it.
+A value that the values template text already holds is not Vault-only, so this check skips it.
+The skip is a rule of this spike's leak check only. Redaction replaces every Vault value.
 Exit 0 when no value is found, 1 otherwise.
 """
 import base64
