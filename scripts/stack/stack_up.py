@@ -139,16 +139,25 @@ def _environment_map(environment) -> dict:
             for name, equals, value in (str(item).partition("=") for item in environment or [])}
 
 
+def _build_secret_names(compose: dict) -> set:
+    """The top-level secret names that a service's build.secrets lists, as a string or as a {"source": ...} item.
+    A secret that only a running service mounts is no build secret (ruling R142)."""
+    items = [item for service in compose["services"].values() if isinstance(service.get("build"), dict)
+             for item in service["build"].get("secrets") or []]
+    return {str(item.get("source")) if isinstance(item, dict) else str(item) for item in items}
+
+
 def files(stack_id: str) -> int:
     """Write resolver/Corefile, compose/infra.json, compose/<app>.json, compose/env, and compose/secret-env-names
     (ruling R61). compose/env holds the wStack values that no app differs in, for the compose process environment
     (ruling R62). compose/secret-env-names holds the variable names, never the values, that a top-level
-    secrets.<name>.environment entry of a slice names: compose reads a build secret from its own environment (R119)."""
+    secrets.<name>.environment entry that a build.secrets item uses names: compose reads a build secret from its own environment (R119)."""
     folder, plan = _plan(stack_id)
     slices = {app: _read_slice(service) for app, service in sorted((plan.get("services") or {}).items())}
     composes = {app: slice_compose(stack_id, app, slice_["compose"], slice_["dir"]) for app, slice_ in slices.items()}
     secret_env_names = sorted({str(secret["environment"]) for compose in composes.values()
-                               for secret in (compose.get("secrets") or {}).values()
+                               for secret_name in _build_secret_names(compose)
+                               for secret in [(compose.get("secrets") or {}).get(secret_name)]
                                if isinstance(secret, dict) and secret.get("environment")})
     bad_names = [name for name in secret_env_names if not ENV_NAME.fullmatch(name)]
     if bad_names:

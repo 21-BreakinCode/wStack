@@ -14,6 +14,8 @@ export FAKE_LOG="$work_dir/docker.log" FAKE_ENV_LOG="$work_dir/docker-env.log"
 export FAKE_ENV_NAMES_LOG="$work_dir/docker-env-names.log"
 # Made-up host values (ruling R119): compose must not get the first, and gets the second because a secret names it.
 export PROBE_HOST_SECRET=made-up-host-value PROBE_BUILD_TOKEN=made-up-build-value
+# Ruling R142: a secret that only a running service mounts (PROBE_RUNTIME_TOKEN) gets no host value either.
+export PROBE_RUNTIME_TOKEN=made-up-runtime-value
 unset FAKE_DOCKER_FAIL FAKE_RESOLVER_IP FAKE_HOLDER_RUNNING
 export FAKE_PS_JSON='{"Service":"example-api","Publishers":[{"URL":"0.0.0.0","TargetPort":8080,"PublishedPort":32768,"Protocol":"tcp"},{"URL":"::","TargetPort":8080,"PublishedPort":32768,"Protocol":"tcp"}]}
 {"Service":"pubsub","Publishers":[{"URL":"0.0.0.0","TargetPort":8085,"PublishedPort":32769,"Protocol":"tcp"}]}
@@ -36,12 +38,13 @@ for app in example-service worker-a; do
 done
 echo "deny.example" > "$org_dir/stack-deny.txt"
 example_compose() {  # [<extra environment line>]
-  printf '%s\n' 'services:' '  example-api:' '    build: ${WSTACK_TREE_EXAMPLE_SERVICE}' \
+  printf '%s\n' 'services:' '  example-api:' '    build: { context: "${WSTACK_TREE_EXAMPLE_SERVICE}", secrets: [probe-build-token] }' \
+    '    secrets: [probe-runtime-token]' \
     '    labels: { wstack.app: example-service }' '    ports: ["8080"]' \
     '    command: ["sh", "-c", "echo $${WSTACK_URL_WORKER_A}"]' '    environment:' '      - LOG_FORMAT=json' \
     '      - WSTACK_URL_WORKER_A=http://stale.acme.example' '      - PASS_THROUGH' "${1:-}" \
     '    volumes: ["${WSTACK_RENDER_VOLUME}:/render:ro"]' 'secrets:' '  probe-build-token:' \
-    '    environment: PROBE_BUILD_TOKEN' > "$(slice_of example-service)/compose.yml"
+    '    environment: PROBE_BUILD_TOKEN' '  probe-runtime-token:' '    environment: PROBE_RUNTIME_TOKEN' >"$(slice_of example-service)/compose.yml"
 }
 worker_compose() {  # [<extra service lines>...]
   printf '%s\n' 'services:' '  worker-api:' '    build: ${WSTACK_TREE_WORKER_A}' '    labels: { wstack.app: worker-a }' \
@@ -259,7 +262,9 @@ assert "R62: services up adds the resolver IP, and no compose call gets a WSTACK
   '[[ "$services_env" == *"WSTACK_RESOLVER_IP=172.18.0.53 "* ]] && ! grep -q WSTACK_URL_ "$FAKE_ENV_LOG"'
 assert "R119: no compose call gets a host variable outside the allow-list" \
   '[ -s "$FAKE_ENV_NAMES_LOG" ] && ! grep -qw PROBE_HOST_SECRET "$FAKE_ENV_NAMES_LOG"'
-assert "R119: every compose call keeps DOCKER_CONFIG, HOME, PATH, and the variable that a top-level secret names" \
+assert "R142: no compose call gets the variable of a secret that only a running service mounts" \
+  '! grep -qw PROBE_RUNTIME_TOKEN "$FAKE_ENV_NAMES_LOG"'
+assert "R119, R142: every compose call keeps DOCKER_CONFIG, HOME, PATH, and the variable that a build secret names" \
   '! grep -v " DOCKER_CONFIG .*HOME .*PATH .*PROBE_BUILD_TOKEN " "$FAKE_ENV_NAMES_LOG"'
 assert "R63: one tap starts in the tools container" \
   'logged "docker exec -d fake-tools-id python3 /scripts/stack_tap.py --emulator pubsub:8085 --project wstack-local --out /render/taps/messages.jsonl --interval 5"'
