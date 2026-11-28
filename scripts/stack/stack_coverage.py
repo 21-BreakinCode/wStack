@@ -68,11 +68,23 @@ def tree_id(tree_path: str) -> str:
 
 
 def write_stamp(stack_id: str, plan: dict, scopes: dict) -> None:
+    """Apps that share a common dir merge into one entry: any partial app makes it partial."""
     repos = {}
-    for app, service in plan["services"].items():
-        tree = next(t for t in service["trees"] if t["path"] == service["chosen_tree"])
-        repos[service["common_dir"]] = {
-            "app": app, "tree_id": tree_id(service["chosen_tree"]), "branch": tree["branch"],
-            "scope": scopes[app]["scope"], "stub_edges": scopes[app]["stub_edges"]}
+    for app, service in sorted(plan["services"].items()):
+        tree = next((t for t in service["trees"] if t["path"] == service["chosen_tree"]), None)
+        if tree is None:
+            raise ValueError("write_stamp: %s: chosen_tree %s is not in its trees" % (app, service["chosen_tree"]))
+        this_tree_id = tree_id(service["chosen_tree"])
+        entry = repos.setdefault(service["common_dir"], {
+            "apps": [], "tree_id": this_tree_id, "branch": tree["branch"], "scope": "full", "stub_edges": []})
+        if (entry["tree_id"], entry["branch"]) != (this_tree_id, tree["branch"]):
+            raise ValueError("write_stamp: %s: trees of one repository differ" % app)
+        entry["apps"].append(app)
+        if scopes[app]["scope"] != "full":
+            entry["scope"] = "partial"
+        entry["stub_edges"] = sorted(entry["stub_edges"] + [e for e in scopes[app]["stub_edges"]
+                                                            if e not in entry["stub_edges"]])
+    for entry in repos.values():
+        entry["app"] = ",".join(sorted(entry.pop("apps")))
     run = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     write_json_atomic(state_dir(stack_id) / "stamp.json", {"run": run, "repos": repos})

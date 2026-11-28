@@ -65,4 +65,16 @@ stamp = json.load(open(work_dir + "/home/.wstack/stacks/example-service-1a2b3c4d
 entry = stamp["repos"][repo + "/.git"]
 check("stamp entry", entry == {"app": "example-service", "tree_id": tid, "branch": "main",
                                "scope": "full", "stub_edges": []} and bool(stamp["run"]))
+
+shared = {"common_dir": repo + "/.git", "chosen_tree": repo, "trees": [{"path": repo, "branch": "main"}]}
+plan3 = {"services": {"client-c": dict(shared), "example-service": dict(shared)}}
+cov.write_stamp("shared-1", plan3, scopes)
+merged = json.load(open(work_dir + "/home/.wstack/stacks/shared-1/stamp.json"))["repos"][repo + "/.git"]
+check("shared repo merges to partial", merged["scope"] == "partial" and merged["app"] == "client-c,example-service"
+      and merged["stub_edges"] == [["client-c", "legacy-d"]])
+try:
+    cov.write_stamp("bad-1", {"services": {"worker-a": dict(shared, chosen_tree="/nowhere")}}, scopes)
+    check("missing chosen_tree raises", False)
+except ValueError as error:
+    check("missing chosen_tree raises ValueError naming the app", "worker-a" in str(error))
 sys.exit(1 if fails else 0)
