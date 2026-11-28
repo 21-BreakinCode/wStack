@@ -43,6 +43,41 @@ Result: `reason-truncated`. The prompt shows the title line and rows 01 to 09. T
 
 Effect on plan: A long table does not fit in the prompt. Tasks 15 and 16 use the fallback of spec section 8, gate step 7: the reason carries a short summary and the path of a file that holds the full table.
 
+## S-e: Does a resolver container work behind Docker's embedded DNS?
+
+Command: `tests/spikes/stack-dns/run.sh` (Docker Compose v5.5.0 on OrbStack 29.8.2, project `wstack-spike-dns`). The compose file has a CoreDNS resolver and a busybox probe on one user-defined network. The probe has `dns: 172.29.53.2`. The Corefile has `log`, a `template ANY ANY deny.example` block with `rcode NXDOMAIN`, and `forward . 1.1.1.1`. The script starts the resolver and reads its IP with `docker inspect`. Then it starts the probe. The probe runs `nslookup` for `resolver`, `deny.example`, and `example.com`. The script runs `docker compose down -v` on exit.
+
+Output (trimmed):
+```
+resolver ip: 172.29.53.2
+--- nslookup resolver
+Server:		127.0.0.11
+Name:	resolver
+Address: 172.29.53.2
+--- nslookup deny.example
+** server can't find deny.example: NXDOMAIN
+--- nslookup example.com
+Name:	example.com
+Address: 172.66.147.243
+--- resolver log
+[INFO] 172.29.53.3:36495 - 34244 "A IN deny.example. udp 30 false 512" NXDOMAIN qr,aa,rd 30 0.000329661s
+[INFO] 172.29.53.3:34754 - 38638 "A IN example.com. udp 29 false 512" NOERROR qr,rd,ra 83 0.009370845s
+```
+
+Result: `resolver-works`. CoreDNS passed, so dnsmasq was not tried.
+- The probe still has `nameserver 127.0.0.11` (Docker's embedded DNS). The `dns:` IP is its upstream.
+- The container name `resolver` resolves to `172.29.53.2` through the embedded DNS.
+- `deny.example` gets NXDOMAIN, for both A and AAAA.
+- `example.com` resolves through the forward.
+- The resolver log shows A and AAAA queries for `deny.example` and `example.com`. The source is the probe IP, `172.29.53.3`. So the log tells which service asked.
+- The CoreDNS image has no shell, so the Corefile comes from a read-only bind mount.
+
+Pinned images (a later task builds `images.json` from these):
+- `coredns/coredns:1.12.0@sha256:40384aa1f5ea6bfdc77997d243aec73da05f27aed0c5e9d65bfa98933c519d97`
+- `busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec`
+
+Effect on plan: The stack network uses a fixed subnet (`172.29.53.0/24`) and gives the resolver a fixed `ipv4_address` (`172.29.53.2`). Every service sets `dns:` to that address in the compose file. I chose this because `dns:` takes an IP and a compose file cannot read another container's IP. If the IP differs from the fixed value, `run.sh` fails. It reads the IP with `docker inspect`. The build step must pick a subnet that no other Docker network uses.
+
 ## S2: Playwright CLI basics
 
 Command (every call used the named session `s2`, with PATH set to Node 26.13.1):
