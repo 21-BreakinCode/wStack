@@ -123,6 +123,67 @@ Effect on plan:
 - Not run: `delay` and `drop` faults. Only the status fault ran.
 - Not proven: HTTPS, request bodies, and many parallel calls. The fault file has no lock, so two parallel requests to one port race on the count.
 
+## S-a: Does a container render a values template against the real Vault, then helm, into a tmpfs volume?
+
+Command: `tests/spikes/stack-render/run.sh <env-repo> packages/example-service packages/example-service/values-development.yml.tpl` (OrbStack 29.8.2, arm64). `VAULT_ADDR` was set, and `~/.vault-token` held a real token. The user approved this real Vault read on 2026-11-28. The script does these steps:
+1. It creates a tmpfs volume (`--opt type=tmpfs --opt device=tmpfs --opt o=size=64m`) and a holder container that keeps the volume mounted.
+2. Static pass: it starts `vault server -dev` on an internal network. It scans the template for `secret (print "<path>")` and the `.Data.data.<field>` names in each block. It seeds the value `wstack-placeholder` at each path and field. Then consul-template renders the template, and `helm template` renders the chart, into `/render/static`.
+3. Real pass: consul-template renders against the real Vault into `/render/real`. Then `helm template` runs.
+4. yq turns each manifest set into JSON and parses each ConfigMap data entry as YAML. `keys.py` lists the key paths of both passes and compares them. The paths are ConfigMap entries and the leaf paths inside them, Secret `data` and `stringData` key names, and Deployment env var names.
+5. `leaks.py` reads every value of every Vault path that the template reads. It counts the values of 8 or more characters that occur in the script's terminal log. It also checks their base64, JSON-escaped, and URL-encoded forms, each line of a multi-line value, and the token.
+6. A trap removes the containers, the network, the volume, and the log.
+
+The real consul-template container gets the token only as a read-only file mount: `-v ~/.vault-token:/vault-token:ro` and the flag `-vault-agent-token-file=/vault-token`. It gets `VAULT_ADDR` as an env var. It runs with `-once -log-level=warn -vault-renew-token=false -vault-retry=false`.
+
+Output (trimmed, made-up names):
+```
+vault blocks: 17, unique paths: 11
+volume /render: tmpfs tmpfs
+seeded 11 paths
+static render: ok, unresolved <no value> lines: 1
+static helm template: ok, 18 objects
+real render: ok, unresolved <no value> lines: 1
+real helm template: ok, 18 objects
+static keys: 62
+  configmap/example-service-config/config.yaml
+  configmap/example-service-config/config.yaml:db.user
+  ...
+real keys: 62
+compare: same
+leak check: start
+leak check: 34 values checked, 6 skipped because the values template holds them, 0 found in log
+PASS: real key set equals static key set, no Vault value in the log
+```
+
+Result: `container-render-works`.
+- The consul-template container reached the real Vault from OrbStack. The host fallback of spec section 6 was not needed, so the script does not have it.
+- The token file mount works. consul-template needs only command-line flags. The address comes from `VAULT_ADDR`.
+- The real key set equals the static key set: 62 key paths in each pass, 0 differ. The ConfigMap gives 52 paths: 1 file entry and 51 leaf paths inside that file. The 4 Secrets give 5 key names. The Deployments give 5 env var names.
+- The token read all 11 paths. No block failed.
+- Leak check: 40 values have 8 or more characters, counting the token. 0 of them occur in the log. The values template text also holds 6 of the 40 values, for example a project ID and a service account type. The check skips those 6 because they are public. In the first run the check had no skip rule. It counted 3 of those 6 as found, because they occur inside key names.
+- The tmpfs volume lived in the OrbStack Linux VM memory (ruling R1). `/proc/mounts` in a container shows `tmpfs` at `/render`. No rendered file reached the Mac disk.
+- After the last container that mounts a tmpfs volume stops, the volume loses its files. A probe wrote a file in one container and listed it in a second container. Output: `without holder: missing`, `with holder: /render/f`, `after holder removed: missing`. So the script runs a holder container for the whole run.
+- The values template is not plain consul-template text. It pipes values to `b64enc` and `toJson`. consul-template 0.43.1 stops with `function "b64enc" not defined`. It has these Sprig functions only as `sprig_b64enc` and `sprig_toJson`. So the script renames the two in a copy of the template inside the volume. One action reads a variable of the env repo's deploy tool, `$.<Tool>.Namespace`. consul-template renders it as `<no value>`.
+- The chart needs `image.tag`, and the values template does not set it. The script passes `--set image.tag=wstack-spike`. ASSUME: the deploy tool sets it from the version file beside the chart.
+- One block reads a whole secret map (`.Data.data | toJson`) into a Secret entry. The static pass seeds one placeholder field there. The key listing compares only the Secret key name, not the JSON keys inside it.
+
+Pinned images (a later task builds `images.json` from these):
+- `hashicorp/consul-template:0.43.1@sha256:59228ff7d5b1273fc1a6ddfcd07f85abf442be0445cdb2fc0f0331bace797135`
+- `hashicorp/vault:2.2.2@sha256:dfa48c2fa2b0099ccb47681ec5c4804bf5aec9d6879ecfee07ad4b92a5427ad6`
+- `alpine/helm:4.3.2@sha256:a3b9d617c0c30a6c488cebb429c4ba83995a26dc2184599af5fd408a361b2e67`
+- `mikefarah/yq:4.30.8@sha256:cf6de587e3bf4e80e4395d82a6892e7897f5b5fb402e8243854d0bd7e0fa5bd1`
+- `python:3.9-slim@sha256:2d97f6910b16bd338d3060f261f53f144965f755599aab1acda1e13cf1731b1b`
+
+Effect on plan:
+- The render of spec section 6 works in containers. The plan keeps the container path and drops the host pipe until a service needs it.
+- The stack needs a holder container that mounts the tmpfs volume from render until `--down`. Without it, the rendered files are gone before the services start.
+- The render needs a function map from the deploy tool's template names to consul-template names. This template needs 2 names. Other values templates can need more.
+- The render needs the values that the deploy tool adds, such as `image.tag`. The rollout note of each service lists them.
+- A dev Vault with placeholders gives the expected key set without the cluster and without real secrets. The key gate (spec section 7) can use it.
+- The secret value list of spec section 6 must skip values that the values template text holds. Without the skip, redaction (spec section 12) masks key names.
+- Not proven: the compare with the development ConfigMap in the cluster. Ruling R2 replaced it with the static key set. Also not run: a path that the token cannot read, and the host fallback pipe.
+- Spike-only shortcuts, which the real stack does not copy: the fixed `image.tag`, and the full-text rename of `b64enc` and `toJson`.
+
 ## S2: Playwright CLI basics
 
 Command (every call used the named session `s2`, with PATH set to Node 26.13.1):
