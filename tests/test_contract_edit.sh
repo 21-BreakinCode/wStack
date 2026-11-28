@@ -49,6 +49,14 @@ rm -rf "$CONTRACT.lock"
 start=$SECONDS
 run_edit lock "$work/no-such-folder/svc.contract.yaml"
 assert "lock without a folder fails at once" "[ $rc -eq 2 ] && [ $((SECONDS - start)) -lt 3 ] && echo \"\$err\" | grep -q 'folder missing'"
+mkdir "$CONTRACT.lock"; touch -t "$(date -v-31S +%Y%m%d%H%M.%S 2>/dev/null || date -d '31 seconds ago' +%Y%m%d%H%M.%S)" "$CONTRACT.lock"
+run_edit lock "$CONTRACT"
+assert "a lock older than 30 s is broken and retaken" "[ $rc -eq 0 ] && [ -d '$CONTRACT.lock' ]"
+bash "$edit" unlock "$CONTRACT"
+mkdir "$CONTRACT.lock"; touch -t "$(date -v-5S +%Y%m%d%H%M.%S 2>/dev/null || date -d '5 seconds ago' +%Y%m%d%H%M.%S)" "$CONTRACT.lock"
+run_edit lock "$CONTRACT"
+assert "a lock 5 s old still blocks with exit 4" "[ $rc -eq 4 ] && [ -d '$CONTRACT.lock' ]"
+rm -rf "$CONTRACT.lock"
 
 echo "apply"
 cat >"$work/patch.yaml" <<'YAML'

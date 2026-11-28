@@ -56,6 +56,12 @@ case "$subcommand" in
     [ -d "$(dirname "$lock_dir")" ] || fail "folder missing: $(dirname "$lock_dir")"
     for ((try = 1; try <= lock_tries; try++)); do
       mkdir "$lock_dir" 2>/dev/null && exit 0
+      # Same rule as risk_contract.py: a lock older than 30 s is stale. Rename first so two breakers cannot remove a fresh lock.
+      lock_mtime="$(stat -f %m "$lock_dir" 2>/dev/null || stat -c %Y "$lock_dir" 2>/dev/null || date +%s)"
+      if [ $(($(date +%s) - lock_mtime)) -gt 30 ] && mv "$lock_dir" "$lock_dir.stale-$$" 2>/dev/null; then
+        rmdir "$lock_dir.stale-$$" 2>/dev/null || true
+        continue
+      fi
       [ "$try" -eq "$lock_tries" ] || sleep 1
     done
     echo "contract-edit.sh: lock is busy: $lock_dir. If no task runs, remove the lock folder." >&2
