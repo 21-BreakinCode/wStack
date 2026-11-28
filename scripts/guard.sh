@@ -228,12 +228,15 @@ while IFS= read -r segment; do
   stack_reasons+="$(tree_approval_reason "$segment")"$'\n'
 done <<< "$separated"
 # Rule 5: a command that names the record folder outside the approval scripts.
-# Rule 6 (spec section 12): raw Docker output while a stack is up. Global flags count, as for cf.
-raw_docker_command="${start}docker(${cf_flags}${space}(container|compose)|-compose)?${cf_flags}${space}(logs|exec|cp|inspect)([^[:alnum:]_-]|$)"
+# Rule 6 (spec section 12, ruling R15): raw Docker output while a stack is up. Global flags count, as for cf.
+approval_script_call="^[[:space:]]*${command_prefix}${optional_quote}([^[:space:]]*/)?stack-confirm-(tree|subs)\.sh${optional_quote}([[:space:]]|$)"
+docker_word="${cf_flags}${space}${optional_quote}"
+raw_docker_command="${start}docker(${docker_word}(container|compose)${optional_quote}|-compose)?${docker_word}(logs|exec|cp|inspect|attach)${optional_quote}([^[:alnum:]_-]|$)"
+compose_run_command="${start}docker(${docker_word}compose${optional_quote}|-compose)${docker_word}run${optional_quote}([^[:alnum:]_-]|$)"
 text_outside_approvals="" runs_raw_docker=0
 while IFS= read -r segment; do
-  [[ "$segment" =~ $raw_docker_command ]] && runs_raw_docker=1
-  [[ "$segment" =~ ${start}[^[:space:]]*stack-confirm-(tree|subs)\.sh ]] || text_outside_approvals+="$segment"$'\n'
+  [[ "$segment" =~ $raw_docker_command || "$segment" =~ $compose_run_command ]] && runs_raw_docker=1
+  [[ "$segment" =~ $approval_script_call ]] || text_outside_approvals+="$segment"$'\n'
 done <<< "$separated"
 if [[ "$text_outside_approvals" == *.wstack/stacks/* && "$text_outside_approvals" == *confirmed* ]]; then
   stack_reasons+="$records_reason"$'\n'

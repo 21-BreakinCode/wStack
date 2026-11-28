@@ -278,6 +278,9 @@ assert "rule 5: the Bash reason" '[ "$(guard_reason "echo ok > ~/.wstack/stacks/
 # The approval script passes rule 5. Rule 1 asks on it with its own reason.
 assert "rule 5: the approval script is left to rule 1" '[ "$(guard_reason "bash scripts/stack-confirm-tree.sh x /w")" = "unknown tree" ]'
 assert "rule 5: the approval script may name the folder" '[ "$(guard_reason "bash scripts/stack-confirm-tree.sh x ~/.wstack/stacks/x/confirmed")" = "unknown tree" ]'
+# The script name in a comment or an argument is not an approval script call.
+check ask  'echo x > ~/.wstack/stacks/a/confirmed/tree-1 # stack-confirm-subs.sh'
+check ask  'tee ~/.wstack/stacks/a/confirmed/t stack-confirm-subs.sh'
 
 # Rule 6: raw Docker output while a stack is up. The rule 1 plan above has no status.
 check pass 'docker logs abc'
@@ -286,7 +289,15 @@ mkdir -p "$(dirname "$up_plan")"; echo '{"status": "up"}' > "$up_plan"
 check ask  'docker logs abc'
 check ask  'docker compose -p p logs'
 check ask  'docker --context x logs abc'
+check ask  'docker "logs" abc'
+check ask  "docker 'exec' c sh"
+check ask  'docker attach abc'
+check ask  'docker container attach abc'
+check ask  'docker compose attach w'
+check ask  'docker compose run w env'
 check pass 'docker ps'
+check pass 'docker compose up -d'
+check pass 'docker compose down'
 assert "rule 6: the reason" '[ "$(guard_reason "docker logs abc")" = "wStack: a stack is up; use scripts/stack-logs.sh for redacted logs" ]'
 rm -rf "$HOME/.wstack/stacks/up-stack"
 
