@@ -58,22 +58,41 @@ def _lint_compose(slice_dir: str, compose: dict) -> list:
     return errors
 
 
-def lint(slice_dir: str, compose: dict, stack_yaml: dict, mapped_apps: set) -> list:
-    """One error line per problem: `<file>: <rule>: <detail>`."""
-    errors = _lint_compose(slice_dir, compose)
-    env_app = (stack_yaml.get("env_source") or {}).get("app")
-    if env_app not in mapped_apps:
-        errors.append("stack.yaml: env_source app not mapped: %s is not in the Service Mapping" % env_app)
-    for stub_path in _stub_paths_in(stack_yaml):
-        if not os.path.exists(os.path.join(slice_dir, stub_path)):
-            errors.append("stack.yaml: missing stub path: %s" % stub_path)
+def _lint_features(slice_dir: str) -> list:
+    errors = []
     for feature_path in sorted(glob.glob(os.path.join(slice_dir, "features", "*.py"))):
         feature_file = os.path.relpath(feature_path, slice_dir)
-        for scenario in parse_headers(feature_path):
+        try:
+            scenarios = parse_headers(feature_path)
+        except (SyntaxError, ValueError, OSError) as error:
+            errors.append("%s: syntax error: line %s: %s" % (feature_file, getattr(error, "lineno", None), getattr(error, "msg", error)))
+            continue
+        for scenario in scenarios:
             if not scenario["complete"]:
                 missing = [field for field in ("given", "when", "then", "edges", "kind") if not scenario[field]]
                 errors.append("%s: partial feature header: %s lacks %s" % (feature_file, scenario["name"], ", ".join(missing)))
     return errors
+
+
+def lint(slice_dir: str, compose: dict, stack_yaml: dict, mapped_apps: set) -> list:
+    """One error line per problem: `<file>: <rule>: <detail>`."""
+    if not isinstance(stack_yaml, dict):
+        return ["stack.yaml: stack.yaml is not a mapping: got %s" % type(stack_yaml).__name__]
+    errors = []
+    if not (compose or {}).get("services"):
+        errors.append("compose.yml: compose has no services: services is missing or empty")
+    else:
+        errors += _lint_compose(slice_dir, compose)
+    env_source = stack_yaml.get("env_source")
+    env_app = env_source.get("app") if isinstance(env_source, dict) else None
+    if env_app is None:
+        errors.append("stack.yaml: missing env_source: env_source.app is required")
+    elif env_app not in mapped_apps:
+        errors.append("stack.yaml: env_source app not mapped: %s is not in the Service Mapping" % env_app)
+    for stub_path in _stub_paths_in(stack_yaml):
+        if not os.path.exists(os.path.join(slice_dir, stub_path)):
+            errors.append("stack.yaml: missing stub path: %s" % stub_path)
+    return errors + _lint_features(slice_dir)
 
 
 def main(argv: list) -> int:

@@ -35,6 +35,7 @@ expect_one_error image-not-pinned "image not pinned"
 expect_one_error env-app-not-mapped "env_source app not mapped"
 expect_one_error partial-header "partial feature header"
 expect_one_error missing-stub "missing stub path"
+expect_one_error syntax-error "syntax error"
 
 # platform: linux/amd64 is in every good fixture, so the good slices above prove it passes.
 assert "good fixture sets platform linux/amd64" 'grep -q "platform: linux/amd64" "$fixture_dir/vault/01Project/Acme/Services/worker-a/stack/compose.yml"'
@@ -53,6 +54,23 @@ print(",".join(str(cases[key]) for key in ["ip and host port", "long syntax", "b
 PY
 )"
 assert "port syntaxes: fixed fail, bare container ports pass" '[ "$(echo "$port_cases" | tail -1)" = "1,1,0,0,0" ]'
+
+malformed="$(PYTHONPATH="$repo_root/scripts/stack" python3 - "$fixture_dir/vault/01Project/Acme/Services/worker-a/stack" <<'PY2'
+import sys
+from stack_slice import lint
+slice_dir = sys.argv[1]
+good_compose = {"services": {"api": {"build": "."}}}
+good_stack = {"env_source": {"app": "env-repo"}}
+cases = [lint(slice_dir, good_compose, {}, {"env-repo"}),
+         lint(slice_dir, {"services": None}, good_stack, {"env-repo"}),
+         lint(slice_dir, good_compose, ["a list"], {"env-repo"})]
+for errors in cases:
+    print(len(errors), errors[0].split(": ")[1])
+PY2
+)"
+assert "stack.yaml without env_source gives one error" '[ "$(echo "$malformed" | sed -n 1p)" = "1 missing env_source" ]'
+assert "compose services null gives one error" '[ "$(echo "$malformed" | sed -n 2p)" = "1 compose has no services" ]'
+assert "stack.yaml not a mapping gives one error" '[ "$(echo "$malformed" | sed -n 3p)" = "1 stack.yaml is not a mapping" ]'
 
 bad_call_status=0
 python3 "$slice_py" >/dev/null 2>&1 || bad_call_status=$?
