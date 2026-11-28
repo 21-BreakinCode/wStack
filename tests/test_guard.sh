@@ -250,6 +250,16 @@ rm "$stack_tree/untracked"
 cmd="bash scripts/stack-confirm-tree.sh $stack_id \"$stack_tree\" && gh pr merge 1"
 assert "tree approval with a merge: the reason names both" '[[ "$(guard_reason "$cmd")" == "$tree_reason"*"a pull request merge"* ]]'
 check pass 'cat -n scripts/stack-confirm-tree.sh'
+# R14: the guard's git calls start no program from the repo config.
+fsmonitor_marker="$work_dir/fsmonitor-ran"
+printf '#!/bin/sh\ntouch "%s"\n' "$fsmonitor_marker" > "$work_dir/fsmonitor.sh"; chmod +x "$work_dir/fsmonitor.sh"
+git -C "$stack_tree" config core.fsmonitor "$work_dir/fsmonitor.sh"
+git -C "$stack_tree" status --porcelain >/dev/null 2>&1 || true
+assert "control: a plain git status runs the core.fsmonitor program" '[ -e "$fsmonitor_marker" ]'
+rm -f "$fsmonitor_marker"
+guard_reason "bash scripts/stack-confirm-tree.sh $stack_id \"$stack_tree\"" >/dev/null
+assert "tree approval: the guard runs no core.fsmonitor program" '[ ! -e "$fsmonitor_marker" ]'
+git -C "$stack_tree" config --unset core.fsmonitor
 
 no_jq_output="$(echo '{}' | PATH=/nonexistent "$BASH" "$guard")"
 assert "missing jq asks" '[[ "$no_jq_output" == *"\"permissionDecision\":\"ask\""* && "$no_jq_output" == *"install jq"* ]]'

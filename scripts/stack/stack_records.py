@@ -1,23 +1,19 @@
-#!/usr/bin/env python3
-"""Tree approval records (spec section 5): write one, and list the trees without a valid one."""
+"""Tree approval records (spec section 5): list the trees without a valid record.
+
+Only scripts/stack-confirm-tree.sh writes a record, because the guard asks before it runs.
+This module has no write path.
+"""
 from __future__ import annotations
 
 import os
-import re
 import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from stack_state import load_json, state_dir, tree_record_name  # noqa: E402
+from stack_state import state_dir, tree_record_name  # noqa: E402
 from stack_trees import _git  # noqa: E402
 
-USAGE = "usage: stack_records.py confirm <stack_id> <tree_path> [<task_id> <task_dir>]"
-STACK_ID_PATTERN = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")
 TASK_ENDED_STATUSES = ("delivered", "cancelled")
-
-
-class BadCall(Exception):
-    """A wrong argument or a tree that cannot be approved. The caller exits 2."""
 
 
 def _approval_entries(plan: dict) -> list:
@@ -83,9 +79,12 @@ def _record_problem(record: list, task_id, task_dir):
         return None if head_sha == sha else "new commit"
     kind, _, rest = scope.partition(":")
     record_task_id, _, record_task_dir = rest.partition(":")
-    if kind != "task" or task_id is None or task_dir is None or record_task_id != task_id \
-            or os.path.realpath(record_task_dir) != os.path.realpath(task_dir):
+    if kind != "task" or task_id is None or record_task_id != task_id:
         return "missing"  # a task approval never leaks outside its task
+    if task_dir is None:
+        return "task ended"  # no task folder means the task ended
+    if os.path.realpath(record_task_dir) != os.path.realpath(task_dir):
+        return "missing"
     status = _task_status(record_task_dir)
     if status is None or status in TASK_ENDED_STATUSES:
         return "task ended"
@@ -113,48 +112,3 @@ def missing_trees(plan: dict, task_id=None, task_dir=None) -> list:
         if reason:
             missing.append((tree, reason))
     return missing
-
-
-def _check_task(task_id: str, task_dir: str) -> None:
-    if not task_id or any(char in task_id for char in ":\t\n"):
-        raise BadCall("the task id must be set and have no colon, tab, or new line: %r" % task_id)
-    if "\t" in task_dir or "\n" in task_dir or not os.path.isdir(task_dir):
-        raise BadCall("the task dir is not a folder: %s" % task_dir)
-
-
-def confirm_tree(stack_id: str, tree_path: str, task_id=None, task_dir=None) -> None:
-    """Write confirmed/tree-<sha1 of tree path> with the tree's own branch and HEAD sha."""
-    if not STACK_ID_PATTERN.fullmatch(stack_id):
-        raise BadCall("not a stack id: %s" % stack_id)
-    plan = load_json(state_dir(stack_id) / "plan.json", None)
-    if not isinstance(plan, dict):
-        raise BadCall("no plan.json for stack %s" % stack_id)
-    if tree_path not in {entry.get("chosen_tree") for entry in _approval_entries(plan)}:
-        raise BadCall("%s is not a chosen tree in the plan of stack %s" % (tree_path, stack_id))
-    if task_id is not None:
-        _check_task(task_id, task_dir)
-    branch, sha = _head(tree_path)
-    if sha is None:
-        raise BadCall("cannot read HEAD of %s" % tree_path)
-    if branch is None:
-        raise BadCall("%s has a detached HEAD: switch to a branch, then approve again" % tree_path)
-    scope = "commit" if task_id is None else "task:%s:%s" % (task_id, os.path.abspath(task_dir))
-    record = state_dir(stack_id) / "confirmed" / tree_record_name(tree_path)
-    record.parent.mkdir(parents=True, exist_ok=True)
-    record.write_text("\t".join([tree_path, branch, sha, scope]) + "\n", encoding="utf-8")
-
-
-def main(argv: list) -> int:
-    if not argv or argv[0] != "confirm" or len(argv) not in (3, 5):
-        print(USAGE, file=sys.stderr)
-        return 2
-    try:
-        confirm_tree(*argv[1:])
-    except BadCall as error:
-        print("stack-confirm-tree: %s" % error, file=sys.stderr)
-        return 2
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

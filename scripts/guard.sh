@@ -6,6 +6,10 @@ emit() {  # <decision> <reason>
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"%s","permissionDecisionReason":"%s"}}\n' "$1" "$2"
 }
 
+safe_git() {  # git that starts no program from the repo config (ruling R14)
+  git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"
+}
+
 if ! command -v jq >/dev/null 2>&1; then
   emit ask "wStack guard cannot parse the command: install jq"
   exit 0
@@ -28,7 +32,7 @@ optional_quote='["'"'"'"'"'"']?'
 command_prefix='(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|command|sudo|nice|time|exec|eval|then|do|else|\{|!|bash|sh|zsh|-c)[[:space:]]+)*'
 cf_flags='([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*'
 
-default_branch="$(git -C "$cwd" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
+default_branch="$(safe_git -C "$cwd" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
 default_branch="${default_branch#origin/}"
 if [ -n "$default_branch" ]; then default_branches=("$default_branch"); else default_branches=(main master); fi
 
@@ -65,7 +69,7 @@ push_is_risky() {  # <words...>, starting at the word "git"
   [ "$seen_push" = 1 ] || return 1
   if [ "$positional" -le 1 ] || [ "$refspec_is_current" = 1 ]; then  # no refspec, HEAD, or @: pushes the current branch
     case "$repo_dir" in /*) ;; *) repo_dir="$cwd/$repo_dir" ;; esac
-    current="$(git -C "$repo_dir" symbolic-ref --short HEAD 2>/dev/null || true)"
+    current="$(safe_git -C "$repo_dir" symbolic-ref --short HEAD 2>/dev/null || true)"
     for bare in "${default_branches[@]}"; do
       [ "$current" = "$bare" ] && return 0
       [ "$switches_to_default" = 1 ] && return 0  # an earlier segment switched to the default branch
@@ -178,14 +182,14 @@ tree_approval_reason() {  # <segment>
   app="$(jq -r --arg tree "$tree" '[(.services // {} | to_entries[] | select(.value.chosen_tree == $tree) | .key),
     (.env_repo // {} | select(.chosen_tree == $tree) | .app)] | .[0] // empty' "$plan" 2>/dev/null || true)"
   [ -n "$app" ] || { echo "unknown tree"; return 0; }  # git runs only on a tree that plan.json names
-  sha="$(git -C "$tree" rev-parse --short HEAD 2>/dev/null || true)"
+  sha="$(safe_git -C "$tree" rev-parse --short HEAD 2>/dev/null || true)"
   [ -n "$sha" ] || { echo "unknown tree"; return 0; }
-  branch="$(git -C "$tree" symbolic-ref --short -q HEAD 2>/dev/null || echo "(detached)")"
-  default="$(git -C "$tree" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
+  branch="$(safe_git -C "$tree" symbolic-ref --short -q HEAD 2>/dev/null || echo "(detached)")"
+  default="$(safe_git -C "$tree" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
   default="${default#origin/}"
-  counts="$(git -C "$tree" rev-list --left-right --count "origin/$default...HEAD" 2>/dev/null || echo "? ?")"
+  counts="$(safe_git -C "$tree" rev-list --left-right --count "origin/$default...HEAD" 2>/dev/null || echo "? ?")"
   state=dirty  # also when git status fails
-  if status_lines="$(git --no-optional-locks -C "$tree" status --porcelain 2>/dev/null)" && [ -z "$status_lines" ]; then state=clean; fi
+  if status_lines="$(safe_git --no-optional-locks -C "$tree" status --porcelain 2>/dev/null)" && [ -z "$status_lines" ]; then state=clean; fi
   reason_text="wStack stack $stack_id: approve tree $tree of $app: branch $branch, sha $sha, ${counts##*[[:space:]]} ahead / ${counts%%[[:space:]]*} behind origin/${default:-?}, $state"
   [ -z "$task_id" ] || reason_text+=$'\n'"task-scoped for task $task_id: covers later fast-forward commits on $branch until the task ends"
   printf '%s\n' "$reason_text"

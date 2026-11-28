@@ -116,6 +116,7 @@ mv "$task_dir" "$work_dir/moved-task"
 assert "task scope: the task folder removed is task ended" '[ "$(missing "$task_id" "$task_dir")" = "$tree${tab}task ended" ]'
 mv "$work_dir/moved-task" "$task_dir"
 assert "task scope: folder back, valid again" '[ "$(missing "$task_id" "$task_dir")" = "" ]'
+assert "task scope: a task id with no task dir is task ended" '[ "$(missing "$task_id")" = "$tree${tab}task ended" ]'
 write_plan "$main_tree"
 assert "a record for another tree of the same app is tree changed" '[ "$(missing "$task_id" "$task_dir")" = "$main_tree${tab}tree changed" ]'
 write_plan "$tree"
@@ -133,6 +134,8 @@ run_confirm "$stack_id" "$tree" --task "$task_id"
 assert "--task without --task-dir exits 2" '[ "$status" = 2 ]'
 run_confirm "$stack_id" "$tree" --task "a:b" --task-dir "$task_dir"
 assert "a task id with a colon exits 2" '[ "$status" = 2 ]'
+run_confirm "$stack_id" "$tree" --task "a${tab}b" --task-dir "$task_dir"
+assert "a task id with a tab exits 2" '[ "$status" = 2 ]'
 run_confirm "$stack_id" "$tree" --task "$task_id" --task-dir "$work_dir/no-task"
 assert "a task dir that does not exist exits 2" '[ "$status" = 2 ]'
 before="$(record_of "$tree")"
@@ -141,4 +144,10 @@ run_confirm "$stack_id" "$tree"
 assert "a detached HEAD exits 2 with a clear message" '[ "$status" = 2 ] && [[ "$err" == *"detached HEAD"* ]]'
 assert "a refused approval keeps the old record" '[ "$(record_of "$tree")" = "$before" ]'
 g -C "$tree" switch -q feat/x
+
+# Only stack-confirm-tree.sh, which the guard asks on, writes a record. The old Python entry point is gone.
+tree_record="$confirmed/$(python3 "$repo_root/scripts/stack/stack_state.py" tree-record-name "$tree")"
+rm "$tree_record"
+python3 "$repo_root/scripts/stack/stack_records.py" confirm "$stack_id" "$tree" >/dev/null 2>&1 || true
+assert "stack_records.py confirm writes no record" '[ ! -e "$tree_record" ]'
 finish
