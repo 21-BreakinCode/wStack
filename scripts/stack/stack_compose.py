@@ -19,7 +19,7 @@ INFRA_SERVICES = ("pubsub", "gcs", "resolver", "recorder", "tools")
 LOCAL_PROJECT = "wstack-local"
 PUBSUB_PORT, GCS_PORT = 8085, 4443
 STUB_PORT, FIRST_EDGE_PORT = 18000, 18001
-STUB_KEY = "stub"
+STUB_KEY, RUNNER_KEY = "stub", "runner"
 # Nothing listens on port 9. The addon answers every stub request, so a request it misses fails with a 502.
 STUB_MODE = f"reverse:http://127.0.0.1:9@{STUB_PORT}"
 ADDON_SOURCE = os.path.join(STACK_DIR, "recorder", "wstack_addon.py")
@@ -75,11 +75,14 @@ def _upstream(app: str, slices: dict):
 
 def recorder_ports(edges: list, slices: dict) -> dict:
     """{"stub": 18000, "<from>-><to>": port} with ports 18001 and up for each real edge, sorted by (from, to),
-    whose target app has an upstream."""
+    whose target app has an upstream. Then "runner-><app>" for each app with an upstream, in sorted app order
+    (the runner calls each app through the recorder, ruling R68). Each stub edge maps to 18000 (ruling R96)."""
     real_edges = sorted({(edge["from"], edge["to"]) for edge in edges if edge.get("class") == "real"})
-    listeners = [(source, target) for source, target in real_edges if _upstream(target, slices)]
-    return {STUB_KEY: STUB_PORT, **{f"{source}->{target}": FIRST_EDGE_PORT + index
-                                    for index, (source, target) in enumerate(listeners)}}
+    listeners = [f"{source}->{target}" for source, target in real_edges if _upstream(target, slices)]
+    listeners += [f"{RUNNER_KEY}->{app}" for app in sorted(slices) if _upstream(app, slices)]
+    stub_edges = sorted({(edge["from"], edge["to"]) for edge in edges if edge.get("class") == "stub"})
+    return {STUB_KEY: STUB_PORT, **{key: FIRST_EDGE_PORT + index for index, key in enumerate(listeners)},
+            **{f"{source}->{target}": STUB_PORT for source, target in stub_edges}}
 
 
 def service_env(plan: dict, app: str, ports: dict) -> dict:
@@ -105,15 +108,16 @@ def _recorder_service(images: dict, edges: list, slices: dict, volume: str) -> d
     """mitmdump with the spike S-b flags: the stub listener, one reverse listener per listener edge, the addon, and
     the HAR in the render volume. Each slice's stubs/ folder is mounted read-only at /stubs/<app>."""
     listeners = sorted(recorder_ports(edges, slices).items(), key=lambda item: item[1])
+    reverse_listeners = [(key, port) for key, port in listeners if port != STUB_PORT]  # stub edges share the stub listener
     modes = [STUB_MODE] + [f"reverse:{_upstream(key.split('->', 1)[1], slices)}@{port}"
-                           for key, port in listeners if key != STUB_KEY]
+                           for key, port in reverse_listeners]
     stub_dirs = [(app, os.path.join(slice_["dir"], "stubs")) for app, slice_ in sorted(slices.items())
                  if (slice_ or {}).get("dir")]
     return {"image": images["mitmproxy"],
             # lazy: the stub listener never opens its upstream, because the addon answers in the request hook
             "command": ["mitmdump"] + [arg for mode in modes for arg in ("--mode", mode)]
                        + ["-s", ADDON_TARGET, "--set", f"hardump={HAR_PATH}", "--set", "connection_strategy=lazy"],
-            "ports": [str(port) for _key, port in listeners],
+            "ports": [str(STUB_PORT)] + [str(port) for _key, port in reverse_listeners],
             "stop_grace_period": "30s",  # mitmdump writes the HAR only on a graceful stop (spike S-b)
             "volumes": [_read_only_bind(ADDON_SOURCE, ADDON_TARGET), f"{volume}:/render"]
                        + [_read_only_bind(stubs, f"/stubs/{app}") for app, stubs in stub_dirs if os.path.isdir(stubs)]}

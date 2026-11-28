@@ -155,6 +155,22 @@ assert "the HAR has the dropped call with status 0" 'has_line "/drop-1 0 -"'
 assert "exactly 3 HAR entries carry the injected header" \
   '[ "$(printf "%s\n" "$har_lines" | grep -cE " (status|delay):")" = 3 ]'
 
+echo "== call log"
+calls_file="$work_dir/render/recorder/calls.jsonl"
+# one line per call: <path> <status> <injected or -> <port>
+call_lines="$(python3 -c 'import json, sys
+for line in open(sys.argv[1]):
+    entry = json.loads(line)
+    print(entry["path"], entry["status"], entry["injected"] or "-", entry["port"])' "$calls_file" 2>&1 || true)"
+printf '%s\n' "$call_lines" | sed 's/^/  call: /'
+has_call() { printf '%s\n' "$call_lines" | grep -qxF -- "$1"; }
+assert "calls.jsonl has one line per call (10 calls)" '[ "$(wc -l < "$calls_file" | tr -d " ")" = 10 ]'
+assert "the call log marks the injected status answers" \
+  'has_call "/status-1 503 status:503 18001" && has_call "/status-2 503 status:503 18001"'
+assert "the call log has the delayed call and the dropped call with status 0" \
+  'has_call "/delay-1 200 delay:2 18001" && has_call "/drop-1 0 drop 18001"'
+assert "the call log has the stub call on port 18000" 'has_call "/stub/example-service/legacy-d 200 - 18000"'
+
 echo "== cleanup"
 "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1
 leftovers="$(docker ps -aq --filter "name=$project_prefix"

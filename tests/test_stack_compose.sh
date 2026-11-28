@@ -133,18 +133,28 @@ check("gcs listens on http port 4443", lambda: services["gcs"]["ports"] == ["444
       and "-port" in services["gcs"]["command"] and "4443" in services["gcs"]["command"])
 
 print("== recorder")
-check("ports: stub 18000, then real edges sorted by (from, to), skipping a Pub/Sub-only target",
+check("ports: stub 18000, real edges sorted by (from, to) skipping a Pub/Sub-only target, runner ports, stub edges",
       lambda: ports == {"stub": 18000, "client-c->example-service": 18001, "example-service->worker-a": 18002,
-                        "worker-a->example-service": 18003})
+                        "worker-a->example-service": 18003, "runner->client-c": 18004,
+                        "runner->example-service": 18005, "runner->worker-a": 18006,
+                        "example-service->legacy-d": 18000})
+check("a Pub/Sub-only app gets no runner listener", lambda: "runner->worker-b" not in ports)
+check("a stub edge adds no reverse mode and no repeated port (R96)",
+      lambda: recorder["command"].count("reverse:http://127.0.0.1:9@18000") == 1
+      and recorder["ports"].count("18000") == 1)
+check("service_env is the same with the runner ports",
+      lambda: env["example-service"] == service_env(
+          plan, "example-service", {key: port for key, port in ports.items() if not key.startswith("runner->")}))
 check("the upstream is the first labelled service in name order, at its first container port",
       lambda: "reverse:http://worker-api:8080@18002" in recorder["command"])
 check("the recorder command is the S-b flags, one reverse mode per real HTTP edge, the stub mode, and lazy connect",
       lambda: recorder["command"] == [
           "mitmdump", "--mode", "reverse:http://127.0.0.1:9@18000",
           "--mode", "reverse:http://example-api:8000@18001", "--mode", "reverse:http://worker-api:8080@18002",
-          "--mode", "reverse:http://example-api:8000@18003",
+          "--mode", "reverse:http://example-api:8000@18003", "--mode", "reverse:http://client:3000@18004",
+          "--mode", "reverse:http://example-api:8000@18005", "--mode", "reverse:http://worker-api:8080@18006",
           "-s", "/wstack_addon.py", "--set", "hardump=/render/recorder/http.har", "--set", "connection_strategy=lazy"])
-check("the recorder publishes each listener port", lambda: recorder["ports"] == ["18000", "18001", "18002", "18003"])
+check("the recorder publishes each listener port", lambda: recorder["ports"] == [str(port) for port in range(18000, 18007)])
 check("the recorder mounts the addon read-only", lambda: bind(recorder["volumes"], "/wstack_addon.py") == [
     {"type": "bind", "source": f"{stack_dir}/recorder/wstack_addon.py", "target": "/wstack_addon.py",
      "read_only": True, "bind": no_create}])

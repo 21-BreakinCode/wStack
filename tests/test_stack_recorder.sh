@@ -14,7 +14,7 @@ cat > "$work_dir/driver.py" <<'PY'
 import copy, json, os, sys
 recorder_dir, work_dir = sys.argv[1:3]
 sys.path.insert(0, recorder_dir)
-from wstack_addon import next_fault, stub_response, take_fault
+from wstack_addon import append_call, call_line, next_fault, stub_response, take_fault
 
 
 def check(label, condition):
@@ -140,6 +140,33 @@ check("the fault file then holds count 0",
       lambda: json.loads(read(fault_file)) == {"18001": {"status": 503, "count": 0}})
 check("the write leaves no temp file in the folder", lambda: os.listdir(fault_dir) == ["fault.json"])
 check("the next call gives no fault", lambda: take_fault(fault_file, 18001) is None)
+
+class Flow:  # the parts of a mitmproxy flow that the call log reads
+    def __init__(self, path, injected=None):
+        self.client_conn = type("Conn", (), {"sockname": ("172.18.0.2", 18001)})()
+        self.request = type("Request", (), {"method": "POST", "path": path})()
+        self.metadata = {"wstack_injected": injected} if injected else {}
+
+
+calls_file = f"{fault_dir}/calls.jsonl"
+line = call_line(Flow("/orders/7?token=made-up-secret", "status:503"), 503)
+entry = json.loads(line)
+check("a call line is one JSON line", lambda: line.endswith("\n") and line.count("\n") == 1)
+check("a call line holds the port, method, path, status, injected, and time",
+      lambda: sorted(entry) == ["injected", "method", "path", "port", "status", "time"]
+      and (entry["port"], entry["method"], entry["path"], entry["status"], entry["injected"])
+      == (18001, "POST", "/orders/7", 503, "status:503"))
+check("a call line has no query string", lambda: "made-up-secret" not in line and "token" not in line)
+check("the time is UTC ISO 8601", lambda: entry["time"].endswith("+00:00") and entry["time"][4] == "-")
+check("a call with no fault has injected null and a dropped call has status 0",
+      lambda: {**json.loads(call_line(Flow("/x"), 0)), "time": 0} == {
+          "port": 18001, "method": "POST", "path": "/x", "status": 0, "injected": None, "time": 0})
+append_call(calls_file, line)
+append_call(calls_file, call_line(Flow("/y"), 200))
+check("append_call adds one line per call", lambda: len(read(calls_file).decode().splitlines()) == 2)
+check("the call log is readable by another user", lambda: oct(os.stat(calls_file).st_mode & 0o777) == "0o644")
+check("a call log that cannot be written does not raise",
+      lambda: append_call(f"{work_dir}/missing-folder/calls.jsonl", line) is None)
 PY
 
 driver_status=0

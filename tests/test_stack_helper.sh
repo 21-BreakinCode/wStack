@@ -98,7 +98,7 @@ os.environ.update({
     "WSTACK_URL_WORKER_A": f"http://{host}", "WSTACK_PUBSUB_HOST": host, "WSTACK_GCS_HOST": host,
     "WSTACK_PROJECT": PROJECT, "WSTACK_RUN_ID": "run-20261129-0101",
     "WSTACK_RECORDER_PORTS": json.dumps({"stub": 18000, "client-c->worker-a": 18001, "worker-a->worker-b": 18002,
-                                         "runner->worker-a": 18003}),
+                                         "runner->worker-a": 18003, "worker-b->legacy-d": 18000}),
     "WSTACK_FAULT_FILE": fault_file, "WSTACK_CALLS_FILE": calls_file, "WSTACK_TAP_FILE": tap_file})
 
 spec = importlib.util.spec_from_file_location("wstack_stack", helper_file)  # the runner loads it this way
@@ -219,9 +219,9 @@ check("calls returns the call log lines of that edge's port, in order",
       lambda: stack.calls("client-c->worker-a") == [call_rows[0], call_rows[2]]
       and stack.calls("worker-a->worker-b") == [call_rows[1]])
 check("a runner edge with no calls returns none", lambda: stack.calls("runner->worker-a") == [])
-unknown = raised(lambda: stack.calls("worker-b->legacy-d"))
+unknown = raised(lambda: stack.calls("legacy-d->worker-b"))
 check("calls on an unknown edge raises KeyError with the edge name",
-      lambda: isinstance(unknown, KeyError) and "worker-b->legacy-d" in str(unknown))
+      lambda: isinstance(unknown, KeyError) and "legacy-d->worker-b" in str(unknown))
 
 # inject (R71)
 check("inject with no fault file writes one entry",
@@ -243,9 +243,12 @@ stack.injected = False
 stub_error = raised(lambda: stack.inject("stub", {"status": 503}, 1))
 check("inject on a stub edge raises ValueError (R71)",
       lambda: isinstance(stub_error, ValueError) and "stub edges have no fault listener" in str(stub_error))
-unknown = raised(lambda: stack.inject("worker-b->legacy-d", {"status": 503}, 1))
+real_stub_error = raised(lambda: stack.inject("worker-b->legacy-d", {"status": 503}, 1))
+check("inject on a real stub edge name raises ValueError (R96)",
+      lambda: isinstance(real_stub_error, ValueError) and "stub edges have no fault listener" in str(real_stub_error))
+unknown = raised(lambda: stack.inject("legacy-d->worker-b", {"status": 503}, 1))
 check("inject on an unknown edge raises KeyError with the edge name",
-      lambda: isinstance(unknown, KeyError) and "worker-b->legacy-d" in str(unknown))
+      lambda: isinstance(unknown, KeyError) and "legacy-d->worker-b" in str(unknown))
 bad_forms = [({"status": 503, "delay": 1}, 1), ({"crash": True}, 1), ("status:503", 1), ({"status": 503}, 0)]
 check("a fault that is not one of status, delay, drop, or a count below 1 raises ValueError",
       lambda: all(isinstance(raised(lambda: stack.inject("client-c->worker-a", fault, count)), ValueError)
@@ -285,5 +288,5 @@ while IFS= read -r line; do
     *) echo "$line" ;;
   esac
 done <<< "$check_out"
-assert "the driver ran 41 checks" '[ "$(printf "%s\n" "$check_out" | grep -c "^PASS\|^FAIL")" = 41 ]'
+assert "the driver ran 42 checks" '[ "$(printf "%s\n" "$check_out" | grep -c "^PASS\|^FAIL")" = 42 ]'
 finish

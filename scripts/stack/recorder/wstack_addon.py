@@ -11,11 +11,13 @@ import math
 import mimetypes
 import os
 import tempfile
+from datetime import datetime, timezone
 
 STUB_PORT = 18000
 STUB_ROOT = "/stubs"
 STUB_PREFIX = "/stub/"
 FAULT_FILE = "/render/recorder/fault.json"
+CALLS_FILE = "/render/recorder/calls.jsonl"
 FAULT_KINDS = ("status", "delay", "drop")
 INJECTED_HEADER = "x-wstack-injected"
 INJECTED_KEY = "wstack_injected"
@@ -107,6 +109,7 @@ async def request(flow) -> None:
         return
     kind, value = next(iter(fault.items()))
     if kind == "drop":
+        flow.metadata[INJECTED_KEY] = "drop"
         flow.kill()
         return
     flow.metadata[INJECTED_KEY] = f"{kind}:{value}"
@@ -116,8 +119,35 @@ async def request(flow) -> None:
     await asyncio.sleep(value)
 
 
+def call_line(flow, status: int) -> str:
+    """One call log line. It holds no header, no body, and no query string, because they can hold a secret."""
+    return json.dumps({"port": flow.client_conn.sockname[1], "method": flow.request.method,
+                       "path": flow.request.path.split("?", 1)[0], "status": status,
+                       "injected": flow.metadata.get(INJECTED_KEY),
+                       "time": datetime.now(timezone.utc).isoformat()}) + "\n"
+
+
+def append_call(calls_file: str, line: str) -> None:
+    """Append one line with one write call, so lines from two calls never mix. A failed write is logged, and the
+    call goes on."""
+    try:
+        fd = os.open(calls_file, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)  # the runner reads it as another user
+        try:
+            os.write(fd, line.encode("utf-8"))
+        finally:
+            os.close(fd)
+    except OSError as error:
+        logger.warning("wstack: cannot write the call log %s: %s", calls_file, error)
+
+
 def response(flow) -> None:
-    """Mark an injected call in its response, so the HAR shows it."""
+    """Mark an injected call in its response, so the HAR shows it, and log the call."""
     injected = flow.metadata.get(INJECTED_KEY)
     if injected:
         flow.response.headers[INJECTED_HEADER] = injected
+    append_call(CALLS_FILE, call_line(flow, flow.response.status_code))
+
+
+def error(flow) -> None:
+    """Log a call that ended with no response, such as a dropped call, with status 0."""
+    append_call(CALLS_FILE, call_line(flow, 0))
