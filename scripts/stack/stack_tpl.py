@@ -7,7 +7,8 @@ import binascii
 import re
 
 ACTION = re.compile(r"\{\{(?P<left>- )?(?P<body>.*?)(?P<right> -)?\}\}", re.S)
-WITH_SECRET = re.compile(r'with secret \(print "(?P<path>[^"]+)"\)')
+# no backslash in the path: Go reads an escape such as \x2f as another character than the text shows
+WITH_SECRET = re.compile(r'with secret \(print "(?P<path>[^"\\]+)"\)')
 DATA_FIELD = re.compile(r"\.Data\.data\.(?P<field>[A-Za-z0-9_]+)")
 VAULT_MARKER_PREFIX = "vault:"
 BLOCK_KEYWORDS = {"if", "range", "with", "define", "block"}

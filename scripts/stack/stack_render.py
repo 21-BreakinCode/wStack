@@ -119,10 +119,12 @@ def apply_render_data(tpl_text: str, data: dict) -> str:
 def _template_problem(tpl_text: str):
     """Return (line, problem) for the first refused action of a values template, after the function and data
     maps, else None. All checks share one list of lexed actions. Refused: an action that is not closed; a
-    forbidden word (FORBIDDEN_WORD) anywhere in an action; a secret read that the static scan cannot see; and a
+    forbidden word (FORBIDDEN_WORD) anywhere in an action; a secret read that is not a plain with secret read;
+    a with secret read whose path static_values does not list, so its values would miss secrets.list; and a
     data chain that render.data does not fill. The two word checks read the raw action text, string literals
     and comments included. The problem text comes from the template, never from Vault."""
     actions = _lex_actions(tpl_text)
+    static_paths = {path for path, _fields in static_values(tpl_text)[1]}
     for body_start, body_end, closed in actions:
         body = tpl_text[body_start:body_end]
         if not closed:
@@ -132,9 +134,12 @@ def _template_problem(tpl_text: str):
             return _line_of(tpl_text, body_start + forbidden.start()), \
                 f"word {forbidden.group(1)} is not allowed in a template action"
         secret = SECRET_CALL.search(body)
-        if secret and not WITH_SECRET.fullmatch(body.strip()):
+        secret_read = WITH_SECRET.fullmatch(body.strip())
+        if secret and not secret_read:
             return _line_of(tpl_text, body_start + secret.start()), \
                 'unsupported secret read: the static scan reads only {{ with secret (print "<path>") }}'
+        if secret_read and secret_read.group("path") not in static_paths:
+            return _line_of(tpl_text, body_start + secret.start()), "secret path not covered by the static scan"
     for offset, chain in _data_chains(tpl_text, actions):
         return _line_of(tpl_text, offset), f"no render.data for {chain.group(0)}"
     return None
@@ -183,6 +188,10 @@ def _checked_source(app: str, stack_yaml: dict, env_tree: str):
     parts = {name: render.get(name) or {} for name in RENDER_PARTS}
     if not all(isinstance(part, dict) for part in parts.values()):
         raise BadCall(f"{app}: stack.yaml render: functions, values, and data must be maps")
+    for target in parts["functions"].values():
+        refused = FORBIDDEN_WORD.search(str(target)) or SECRET_CALL.search(str(target))
+        if refused:
+            raise BadCall(f"{app}: render.functions may not map to {refused.group(0)}")
     chart, values = str(env_source.get("chart") or ""), str(env_source.get("values") or "")
     chart_dir, values_path = _inside(env_tree, chart), _inside(env_tree, values)
     if chart and chart_dir is None:
@@ -240,7 +249,7 @@ def prepare(plan_path: str, work_dir: str) -> str:
         problem = _template_problem(resolved)
         if problem:
             raise BadCall(f"{app}: {values}:{problem[0]}: {problem[1]}")
-        vault_paths = static_values(tpl_text)[1]
+        vault_paths = static_values(resolved)[1]  # the same text that the check and the render read
         for path, fields in vault_paths:
             merged = fields_by_path.setdefault(path, [])
             merged.extend(field for field in fields if field not in merged)

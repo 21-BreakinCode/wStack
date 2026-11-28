@@ -134,11 +134,29 @@ bad_template "a root .X.Y chain without render.data names its line" 'no render.d
   'region: {{ .Deploy.Region }}'
 bad_template "a \$.X.Y chain inside a with secret block is root data too" 'no render.data for $.Deploy.Zone' \
   'x: {{ with secret (print "secret/acme/chat") }}{{ .Data.data.token }}{{ $.Deploy.Zone }}{{ end }}'
-printf '%s\n' 'x: {{ readIt "/vault-token" }}' > "$env_tree/packages/worker-a/bad.tpl"
-bad_stack="${worker_a_stack/values-development.yml.tpl/bad.tpl}"
-bad_stack="${bad_stack/b64enc: sprig_b64enc/readIt: file}"
-prepare_fails "a function that render.functions renames to file is refused" \
-  "worker-a: packages/worker-a/bad.tpl:1: $(forbidden file)" "$env_tree"
+uncovered="secret path not covered by the static scan"
+bad_template "a nested with secret read is refused" "$uncovered" \
+  'x: {{ with secret (print "secret/acme/one") }}{{ with secret (print "secret/acme/two") }}{{ .Data.data.x }}{{ end }}{{ end }}'
+bad_template "a with secret read in an else branch is refused" "$uncovered" \
+  'x: {{ with secret (print "secret/acme/one") }}{{ .Data.data.x }}{{ else }}{{ with secret (print "secret/acme/two") }}{{ .Data.data.y }}{{ end }}{{ end }}'
+bad_template "a with secret read after a tab left trim mark is refused" "$uncovered" \
+  $'x: {{-\twith secret (print "secret/acme/one") }}{{ .Data.data.x }}{{ end }}'
+bad_template "a with secret read after a newline left trim mark is refused" "$uncovered" \
+  'x: {{-' 'with secret (print "secret/acme/one") }}{{ .Data.data.x }}{{ end }}'
+bad_template "a with secret read before a tab right trim mark is refused" "$uncovered" \
+  $'x: {{ with secret (print "secret/acme/one")\t-}}{{ .Data.data.x }}{{ end }}'
+bad_template "a with secret path that holds }} is refused" "$uncovered" \
+  'x: {{ with secret (print "secret/acme/a}}b") }}{{ .Data.data.x }}{{ end }}'
+bad_template "a with secret path with a backslash escape is refused" "unsupported secret read" \
+  'x: {{ with secret (print "secret/acme\x2fone") }}{{ .Data.data.x }}{{ end }}'
+# rename_fails <target>: render.functions maps readIt to <target>
+rename_fails() {
+  printf '%s\n' 'x: {{ with readIt (print "secret/acme/one") }}{{ .Data.data.x }}{{ end }}' > "$env_tree/packages/worker-a/bad.tpl"
+  bad_stack="${worker_a_stack/values-development.yml.tpl/bad.tpl}"
+  bad_stack="${bad_stack/b64enc: sprig_b64enc/readIt: $1}"
+  prepare_fails "render.functions may not map to $1" "worker-a: render.functions may not map to $1" "$env_tree"
+}
+for refused_target in secret file plugin writeToFile executeTemplate env; do rename_fails "$refused_target"; done
 bad_stack='gaps: {}'
 prepare_fails "nothing to render" "no service in the plan has an env_source" "$env_tree"
 write_slice worker-a "$worker_a_stack"
