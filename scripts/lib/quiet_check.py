@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Quiet mode check for guard.sh. Reads one Bash command on stdin. Prints the category of the first step that other
-people can see, or nothing. Prints "unreadable" when it cannot read the command. Arguments: the deploy list of guard.sh."""
+people can see, or nothing. Prints "unreadable" when it cannot read the command. Arguments: the deploy list of guard.sh.
+With --exemption-segments it prints the copy that the read-only check of guard.sh reads, one segment per line."""
 from __future__ import annotations
 
 import re
@@ -8,27 +9,38 @@ import shlex
 import sys
 
 SEPARATOR_CHARS = set("();<>|&\n")
+SEPARATOR_RE = re.compile(r"[&|;()<>]")
+QUOTED_TOKEN = re.compile(r"""([^\\"']*)(\\.|"(?:[^"\\]|\\.)*"|'[^']*')""", re.DOTALL)
+ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+WORD_START = " \t\n;&|(<>"
+DROP_OWNERS = {"cat", "tee", "git", "gh"}  # their heredoc body is data, as in git commit -F - <<'EOF'
+RUNNERS = {"eval", "source", ".", "bash", "sh", "zsh", "dash", "ksh", "ssh"}  # they run text as commands
 REDIRECTS = {">&", "<&", "&>", "&>>", ">|", "<>"}
 HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^'\n]*)'|\"([^\"\n]*)\"|\\?([^\s;&|()<>'\"]+))")
 NESTED = re.compile(r"[\s;&|()<>`]|\$\(")
 LOCAL_URL = re.compile(r"([a-z]+://)?(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?(/|$)")
+BARE_HOST = re.compile(r"([A-Za-z0-9-]+\.)+[A-Za-z]{2,}(:[0-9]+)?(/|$)")
+HTTP_VALUE_FLAGS = {"-o", "--output", "-O", "--output-document", "-H", "--header", "-d", "--data", "--data-raw",
+                    "--data-binary", "--data-urlencode", "-F", "--form", "-T", "--upload-file", "--json", "-u", "--user",
+                    "-X", "--request", "--method", "--post-data", "--post-file", "--body-data", "--body-file"}
 CURL_DATA = re.compile(r"-[a-zA-Z]*[dFT]|--data|--form|--upload-file|--json")
 API_FIELDS = re.compile(r"-[fF]|--field|--raw-field|--input")
 WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 PUSH_VALUE_OPTIONS = {"-o", "--push-option", "--receive-pack", "--exec", "--repo"}
 JIRA_WRITES = {"create", "update", "comment", "comment-edit", "link", "unlink"}
-GH_WRITES = {  # command group: (write verbs, category)
-    "pr": ("create|comment|review|edit|merge|close|ready|reopen", "a pull request write"),
-    "issue": ("create|comment|edit|close|reopen|delete|transfer|pin|unpin|lock|unlock", "an issue write"),
-    "release": ("create|delete|delete-asset|edit|upload", "a release write"),
-    "repo": ("create|delete|edit|rename|archive|fork", "a repository write"),
-    "workflow": ("run", "a workflow run"),
-    "run": ("rerun|cancel", "a workflow run change"),
-    "secret": ("set|delete", "a secret write"),
-    "variable": ("set|delete", "a variable write"),
-    "label": ("create|edit|delete", "a label write"),
-    "gist": ("create|edit|delete", "a gist write"),
-}
+GH_WRITES = (  # (command group, write verbs, category)
+    ("pr", "create|comment|review|edit|merge|close|ready|reopen", "a pull request write"),
+    ("issue", "create|comment|edit|close|reopen|delete|transfer|pin|unpin|lock|unlock", "an issue write"),
+    ("release", "create|delete|delete-asset|edit|upload", "a release write"),
+    ("repo", "create|delete|edit|rename|archive|fork", "a repository write"),
+    ("workflow", "run", "a workflow run"),
+    ("workflow", "enable|disable", "a workflow change"),
+    ("run", "rerun|cancel|delete", "a workflow run change"),
+    ("secret", "set|delete", "a secret write"),
+    ("variable", "set|delete", "a variable write"),
+    ("label", "create|edit|delete", "a label write"),
+    ("gist", "create|edit|delete", "a gist write"),
+)
 MAX_DEPTH = 8
 
 
@@ -58,7 +70,7 @@ def _ansi_c(text: str, i: int) -> tuple[str, int]:
 
 
 def _skip_heredoc_bodies(text: str, pos: int, pending: list) -> int:
-    for delimiter, strip_tabs, quoted in pending:
+    for delimiter, strip_tabs, quoted, _ in pending:
         while True:
             if pos >= len(text):
                 raise ValueError("a heredoc with no end line")
@@ -72,49 +84,122 @@ def _skip_heredoc_bodies(text: str, pos: int, pending: list) -> int:
     return min(pos, len(text))
 
 
-def clean(text: str) -> str:
-    """Drops comments and heredoc bodies, joins backslash-newline, and spells $'...' as a plain quoted word."""
-    out, pending, i = [], [], 0
-    while i < len(text):
-        c, heredoc = text[i], None
-        if text.startswith("<<", i) and not text.startswith("<<<", i):
-            heredoc = HEREDOC.match(text, i)
-        if c == "\\":
-            if text[i + 1:i + 2] != "\n":
-                out.append(text[i:i + 2])
-            i += 2
-        elif c == "'":
-            end = text.find("'", i + 1)
-            if end < 0:
-                raise ValueError("a single quote with no end")
-            out.append(text[i:end + 1])
-            i = end + 1
-        elif c == '"' or text.startswith("$'", i):
-            word, i = _double_quoted(text, i) if c == '"' else _ansi_c(text, i)
-            out.append(word)
-        elif text.startswith('$"', i):
-            i += 1  # $"..." reads as "..."
-        elif text.startswith("<<<", i):
-            out.append("<<<")
-            i += 3
-        elif c == "`":
-            out.append(" ; ")  # the text between two backticks runs as a command
-            i += 1
-        elif c == "#" and (i == 0 or text[i - 1] in " \t\n;&|()<>"):
-            end = text.find("\n", i)
-            i = len(text) if end < 0 else end
-        elif heredoc:
-            out.append(heredoc.group(0))
-            delimiter = next(group for group in heredoc.group(2, 3, 4) if group is not None)
-            pending.append((delimiter, heredoc.group(1) == "-", heredoc.group(4) is None or "\\" in heredoc.group(0)))
-            i = heredoc.end()
-        elif c == "\n" and pending:
-            out.append(c)
-            i, pending = _skip_heredoc_bodies(text, i + 1, pending), []
-        else:
-            out.append(c)
-            i += 1
-    return "".join(out)
+def _basename(word: str) -> str:
+    return word.rsplit("/", 1)[-1]
+
+
+def _words(fragment: str) -> list:
+    """The words of a command fragment without VAR=value words. A fragment that shlex cannot read gives no words."""
+    try:
+        return [word for word in shlex.split(fragment) if not ASSIGNMENT.match(word)]
+    except ValueError:
+        return []
+
+
+class _Scan:
+    """One walk over a command for clean(). It tracks the current command, the current line, and open parentheses."""
+
+    def __init__(self, text: str, runs_code: bool):
+        self.text, self.runs_code = text, runs_code
+        self.out, self.pending, self.parens = [], [], []  # parens: True for a substitution whose output a shell runs
+        self.command_start = self.line_start = 0
+
+    def plain(self, c: str) -> None:
+        if c == "(":
+            before = "".join(self.out[self.command_start:])
+            words = _words(before[:-1]) if before.endswith(("$", "<", ">")) else None
+            runs = words is not None and (not words or any(_basename(word) in RUNNERS for word in words))
+            self.parens.append(self.runs_code and runs)
+        elif c == ")" and self.parens:
+            self.parens.pop()
+        self.out.append(c)
+        if c in "\n;&|()":
+            self.command_start = len(self.out)
+        if c == "\n":
+            self.line_start = len(self.out)
+
+    def heredoc(self, match: re.Match) -> None:
+        owner = _words("".join(self.out[self.command_start:]))
+        data = bool(owner) and _basename(owner[0]) in DROP_OWNERS and not any(self.parens)
+        delimiter = next(group for group in match.group(2, 3, 4) if group is not None)
+        quoted = match.group(4) is None or "\\" in match.group(0)
+        self.pending.append((delimiter, match.group(1) == "-", quoted, data))
+        self.out.append(match.group(0))
+
+    def end_of_heredoc_line(self, i: int) -> int:
+        """Drops the bodies when each one is data and the line pipes into no shell. Else they are read as commands."""
+        line = "".join(self.out[self.line_start:])
+        piped = any(_basename(word) in RUNNERS for part in line.split("|")[1:] for word in part.split())
+        data = not piped and all(pending[3] for pending in self.pending)
+        self.plain("\n")
+        i = _skip_heredoc_bodies(self.text, i + 1, self.pending) if data else i + 1
+        self.pending = []
+        return i
+
+    def starts_word(self, i: int) -> bool:
+        before = self.out[-1][-1:] if self.out else ""
+        return (i == 0 or self.text[i - 1] in WORD_START) and (not before or before in WORD_START)
+
+    def run(self) -> str:
+        text, i = self.text, 0
+        while i < len(text):
+            c, heredoc = text[i], None
+            if text.startswith("<<", i) and not text.startswith("<<<", i):
+                heredoc = HEREDOC.match(text, i)
+            if c == "\\":
+                if text[i + 1:i + 2] != "\n":
+                    self.out.append(text[i:i + 2])
+                i += 2
+            elif c == "'":
+                end = text.find("'", i + 1)
+                if end < 0:
+                    raise ValueError("a single quote with no end")
+                self.out.append(text[i:end + 1])
+                i = end + 1
+            elif c == '"' or text.startswith("$'", i):
+                word, i = _double_quoted(text, i) if c == '"' else _ansi_c(text, i)
+                self.out.append(word)
+            elif text.startswith('$"', i):
+                i += 1  # $"..." reads as "..."
+            elif text.startswith("<<<", i):
+                self.out.append("<<<")
+                i += 3
+            elif c == "`":
+                self.plain(";")  # the text between two backticks runs as a command
+                i += 1
+            elif c == "#" and self.starts_word(i):
+                end = text.find("\n", i)
+                i = len(text) if end < 0 else end
+            elif heredoc:
+                self.heredoc(heredoc)
+                i = heredoc.end()
+            elif c == "\n" and self.pending:
+                i = self.end_of_heredoc_line(i)
+            else:
+                self.plain(c)
+                i += 1
+        return "".join(self.out)
+
+
+def clean(text: str, runs_code: bool = True) -> str:
+    """Drops comments and the heredoc bodies that are data, joins backslash-newline, and spells $'...' as a quoted word.
+    runs_code is False for quoted text that a shell does not run, as the message of git commit -m."""
+    return _Scan(text, runs_code).run()
+
+
+def exemption_segments(text: str) -> str:
+    """The copy that the read-only check of guard.sh reads, one segment per line, in linear time. On one line, a
+    separator inside quotes splits nothing. The scan stops at a quote with no end, as the bash scan of round 0 did."""
+    pieces, pos, one_line = [], 0, "\n" not in text
+    while one_line:
+        match = QUOTED_TOKEN.match(text, pos)
+        if not match:
+            break
+        token = match.group(2)
+        pieces.append(match.group(1) + (token if token.startswith("\\") else SEPARATOR_RE.sub(" ", token)))
+        pos = match.end()
+    pieces.append(text[pos:])
+    return SEPARATOR_RE.sub("\n", "".join(pieces))
 
 
 def commands(text: str) -> list:
@@ -192,9 +277,9 @@ def gh_write(rest: list) -> str | None:
         after = rest[index + 1:]
         if group == "api" and (any(API_FIELDS.match(arg) for arg in after) or has_write_method(after, "X", "--method")):
             return "a GitHub API write"
-        verbs, category = GH_WRITES.get(group, ("", ""))
-        if verbs and follows(after, [verbs]):
-            return category
+        for name, verbs, category in GH_WRITES:
+            if name == group and follows(after, [verbs]):
+                return category
     return None
 
 
@@ -205,22 +290,18 @@ def http_write(head: str, rest: list) -> str | None:
         writes = any(arg.startswith(("--post-", "--body-")) for arg in rest) or has_write_method(rest, None, "--method")
     if not writes:
         return None
-    # A write to this machine only is not visible. shortcut: a bare host name without :// is not checked, add one if it matters.
-    names_local = False
-    for arg in rest:
-        if LOCAL_URL.match(arg):
-            names_local = True
-        elif "://" in arg:
-            return "an HTTP write"
-    return None if names_local else "an HTTP write"
+    # A write to this machine only is not visible: each host it names is local, and it names at least one.
+    hosts = [arg for index, arg in enumerate(rest) if (index == 0 or rest[index - 1] not in HTTP_VALUE_FLAGS)
+             and ("://" in arg or LOCAL_URL.match(arg) or BARE_HOST.match(arg))]
+    return None if hosts and all(LOCAL_URL.match(host) for host in hosts) else "an HTTP write"
 
 
 def image_push(head: str, rest: list) -> bool:
     if head == "docker-compose":
         return follows(rest, ["push"])
-    builds = follows(rest, ["build"]) or follows(rest, ["buildx", "build"])
+    builds = follows(rest, ["build"]) or follows(rest, ["buildx", "build|bake"])
     pushes = any(arg == "--push" or arg.startswith("--push=") for arg in rest)
-    return follows(rest, ["image|compose", "push"]) or (builds and pushes)
+    return follows(rest, ["image|compose|manifest", "push"]) or (builds and pushes)
 
 
 def head_category(head: str, rest: list, deploys: list) -> str | None:
@@ -247,22 +328,26 @@ def head_category(head: str, rest: list, deploys: list) -> str | None:
     return None
 
 
-def classify(text: str, deploys: list, depth: int = 0) -> str | None:
+def classify(text: str, deploys: list, depth: int = 0, runs_code: bool = True) -> str | None:
     """A word can start a visible step anywhere in a command, as after sudo, env, nohup, or xargs."""
-    for words in commands(clean(text)):
+    for words in commands(clean(text, runs_code)):
+        command_word = next((index for index, word in enumerate(words) if not ASSIGNMENT.match(word)), 0)
+        runner_seen = False
         for index, word in enumerate(words):
-            hit = head_category(word.rsplit("/", 1)[-1], words[index + 1:], deploys)
+            hit = head_category(_basename(word), words[index + 1:], deploys)
             nested = NESTED.search(word) and not set(word) <= SEPARATOR_CHARS  # not a redirect such as >&
             if not hit and nested and depth < MAX_DEPTH:  # a quoted command, as in bash -c "git push"
-                hit = nested_category(word, deploys, depth + 1)
+                runs = runs_code and (index == command_word or runner_seen)
+                hit = nested_category(word, deploys, depth + 1, runs)
             if hit:
                 return hit
+            runner_seen = runner_seen or _basename(word) in RUNNERS
     return None
 
 
-def nested_category(text: str, deploys: list, depth: int) -> str | None:
+def nested_category(text: str, deploys: list, depth: int, runs_code: bool) -> str | None:
     try:
-        return classify(text, deploys, depth)
+        return classify(text, deploys, depth, runs_code)
     except ValueError:  # quoted text that the shell does not read as a command as it is: read its plain words
         plain = re.sub(r"[\"'\\]", "", text)
         for part in re.split(r"[;&|()<>\n`]", plain):
@@ -274,9 +359,13 @@ def nested_category(text: str, deploys: list, depth: int) -> str | None:
         return None
 
 
-def main(deploys: list) -> int:
+def main(argv: list) -> int:
+    text = sys.stdin.buffer.read().decode("utf-8", "surrogateescape")
+    if argv[:1] == ["--exemption-segments"]:
+        sys.stdout.buffer.write(exemption_segments(text).encode("utf-8", "surrogateescape"))
+        return 0
     try:
-        hit = classify(sys.stdin.buffer.read().decode("utf-8", "surrogateescape"), deploys)
+        hit = classify(text, argv)
     except ValueError:
         hit = "unreadable"
     if hit:

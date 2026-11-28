@@ -106,8 +106,6 @@ push_is_risky() {  # <words...>, starting at the word "git"
 exemption_allowed=1
 runs_other_commands='(^|[^[:alnum:]_.-])(bash|sh|zsh|eval|source|xargs|parallel)([^[:alnum:]_-]|$)|-exec|`|\$[^A-Za-z0-9_]|>|(^|[[:space:]])\.[[:space:]]'
 [[ "$command_text" =~ $runs_other_commands ]] && exemption_allowed=0
-# One token of the exemption copy: a backslash escape, a double-quoted string, or a single-quoted string.
-quoted_token="^([^\\\\\"']*)(\\\\.|\"([^\"\\\\]|\\\\.)*\"|'[^']*')"
 
 # Succeeds when the segment only reads: a "for ... in ..." header, or a known read-only tool.
 is_read_only_segment() {  # <segment>
@@ -270,20 +268,15 @@ separated="$(split_segments "$command_text")" && separated="${separated%x}"
 # The exemption holds only when every segment reads: text in one segment can reach another through a pipe or a loop variable.
 if [ "$exemption_allowed" = 1 ]; then
   # A separator inside quotes splits nothing, so grep -E "a|gh pr merge" is one segment. Only this check reads the copy.
-  # One line only: a quote in a comment or a heredoc body is plain text, and it can pair with a later quote.
-  exemption_text="" rest="$command_text"
-  while [[ "$rest" != *$'\n'* && "$rest" =~ $quoted_token ]]; do
-    token="${BASH_REMATCH[2]}"
-    [[ "$token" == \\* ]] || token="${token//[&|;()<>]/ }"
-    exemption_text+="${BASH_REMATCH[1]}$token"
-    rest="${rest:${#BASH_REMATCH[0]}}"
-  done
-  exemption_text+="$rest"
-  exemption_segments="$(split_segments "$exemption_text")" && exemption_segments="${exemption_segments%x}"
-  while IFS= read -r segment; do
-    [[ "$segment" =~ ^[[:space:]]*(done|fi|\})?[[:space:]]*$ ]] && continue
-    is_read_only_segment "$segment" || { exemption_allowed=0; break; }
-  done <<< "$exemption_segments"
+  # quiet_check.py makes it in linear time; bash 3.2 takes seconds on a long line. If the call fails, no exemption.
+  if exemption_segments="$(printf '%s' "$command_text" | python3 "$scripts_dir/lib/quiet_check.py" --exemption-segments)"; then
+    while IFS= read -r segment; do
+      [[ "$segment" =~ ^[[:space:]]*(done|fi|\})?[[:space:]]*$ ]] && continue
+      is_read_only_segment "$segment" || { exemption_allowed=0; break; }
+    done <<< "$exemption_segments"
+  else
+    exemption_allowed=0
+  fi
   [ "$exemption_allowed" = 0 ] || exit 0
 fi
 # Quiet mode comes before the kill switch, so the switch never lets a visible step through.
