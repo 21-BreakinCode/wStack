@@ -36,6 +36,12 @@ for name in pipeline launcher layout; do
   fi
 done
 
+assert "CLAUDE.md lists build-stack and run-stack as user-invoked" 'grep -qF "\`build-stack\` and \`run-stack\` are also user-invoked" "$repo_root/CLAUDE.md"'
+bare_script_refs=0
+for stack_skill in build-stack run-stack; do
+  grep -E 'scripts/' "$repo_root/skills/$stack_skill/SKILL.md" | grep -vE '\$\{CLAUDE_PLUGIN_ROOT\}/scripts/' >/dev/null && bare_script_refs=1
+done
+assert "stack skills name scripts only as CLAUDE_PLUGIN_ROOT paths" '[ "$bare_script_refs" -eq 0 ]'
 assert "README.md exists" '[ -f "$readme" ]'
 assert "README names the resume-work hand-off, the retro drift check, and the init-service contract offer" 'grep -qF "it prints \`cd \"<workspace_cwd>\" && claude \"/wstack:start-task --task <task_id>\"\`" "$readme" && grep -qF "drift check of the service contract" "$readme" && grep -qF "<retro>.contract-before.yaml" "$readme" && grep -qF "asks whether to launch a contract task" "$readme"'
 assert "spec.md names pause.md, pause-<time>.md, paused_from, and the retro drift walk" 'spec="$repo_root/docs/spec.md"; grep -qF "  pause.md " "$spec" && grep -qF "  pause-<time>.md " "$spec" && grep -qF "paused_from: " "$spec" && grep -qF -- "- Drift walk:" "$spec" && grep -qF -- "- Contract write:" "$spec"'

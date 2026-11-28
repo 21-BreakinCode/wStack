@@ -13,5 +13,8 @@ assert "cross-marketplace allowlist" '[ "$(jq -c .allowCrossMarketplaceDependenc
 assert "plugin source" '[ "$(jq -r ".plugins[0].source" "$market_json")" = "./" ]'
 assert "userConfig keys" '[ "$(jq -r ".userConfig | keys | join(\",\")" "$plugin_json")" = "evidence_domain,evidence_retention_days,local_evidence_only_repos,pr_media_max_mb,r2_bucket,retry_limit,tasks_dir,vault_path" ]'
 assert "no sensitive userConfig" '[ "$(jq "[.userConfig[] | select(.sensitive == true)] | length" "$plugin_json")" = "0" ]'
+for skill in build-stack run-stack; do
+  assert "$skill skill exists and is user-invoked" 'grep -qx "disable-model-invocation: true" "$repo_root/skills/$skill/SKILL.md"'
+done
 assert "claude plugin validate" '(cd "$repo_root" && claude plugin validate . >/dev/null 2>&1)'
 finish
