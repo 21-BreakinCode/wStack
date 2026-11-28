@@ -20,4 +20,48 @@ assert "partial header is not complete" '[ "$(echo "$partial" | query "d[0][\"co
 
 import_error="$(headers import-error.py)"
 assert "import-error file still lists its scenarios" '[ "$(echo "$import_error" | query "[s[\"name\"] for s in d]")" = "[\"never_runs\"]" ]'
+
+run_dir="$(mktemp -d)"
+trap 'rm -rf "$run_dir"' EXIT
+stub_dir="$repo_root/tests/fixtures/stack/stub"
+run_feature_dir="$repo_root/tests/fixtures/stack/features-run"
+run_cli() {  # <services> <feature dirs...>
+  local services="$1"; shift
+  PYTHONPATH="$stub_dir" python3 "$runner_dir/stack_runner.py" run --services "$services" --out "$run_dir/results.json" "$@"
+}
+row() { python3 -c "import json; d=json.load(open('$run_dir/results.json')); r=[x for x in d if x['scenario']=='$1'][0]; print(json.dumps($2))"; }
+
+set +e
+output="$(run_cli example-service,worker-a "$run_feature_dir" 2>&1)"; exit_code=$?
+set -e
+assert "outcome: pass" '[ "$(row passes "r[\"result\"]")" = "\"pass\"" ]'
+assert "outcome: AssertionError is fail" '[ "$(row fails "r[\"result\"]")" = "\"fail\"" ]'
+assert "outcome: other exception is error" '[ "$(row breaks "r[\"result\"]")" = "\"error\"" ]'
+assert "outcome: edge outside services is not runnable" '[ "$(row reaches_legacy "r[\"result\"]")" = "\"not runnable\"" ]'
+assert "not runnable has null started" '[ "$(row reaches_legacy "r[\"started\"]")" = "null" ]'
+assert "inject sets injected true" '[ "$(row injects "r[\"injected\"]")" = "true" ]'
+assert "injected is reset for the next scenario" '[ "$(row passes "r[\"injected\"]")" = "false" ]'
+assert "started is UTC ISO with tenths" 'row passes "r[\"started\"]" | grep -Eq "^\"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]Z\"$"'
+assert "row has substitutes list and file name" '[ "$(row passes "[r[\"substitutes\"], r[\"file\"], r[\"kind\"]]")" = "[[], \"a_outcomes.py\", \"happy\"]" ]'
+assert "exit code is 1 on fail or error" '[ "$exit_code" = "1" ]'
+assert "output line per scenario" 'echo "$output" | grep -Eq "^pass a_outcomes.py::passes \([0-9.]+ s\)$"'
+assert "output names exception type and first line only" 'echo "$output" | grep -q "AssertionError: secret-value-123 is wrong$"'
+assert "output has no traceback" '! echo "$output" | grep -q "Traceback"'
+assert "output drops message second line" '! echo "$output" | grep -q "second line"'
+
+set +e
+run_cli example-service,worker-a,legacy-d "$feature_dir/import-error.py" >"$run_dir/ie.out" 2>&1
+import_error_exit=$?
+set -e
+assert "import error scenario is error" '[ "$(row never_runs "r[\"result\"]")" = "\"error\"" ]'
+assert "import error exits 1" '[ "$import_error_exit" = "1" ]'
+
+set +e
+run_cli example-service,worker-a,legacy-d "$feature_dir/good-scope.py" >/dev/null 2>&1
+good_exit=$?
+PYTHONPATH="$stub_dir" python3 "$runner_dir/stack_runner.py" run --out "$run_dir/x.json" "$feature_dir" >/dev/null 2>&1
+bad_args_exit=$?
+set -e
+assert "all pass exits 0" '[ "$good_exit" = "0" ]'
+assert "bad arguments exit 2" '[ "$bad_args_exit" = "2" ]'
 finish

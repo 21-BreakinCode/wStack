@@ -1,9 +1,16 @@
 #!/usr/bin/env python3
-"""Stack runner: reads scenario headers from feature files without importing them."""
+"""Stack runner: finds scenarios in feature files, runs them, writes results.json."""
 from __future__ import annotations
 
+import argparse
 import ast
+import datetime
+import importlib.util
+import json
+import os
 import re
+import sys
+import time
 
 HEADER_FIELDS = ("given", "when", "then", "edges", "kind")
 HEADER_LINE = re.compile(r"^\s*(Given|When|Then|Edges|Kind)\s*:\s*(.*)$")
@@ -37,3 +44,90 @@ def parse_headers(path: str) -> list:
         scenario["complete"] = all(scenario[field] for field in HEADER_FIELDS)
         scenarios.append(scenario)
     return scenarios
+
+
+def _feature_files(feature_dirs: list) -> list:
+    files = []
+    for entry in feature_dirs:
+        if os.path.isdir(entry):
+            names = sorted(name for name in os.listdir(entry) if name.endswith(".py"))
+            files.extend(os.path.join(entry, name) for name in names)
+        else:
+            files.append(entry)
+    return files
+
+
+def _started_now() -> str:
+    now = datetime.datetime.now(datetime.timezone.utc)
+    return now.strftime("%Y-%m-%dT%H:%M:%S.") + str(now.microsecond // 100000) + "Z"
+
+
+def _failure_line(error: BaseException) -> str:
+    lines = str(error).splitlines()
+    return "%s: %s" % (type(error).__name__, lines[0] if lines else "")
+
+
+def run(feature_dirs: list, stack_services: set, out_path: str) -> int:
+    runner_dir = os.path.dirname(os.path.abspath(__file__))
+    if runner_dir not in sys.path:
+        sys.path.append(runner_dir)  # after PYTHONPATH, so a test stand-in can win
+    rows = []
+    for file_index, path in enumerate(_feature_files(feature_dirs)):
+        scenarios = sorted((s for s in parse_headers(path) if s["complete"]), key=lambda s: s["line"])
+        file_name = os.path.basename(path)
+        module = None
+        import_error = None
+        try:
+            spec = importlib.util.spec_from_file_location("wstack_feature_%d" % file_index, path)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+        except Exception as error:  # a feature file may fail to import for any reason
+            import_error = error
+        for scenario in scenarios:
+            row = {
+                "file": file_name, "scenario": scenario["name"], "given": scenario["given"],
+                "when": scenario["when"], "then": scenario["then"], "edges": scenario["edges"],
+                "kind": scenario["kind"], "result": "pass", "injected": False,
+                "duration_s": 0.0, "started": None, "substitutes": [],
+            }
+            failure = None
+            apps = {app for edge in scenario["edges"] for app in edge}
+            if not apps <= set(stack_services):
+                row["result"] = "not runnable"
+            elif import_error is not None:
+                row["result"], failure = "error", import_error
+            else:
+                from wstack_stack import stack
+                stack.injected = False
+                row["started"] = _started_now()
+                begin = time.monotonic()
+                try:
+                    getattr(module, scenario["name"])()
+                except AssertionError as error:
+                    row["result"], failure = "fail", error
+                except Exception as error:  # any other exception is an error result
+                    row["result"], failure = "error", error
+                row["duration_s"] = round(time.monotonic() - begin, 1)
+                row["injected"] = bool(stack.injected)
+            print("%s %s::%s (%s s)" % (row["result"], file_name, scenario["name"], row["duration_s"]))
+            if failure is not None:
+                print(_failure_line(failure))  # no traceback: it can quote a value
+            rows.append(row)
+    with open(out_path, "w", encoding="utf-8") as out_file:
+        json.dump(rows, out_file, indent=2)
+    return sum(1 for row in rows if row["result"] in ("fail", "error"))
+
+
+def main(argv: list) -> int:
+    parser = argparse.ArgumentParser(prog="stack_runner.py")
+    parser.add_argument("command", choices=["run"])
+    parser.add_argument("--services", required=True)
+    parser.add_argument("--out", required=True)
+    parser.add_argument("feature_dirs", nargs="+")
+    args = parser.parse_args(argv)
+    services = {name for name in args.services.split(",") if name}
+    return min(run(args.feature_dirs, services, args.out), 1)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
