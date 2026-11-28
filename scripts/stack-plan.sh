@@ -48,10 +48,12 @@ while IFS='|' read -r app repo_path lifeos_subpath; do
   printf '%s\t%s\t%s\n' "$app" "$repo_path" "$org_dir/$lifeos_subpath/stack" >> "$work_dir/mapping.tsv"
   contract="$org_dir/$lifeos_subpath/$app.contract.yaml"
   [ -f "$contract" ] || continue
-  if ! yq -o=json "$contract" > "$work_dir/contracts/$app.json" 2>/dev/null; then
-    echo "$app: $app.contract.yaml: yaml error: yq cannot parse it"
-    exit 1
-  fi
+  yq -o=json "$contract" > "$work_dir/contracts/$app.json" 2>/dev/null && continue
+  rm -f "$work_dir/contracts/$app.json"
+  # R13: the root needs its own contract. Any other unreadable contract only leaves the walk.
+  [ "$app" != "${root%%|*}" ] || { echo "stack-plan: cannot read contract $contract"; exit 1; }
+  echo "stack-plan: cannot read contract $contract" >&2
+  echo "$contract" >> "$work_dir/unreadable_contracts.txt"
 done <<< "$mapping"
 
 python3 "$script_dir/stack/stack_plan.py" "$org" "${root%%|*}" "$tree_top" "$depth" "$work_dir" ${choices[@]+"${choices[@]}"}

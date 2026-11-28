@@ -20,6 +20,15 @@ class BadCall(Exception):
     """A wrong argument. The caller exits 2."""
 
 
+def _unreadable_contracts(work_dir: str) -> list:
+    """Contract paths that stack-plan.sh could not convert, one per line."""
+    try:
+        with open(os.path.join(work_dir, "unreadable_contracts.txt"), encoding="utf-8") as lines:
+            return sorted(line.rstrip("\n") for line in lines if line.strip())
+    except FileNotFoundError:
+        return []
+
+
 def _read_inputs(work_dir: str):
     """mapping.tsv rows (app, repo path, slice dir) and contracts/<app>.json, written by stack-plan.sh."""
     mapping = {}
@@ -205,7 +214,8 @@ def plan_stack(org: str, root: str, root_tree: str, depth: int, work_dir: str, c
                     compare_diff=_compare_diff(entries[env_app]["chosen_tree"], env_sources))
     sid = stack_id(root, entries[root]["chosen_tree"])
     plan = {"stack_id": sid, "status": "planned", "org": org, "root": root, "depth": depth,
-            "services": services, "env_repo": env_repo, "edges": _edges(graph, contracts)}
+            "services": services, "env_repo": env_repo, "edges": _edges(graph, contracts),
+            "unreadable_contracts": _unreadable_contracts(work_dir)}
     write_json_atomic(state_dir(sid) / "plan.json", plan)
     return 0, [sid]
 
