@@ -541,6 +541,14 @@ check_held "an HTTP write" $'bash -s <<EOF\ncurl -d @body.json https://api.examp
 check_held "a git push" $'eval "$(cat <<\'EOF\'\ngit push origin wstack/x\nEOF\n)"'
 check_held "a git push" $'python3 <<\'EOF\'\ngit push origin wstack/x\nEOF'
 check_held "a pull request write" $'cat <<\'EOF\' | sh\ngh pr merge 1\nEOF'
+# Re-review 3: a backtick substitution is read as $( ) is, and every word after a pipe is a shell word.
+for cmd in $'eval `cat <<\'EOF\'\ngit push origin wstack/x\nEOF\n`' $'`cat <<\'EOF\'\ngit push origin wstack/x\nEOF\n`' \
+  $'eval "`cat <<\'EOF\'\ngit push origin wstack/x\nEOF\n`"' $'cat <<\'EOF\' | bash; echo done\ngit push origin wstack/x\nEOF' \
+  $'(cat <<\'EOF\' | bash)\ngit push origin wstack/x\nEOF' $'cat <<\'EOF\' | sh>run.log\ngit push origin wstack/x\nEOF' \
+  $'cat <<\'EOF\' | tee >(bash)\ngit push origin wstack/x\nEOF' $'cat <<\'EOF\' | "bash"\ngit push origin wstack/x\nEOF' \
+  $'cat <<\'EOF\' |\ngit push origin wstack/x\nEOF\nbash'; do
+  check_held "a git push" "$cmd"
+done
 check pass $'cat > f <<\'EOF\'\nRun git push later.\nEOF'
 check pass $'tee notes.md <<\'EOF\'\ngit push origin wstack/x\nEOF'
 check pass 'curl -X POST localhost:3000/x -o out.json'

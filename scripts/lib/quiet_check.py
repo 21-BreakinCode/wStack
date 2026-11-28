@@ -96,6 +96,13 @@ def _words(fragment: str) -> list:
         return []
 
 
+def _tokens(text: str) -> shlex.shlex:
+    """The shell words of a command and its separators, as ; && | ( ) and new lines. Raises ValueError on a bad quote."""
+    lex = shlex.shlex(text, posix=True, punctuation_chars="();<>|&\n")
+    lex.whitespace_split, lex.whitespace, lex.commenters = True, " \t\r", ""
+    return lex
+
+
 class _Scan:
     """One walk over a command for clean(). It tracks the current command, the current line, and open parentheses."""
 
@@ -103,13 +110,17 @@ class _Scan:
         self.text, self.runs_code = text, runs_code
         self.out, self.pending, self.parens = [], [], []  # parens: True for a substitution whose output a shell runs
         self.command_start = self.line_start = 0
+        self.in_backticks = False
+
+    def open_substitution(self, words: list | None) -> None:
+        """words: the words before the substitution in its command, or None for a subshell, whose output no shell runs."""
+        runs = words is not None and (not words or any(_basename(word) in RUNNERS for word in words))
+        self.parens.append(self.runs_code and runs)
 
     def plain(self, c: str) -> None:
         if c == "(":
             before = "".join(self.out[self.command_start:])
-            words = _words(before[:-1]) if before.endswith(("$", "<", ">")) else None
-            runs = words is not None and (not words or any(_basename(word) in RUNNERS for word in words))
-            self.parens.append(self.runs_code and runs)
+            self.open_substitution(_words(before[:-1]) if before.endswith(("$", "<", ">")) else None)
         elif c == ")" and self.parens:
             self.parens.pop()
         self.out.append(c)
@@ -128,8 +139,14 @@ class _Scan:
 
     def end_of_heredoc_line(self, i: int) -> int:
         """Drops the bodies when each one is data and the line pipes into no shell. Else they are read as commands."""
-        line = "".join(self.out[self.line_start:])
-        piped = any(_basename(word) in RUNNERS for part in line.split("|")[1:] for word in part.split())
+        try:
+            tokens = list(_tokens("".join(self.out[self.line_start:])))
+            pipes = [index for index, token in enumerate(tokens) if "|" in token and set(token) <= SEPARATOR_CHARS]
+            # A pipe at the end of the line goes on after the bodies, so its shell word can come after them.
+            piped = bool(pipes) and (pipes[-1] == len(tokens) - 1
+                                     or any(_basename(word) in RUNNERS for word in tokens[pipes[0]:]))
+        except ValueError:  # a line that shlex cannot read: read its bodies as commands
+            piped = True
         data = not piped and all(pending[3] for pending in self.pending)
         self.plain("\n")
         i = _skip_heredoc_bodies(self.text, i + 1, self.pending) if data else i + 1
@@ -164,8 +181,13 @@ class _Scan:
             elif text.startswith("<<<", i):
                 self.out.append("<<<")
                 i += 3
-            elif c == "`":
-                self.plain(";")  # the text between two backticks runs as a command
+            elif c == "`":  # a backtick substitution opens and closes as $( and ) do
+                if not self.in_backticks:
+                    self.open_substitution(_words("".join(self.out[self.command_start:])))
+                elif self.parens:
+                    self.parens.pop()
+                self.in_backticks = not self.in_backticks
+                self.plain(";")
                 i += 1
             elif c == "#" and self.starts_word(i):
                 end = text.find("\n", i)
@@ -204,10 +226,8 @@ def exemption_segments(text: str) -> str:
 
 def commands(text: str) -> list:
     """Splits a cleaned command into commands, each a list of words, at ; && || | & ( ) and new lines."""
-    lex = shlex.shlex(text, posix=True, punctuation_chars="();<>|&\n")
-    lex.whitespace_split, lex.whitespace, lex.commenters = True, " \t\r", ""
     found, words = [], []
-    for token in lex:
+    for token in _tokens(text):
         if token and set(token) <= SEPARATOR_CHARS and not set(token) <= set("<>") and token not in REDIRECTS:
             found.append(words)
             words = []
