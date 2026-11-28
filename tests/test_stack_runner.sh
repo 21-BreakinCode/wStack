@@ -74,4 +74,13 @@ set +e
 shadow_exit=$?
 set -e
 assert "a feature folder helper never shadows the chosen helper" '[ "$shadow_exit" = "0" ]'
+run_cli example-service,worker-a "$run_feature_dir" >/dev/null 2>&1 || true
+assert "SystemExit is an error row" '[ "$(row exits "r[\"result\"]")" = "\"error\"" ]'
+assert "run goes on after SystemExit" '[ "$(row passes_after_inject "r[\"result\"]")" = "\"pass\"" ]'
+set +e
+missing_output="$(WSTACK_HELPER_FILE="$run_dir/no-such-helper.py" python3 "$runner_dir/stack_runner.py" run --services example-service --out "$run_dir/m.json" "$run_feature_dir" 2>&1)"
+missing_exit=$?
+set -e
+assert "missing helper exits 2" '[ "$missing_exit" = "2" ]'
+assert "missing helper prints one line naming the file" '[ "$(echo "$missing_output" | wc -l | tr -d " ")" = "1" ] && echo "$missing_output" | grep -q "no-such-helper.py"'
 finish

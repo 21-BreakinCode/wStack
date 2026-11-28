@@ -69,8 +69,11 @@ def _failure_line(error: BaseException) -> str:
 
 def run(feature_dirs: list, stack_services: set, out_path: str) -> int:
     default_helper = os.path.join(os.path.dirname(os.path.abspath(__file__)), "wstack_stack.py")
-    helper_spec = importlib.util.spec_from_file_location(
-        "wstack_stack", os.environ.get("WSTACK_HELPER_FILE", default_helper))
+    helper_file = os.environ.get("WSTACK_HELPER_FILE", default_helper)
+    if not os.path.isfile(helper_file):
+        print("stack_runner: helper file not found: %s" % helper_file, file=sys.stderr)
+        sys.exit(2)
+    helper_spec = importlib.util.spec_from_file_location("wstack_stack", helper_file)
     helper = importlib.util.module_from_spec(helper_spec)
     helper_spec.loader.exec_module(helper)
     sys.modules["wstack_stack"] = helper  # features import this module and nothing else
@@ -86,7 +89,7 @@ def run(feature_dirs: list, stack_services: set, out_path: str) -> int:
             spec = importlib.util.spec_from_file_location("wstack_feature_%d" % file_index, path)
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
-        except Exception as error:  # a feature file may fail to import for any reason
+        except (Exception, SystemExit) as error:  # a feature file may fail to import for any reason
             import_error = error
         for scenario in scenarios:
             row = {
@@ -110,7 +113,7 @@ def run(feature_dirs: list, stack_services: set, out_path: str) -> int:
                     getattr(module, scenario["name"])()
                 except AssertionError as error:
                     row["result"], failure = "fail", error
-                except Exception as error:  # any other exception is an error result
+                except (Exception, SystemExit) as error:  # any other exception is an error result
                     row["result"], failure = "error", error
                 row["duration_s"] = round(time.monotonic() - begin, 1)
                 row["injected"] = bool(stack.injected)

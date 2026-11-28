@@ -44,6 +44,17 @@ def injects():
     stack.inject()
 
 
+def exits():
+    """
+    Given: g
+    When: w
+    Then: t
+    Edges: example-service -> worker-a
+    Kind: failure
+    """
+    raise SystemExit(3)
+
+
 def passes_after_inject():
     """
     Given: g
