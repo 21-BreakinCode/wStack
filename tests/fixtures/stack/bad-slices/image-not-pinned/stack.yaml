@@ -1,0 +1,11 @@
+env_source:
+  app: env-repo
+  chart: packages/example-service
+  values: packages/example-service/values-development.yml.tpl
+keys:
+  env:
+    STORAGE_EMULATOR_HOST: { swap: "${WSTACK_GCS_HOST}" }
+gaps:
+  postgres: "development database version: 14.x"
+render:
+  values: { image.tag: wstack-local }

@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$repo_root/tests/_assert.sh"
+slice_py="$repo_root/scripts/stack/stack_slice.py"
+fixture_dir="$repo_root/tests/fixtures/stack"
+mapped_apps="env-repo,example-service,worker-a,worker-b,client-c,legacy-d"
+
+work_dir="$(mktemp -d)"
+trap 'rm -rf "$work_dir"' EXIT
+
+# Prints the lint errors of one slice dir. The exit code is the lint exit code.
+lint_slice() {
+  yq -o=json "$1/compose.yml" > "$work_dir/compose.json"
+  yq -o=json "$1/stack.yaml" > "$work_dir/stack.json"
+  python3 "$slice_py" "$1" "$work_dir/compose.json" "$work_dir/stack.json" "$mapped_apps"
+}
+
+for app_dir in "$fixture_dir"/vault/01Project/Acme/Services/*/stack; do
+  app="$(basename "$(dirname "$app_dir")")"
+  good_out="$(lint_slice "$app_dir" 2>&1)" && good_status=0 || good_status=$?
+  assert "good slice $app has no errors" '[ "$good_status" = 0 ] && [ -z "$good_out" ]'
+done
+
+expect_one_error() {  # <slice name> <rule text>
+  local out status=0 rule="$2"
+  out="$(lint_slice "$fixture_dir/bad-slices/$1" 2>&1)" || status=$?
+  assert "bad slice $1 exits 1" '[ "$status" = 1 ]'
+  assert "bad slice $1 has exactly one error" '[ "$(echo "$out" | wc -l | tr -d " ")" = 1 ]'
+  assert "bad slice $1 names its rule" 'echo "$out" | grep -q ": $rule:"'
+}
+expect_one_error container-name "container_name"
+expect_one_error fixed-port "fixed host port"
+expect_one_error image-not-pinned "image not pinned"
+expect_one_error env-app-not-mapped "env_source app not mapped"
+expect_one_error partial-header "partial feature header"
+expect_one_error missing-stub "missing stub path"
+
+# platform: linux/amd64 is in every good fixture, so the good slices above prove it passes.
+assert "good fixture sets platform linux/amd64" 'grep -q "platform: linux/amd64" "$fixture_dir/vault/01Project/Acme/Services/worker-a/stack/compose.yml"'
+
+port_cases="$(PYTHONPATH="$repo_root/scripts/stack" python3 - "$fixture_dir/vault/01Project/Acme/Services/worker-a/stack" <<'PY'
+import sys
+from stack_slice import lint
+slice_dir = sys.argv[1]
+stack_yaml = {"env_source": {"app": "env-repo"}}
+def errors(port):
+    compose = {"services": {"api": {"build": ".", "ports": [port]}}}
+    return len(lint(slice_dir, compose, stack_yaml, {"env-repo"}))
+cases = {"ip and host port": errors("127.0.0.1:8080:8000"), "long syntax": errors({"target": 8000, "published": 8080}),
+         "bare string": errors("8000"), "bare int": errors(8000), "ip, empty host port": errors("127.0.0.1::8000")}
+print(",".join(str(cases[key]) for key in ["ip and host port", "long syntax", "bare string", "bare int", "ip, empty host port"]))
+PY
+)"
+assert "port syntaxes: fixed fail, bare container ports pass" '[ "$(echo "$port_cases" | tail -1)" = "1,1,0,0,0" ]'
+
+bad_call_status=0
+python3 "$slice_py" >/dev/null 2>&1 || bad_call_status=$?
+assert "bad call exits 2" '[ "$bad_call_status" = 2 ]'
+finish

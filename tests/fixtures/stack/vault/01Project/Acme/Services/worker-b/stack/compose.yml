@@ -1,0 +1,10 @@
+services:
+  worker:
+    build: ${WSTACK_TREE_WORKER_B}
+    image: python:3.9-slim@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    platform: linux/amd64
+    labels:
+      wstack.app: worker-b
+    ports:
+      - "8000"
+      - target: 8000
