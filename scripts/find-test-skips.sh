@@ -32,7 +32,7 @@ skip_lines="$(LC_ALL=C /usr/bin/awk -v skip="$skip_pattern" -v word="$skip_word"
 ' "$1")" || exit 2
 if [ -n "$spec" ] && [ -n "$skip_lines" ]; then
   allowed_texts="$(awk '/^## /{ in_plan = ($0 == "## Verification plan"); next }
-    in_plan && /^- allowed skip: /{ text = substr($0, 16); sub(/: .*/, "", text); print text }' "$spec")"
+    in_plan && /^- allowed skip: /{ text = substr($0, 16); if (match(text, /: +[^ ]/)) print substr(text, 1, RSTART - 1) }' "$spec")"
   while IFS= read -r allowed_text; do
     [ -n "$allowed_text" ] || continue
     skip_lines="$(printf '%s\n' "$skip_lines" | { grep -v -F -e "$allowed_text" || true; })"
