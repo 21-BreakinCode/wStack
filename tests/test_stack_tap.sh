@@ -35,6 +35,7 @@ class Fake:
     acked = []
     pull_bodies = []
     failing_pulls = set()
+    broken_pulls = set()  # these pulls close the connection in the middle of the reply
     next_id = 0
 
 
@@ -84,6 +85,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         name, action = self.path.rsplit("/", 1)[1].split(":")
         body = self.body()
+        if name not in Fake.subscriptions:
+            return self.reply(404, {"error": {"code": 404, "status": "NOT_FOUND"}})
         pending = Fake.subscriptions[name]["pending"]
         if action == "acknowledge":
             Fake.acked += body["ackIds"]
@@ -92,7 +95,12 @@ class Handler(BaseHTTPRequestHandler):
         Fake.pull_bodies.append(body)
         if name in Fake.failing_pulls:
             return self.reply(500, {"error": {"code": 500}})
-        batch = [{"ackId": ack_id, "message": message} for ack_id, message in pending[:body["maxMessages"]]]
+        if name in Fake.broken_pulls:
+            self.send_response(200)
+            self.send_header("Content-Length", "100")
+            self.end_headers()
+            return self.wfile.write(b'{"receivedMessages"')  # HTTP/1.0: the connection closes after 19 of 100 bytes
+        batch =[{"ackId": ack_id, "message": message} for ack_id, message in pending[:body["maxMessages"]]]
         self.reply(200, {"receivedMessages": batch} if batch else {})
 
 
@@ -183,6 +191,33 @@ with socket.socket() as probe:
 check("an emulator that is down keeps the taps map and raises nothing",
       lambda: run_once(taps, closed)[0] == taps)
 
+del Fake.subscriptions["wstack-tap-video-ready"]  # the emulator lost the tap, as after a restart
+taps, output = run_once(taps)
+check("a pull 404 drops the topic from the taps map", lambda: "video-ready" not in taps and "404" in output)
+creates_before = len(Fake.creates)
+taps, _ = run_once(taps)
+publish("video-ready", b"made-up video three")
+taps, _ = run_once(taps)
+check("the next pass creates the tap again, and copies its messages",
+      lambda: Fake.creates[creates_before:] == ["wstack-tap-video-ready"] and "video-ready" in taps
+      and base64.b64decode(lines()[-1]["data_b64"]) == b"made-up video three")
+
+publish("orders-created", b"made-up order four")
+Fake.broken_pulls = {"wstack-tap-orders-created"}
+count_before = len(lines())
+try:
+    taps, output = run_once(taps)
+    raised = None
+except Exception as error:  # the bug: an uncaught error ends the tap
+    raised = type(error).__name__
+check("a reply cut in the middle raises nothing", lambda: raised is None)
+check("the error line names the error type, and no data",
+      lambda: "orders-created: IncompleteRead" in output and "made-up" not in output)
+Fake.broken_pulls = set()
+taps, _ = run_once(taps)
+check("the next pass copies the message of that topic",
+      lambda: [base64.b64decode(row["data_b64"]) for row in lines()[count_before:]] == [b"made-up order four"])
+
 Fake.failing_pulls = set()
 Fake.topics = Fake.topics + ["late-topic"]
 count_before = len(lines())
@@ -213,5 +248,5 @@ while IFS= read -r line; do
     *) echo "$line" ;;
   esac
 done <<< "$check_out"
-assert "the driver ran 22 checks" '[ "$(printf "%s\n" "$check_out" | grep -c "^PASS\|^FAIL")" = 22 ]'
+assert "the driver ran 27 checks" '[ "$(printf "%s\n" "$check_out" | grep -c "^PASS\|^FAIL")" = 27 ]'
 finish

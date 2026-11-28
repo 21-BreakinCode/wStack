@@ -10,6 +10,7 @@ only into the JSONL file. The output holds topic names and counts only.
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import sys
 import time
@@ -21,6 +22,8 @@ from datetime import datetime, timezone
 TAP_PREFIX = "wstack-tap-"
 MAX_MESSAGES = 100
 TIMEOUT_S = 30
+# errors that skip a topic or a pass, and the next pass tries again; http.client.HTTPException is not an OSError
+PASS_ERRORS = (OSError, ValueError, KeyError, http.client.HTTPException)
 
 
 def _call(url: str, method: str = "GET", body=None) -> dict:
@@ -79,7 +82,7 @@ def tap_once(emulator: str, project: str, out: str, taps: dict) -> dict:
     base = f"http://{emulator}/v1/projects/{project}"
     try:
         topics = _topics(base)
-    except (OSError, ValueError, KeyError) as error:
+    except PASS_ERRORS as error:
         print(f"stack_tap: cannot list topics: {type(error).__name__} {getattr(error, 'code', '')}", file=sys.stderr)
         return taps
     new_taps = taps
@@ -90,8 +93,10 @@ def tap_once(emulator: str, project: str, out: str, taps: dict) -> dict:
                 new_taps = {**new_taps, topic: _now()}
                 print(f"stack_tap: tap on {topic}")
             count = _drain(base, topic, new_taps[topic], out)
-        except (OSError, ValueError, KeyError) as error:
+        except PASS_ERRORS as error:
             print(f"stack_tap: {topic}: {type(error).__name__} {getattr(error, 'code', '')}", file=sys.stderr)
+            if getattr(error, "code", None) == 404:  # the tap is gone (emulator restart): the next pass creates it
+                new_taps = {name: started for name, started in new_taps.items() if name != topic}
             continue
         if count:
             print(f"stack_tap: {topic}: {count} messages")
