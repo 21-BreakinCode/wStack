@@ -30,6 +30,13 @@ RIGHT_TRIM = re.compile(r"[ \t\r\n]-\Z")
 DATA_CHAIN = re.compile(r"(?<![\w$)\]])(\$?)((?:\.[A-Za-z_]\w*)+)")
 # .secret is a field and $secret a variable in the Go template lexer, never a call
 SECRET_CALL = re.compile(r"(?<![\w.$])secret\b")
+# the bare dot, .X.Y, or $.X.Y; not a field of a variable ($x.Y) or a number (1.5)
+DOT_REF = re.compile(r"(?<![\w$])(\$?)\.(\w+(?:\.\w+)*)?")
+KV2_FIELD = re.compile(r"Data\.data\.\w+")  # the only read of a secret that the value list holds
+LEADING_WORD = re.compile(r"\s*(\w+)")
+REFUSED_MOUNTS = {"auth", "sys", "identity", "cubbyhole"}  # tokens, policies, and identities, never configuration
+# Go encoding/json (toJSON, toJSONPretty) writes these as \u escapes
+GO_JSON_ESCAPES = str.maketrans({"<": "\\u003c", ">": "\\u003e", "&": "\\u0026", "\u2028": "\\u2028", "\u2029": "\\u2029"})
 # consul-template functions that read files or env, write files, or run commands, and the token file is mounted.
 # Matched as whole words in the raw action text, string literals too, so no string parser can be fooled.
 FORBIDDEN_WORD = re.compile(r"\b(file|plugin|writeToFile|executeTemplate|env)\b")
@@ -104,6 +111,32 @@ def _data_chains(tpl_text: str, actions: list):
             open_blocks = open_blocks + [first_word]
 
 
+def _secret_data_refs(tpl_text: str, actions: list):
+    """Yield the offset of each refused dot reference in the lexed actions: a .Data or $.Data reference other
+    than .Data.data.<field> anywhere, and inside a with secret block any dot reference other than that. The
+    value list reads only .Data.data, so any other read of a secret would miss secrets.list. Comments and
+    string literals are skipped."""
+    open_blocks: list = []
+    for body_start, body_end, _closed in actions:
+        body = tpl_text[body_start:body_end]
+        if body.strip().startswith("/*"):
+            continue
+        code = STRING_LITERAL.sub(lambda literal: " " * len(literal.group(0)), body)
+        in_secret_block = "secret" in open_blocks
+        for ref in DOT_REF.finditer(code):
+            dollar, chain = ref.group(1), ref.group(2) or ""
+            if not dollar and KV2_FIELD.fullmatch(chain):
+                continue
+            if chain.split(".")[0] == "Data" or (in_secret_block and not dollar):
+                yield body_start + ref.start()
+        leading_word = LEADING_WORD.match(code)
+        keyword = leading_word.group(1) if leading_word else ""
+        if keyword == "end":
+            open_blocks = open_blocks[:-1]
+        elif keyword in BLOCK_KEYWORDS:
+            open_blocks = open_blocks + ["secret" if WITH_SECRET.fullmatch(body.strip()) else keyword]
+
+
 def apply_render_data(tpl_text: str, data: dict) -> str:
     """Replace each data chain (see _data_chains), such as $.Tool.Namespace, whose last field names a
     render.data key, in any case, by that value as a string literal."""
@@ -120,9 +153,10 @@ def _template_problem(tpl_text: str):
     """Return (line, problem) for the first refused action of a values template, after the function and data
     maps, else None. All checks share one list of lexed actions. Refused: an action that is not closed; a
     forbidden word (FORBIDDEN_WORD) anywhere in an action; a secret read that is not a plain with secret read;
-    a with secret read whose path static_values does not list, so its values would miss secrets.list; and a
-    data chain that render.data does not fill. The two word checks read the raw action text, string literals
-    and comments included. The problem text comes from the template, never from Vault."""
+    a with secret read of a REFUSED_MOUNTS path, or of a path that static_values does not list, so its values
+    would miss secrets.list; a read of a secret other than .Data.data.<field> (_secret_data_refs); and a data
+    chain that render.data does not fill. The two word checks read the raw action text, string literals and
+    comments included. The problem text comes from the template, never from Vault."""
     actions = _lex_actions(tpl_text)
     static_paths = {path for path, _fields in static_values(tpl_text)[1]}
     for body_start, body_end, closed in actions:
@@ -138,8 +172,13 @@ def _template_problem(tpl_text: str):
         if secret and not secret_read:
             return _line_of(tpl_text, body_start + secret.start()), \
                 'unsupported secret read: the static scan reads only {{ with secret (print "<path>") }}'
+        mount = secret_read.group("path").strip("/").split("/")[0] if secret_read else ""
+        if mount in REFUSED_MOUNTS:
+            return _line_of(tpl_text, body_start + secret.start()), f"secret path {mount}/... is not allowed"
         if secret_read and secret_read.group("path") not in static_paths:
             return _line_of(tpl_text, body_start + secret.start()), "secret path not covered by the static scan"
+    for offset in _secret_data_refs(tpl_text, actions):
+        return _line_of(tpl_text, offset), "only .Data.data.<field> reads are allowed"
     for offset, chain in _data_chains(tpl_text, actions):
         return _line_of(tpl_text, offset), f"no render.data for {chain.group(0)}"
     return None
@@ -268,10 +307,30 @@ def _text(value) -> str:
     return value if isinstance(value, str) else json.dumps(value)
 
 
+def _json_texts(value) -> list:
+    """For a JSON object or list, or a string that holds one: its compact and indented JSON text as Go writes
+    them, and the text of each leaf at any depth. Only texts of 8 or more characters, so a short leaf never
+    lists its field in short_secret_fields."""
+    parsed = value
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except ValueError:
+            return []
+    if not isinstance(parsed, (dict, list)):
+        return []
+    texts = [json.dumps(parsed, sort_keys=True, ensure_ascii=False, **layout).translate(GO_JSON_ESCAPES)
+             for layout in ({"separators": (",", ":")}, {"indent": 2})]
+    children = parsed.values() if isinstance(parsed, dict) else parsed
+    texts += [text for child in children for text in [_text(child)] + _json_texts(child)]
+    return [text for text in texts if len(text) >= MIN_SECRET_LENGTH]
+
+
 def _vault_values(value_list: dict) -> list:
-    """(ref, value text) for each field of each Vault path in the value list."""
-    return [(f"{VAULT_MARKER_PREFIX}{path}#{field}", _text(value))
-            for path, data in sorted(value_list.items()) for field, value in sorted((data or {}).items())]
+    """(ref, text) for each field of each Vault path in the value list: the value text, then its JSON texts."""
+    return [(f"{VAULT_MARKER_PREFIX}{path}#{field}", text)
+            for path, data in sorted(value_list.items()) for field, value in sorted((data or {}).items())
+            for text in [_text(value)] + _json_texts(value)]
 
 
 def _vault_ref(text: str, vault_values: list):

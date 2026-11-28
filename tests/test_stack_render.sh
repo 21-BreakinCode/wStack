@@ -149,6 +149,27 @@ bad_template "a with secret path that holds }} is refused" "$uncovered" \
   'x: {{ with secret (print "secret/acme/a}}b") }}{{ .Data.data.x }}{{ end }}'
 bad_template "a with secret path with a backslash escape is refused" "unsupported secret read" \
   'x: {{ with secret (print "secret/acme\x2fone") }}{{ .Data.data.x }}{{ end }}'
+bad_template "an auth/ path is refused" "secret path auth/... is not allowed" \
+  'x: {{ with secret (print "auth/token/lookup-self") }}{{ .Data.id }}{{ end }}'
+bad_template "a sys/ path is refused" "secret path sys/... is not allowed" \
+  'x: {{ with secret (print "sys/mounts") }}{{ .Data.data.x }}{{ end }}'
+only_kv2="only .Data.data.<field> reads are allowed"
+bad_template "a KV version 1 read .Data.<field> is refused" "$only_kv2" \
+  'x: {{ with secret (print "secret/acme/one") }}{{ .Data.password }}{{ end }}'
+bad_template "index .Data is refused" "$only_kv2" \
+  'x: {{ with secret (print "secret/acme/one") }}{{ index .Data "password" }}{{ end }}'
+bad_template "the bare dot in a with secret block is refused" "$only_kv2" \
+  'x: {{ with secret (print "kv1/acme/one") }}{{ . | toJSON }}{{ end }}'
+bad_template "range .Data.data is refused" "$only_kv2" \
+  'x: {{ with secret (print "secret/acme/one") }}{{ range .Data.data }}{{ . }}{{ end }}{{ end }}'
+bad_template ".Data alone is refused" "$only_kv2" \
+  'x: {{ with secret (print "secret/acme/one") }}{{ .Data }}{{ end }}'
+bad_template ".Data.data alone is refused" "$only_kv2" \
+  'x: {{ with secret (print "secret/acme/one") }}{{ .Data.data | toJSON }}{{ end }}'
+bad_template "a field below .Data.data.<field> is refused" "$only_kv2" \
+  'x: {{ with secret (print "secret/acme/one") }}{{ .Data.data.cfg.password }}{{ end }}'
+bad_template "\$.Data is refused" "$only_kv2" \
+  'x: {{ with secret (print "secret/acme/one") }}{{ $.Data.data.x }}{{ end }}'
 # rename_fails <target>: render.functions maps readIt to <target>
 rename_fails() {
   printf '%s\n' 'x: {{ with readIt (print "secret/acme/one") }}{{ .Data.data.x }}{{ end }}' > "$env_tree/packages/worker-a/bad.tpl"
@@ -166,13 +187,16 @@ bucket_value="made-up-bucket-$(random_hex)"
 token_value="made-up-token-$(random_hex)"
 cert_line_one="cert-one-$(random_hex)"
 cert_line_two="cert-two-$(random_hex)"
+object_leaf="object-leaf-$(random_hex)"
+string_leaf="string-leaf-$(random_hex)"
 render_dir="$work_dir/render"
 mkdir -p "$render_dir/.work/worker-a" "$work_dir/write-in"
 printf 'worker-a\tpackages/worker-a\n' > "$work_dir/write-in/apps.tsv"
 # Raw and parsed manifests as the yq step writes them, and the value list as consul-template writes it.
-python3 - "$render_dir/.work/worker-a" "$bucket_value" "$token_value" "$cert_line_one" "$cert_line_two" <<'PY'
+python3 - "$render_dir/.work/worker-a" "$bucket_value" "$token_value" "$cert_line_one" "$cert_line_two" \
+  "$object_leaf" "$string_leaf" <<'PY'
 import base64, json, sys
-out, bucket, token, cert_one, cert_two = sys.argv[1:6]
+out, bucket, token, cert_one, cert_two, object_leaf, string_leaf = sys.argv[1:8]
 config_text = f"storage:\n  bucket: {bucket}\n  project: p-1\n  {bucket}: keyed\n  dsn: postgres://u:{token}@db/x\narchive:\n  bucket: acme-archive-dev\n"
 config_map = {"storage": {"bucket": bucket, "project": "p-1", bucket: "keyed", "dsn": f"postgres://u:{token}@db/x"},
               "archive": {"bucket": "acme-archive-dev"}}
@@ -183,7 +207,9 @@ deployment = {"kind": "Deployment", "metadata": {"name": "worker"}, "spec": {"te
 raw = [{"kind": "ConfigMap", "metadata": {"name": "worker-config"}, "data": {"config.yaml": config_text}}, secret, deployment, None]
 parsed = [{"kind": "ConfigMap", "metadata": {"name": "worker-config"}, "data": {"config.yaml": config_map}}, secret, deployment, None]
 value_list = {"secret/acme/worker-a/storage": {"bucket": bucket, "project": "p-1"},
-              "secret/acme/chat": {"token": token, "cert": f"{cert_one}\n{cert_two}\n"}}
+              "secret/acme/chat": {"token": token, "cert": f"{cert_one}\n{cert_two}\n",
+                                   "cfg": {"db": {"password": object_leaf}, "port": 5432},
+                                   "sa": json.dumps({"key": string_leaf})}}
 for name, data in (("manifests.raw.json", raw), ("manifests.json", parsed), ("value-list.json", value_list)):
     json.dump(data, open(f"{out}/{name}", "w"))
 PY
@@ -229,6 +255,16 @@ assert "secrets.list holds the JSON-escaped form" \
 assert "secrets.list holds each line of a multi-line value" \
   'grep -qxF "$(printf "%s\t%s" "vault:secret/acme/chat#cert" "$cert_line_two")" "$render_dir/secrets.list"'
 assert "secrets.list leaves out a value under 8 characters" '! grep -q "p-1" "$render_dir/secrets.list"'
+assert "secrets.list holds a leaf of a JSON object field" \
+  'grep -qxF "$(printf "%s\t%s" "vault:secret/acme/chat#cfg" "$object_leaf")" "$render_dir/secrets.list"'
+assert "secrets.list holds a leaf of a string field that holds JSON" \
+  'grep -qxF "$(printf "%s\t%s" "vault:secret/acme/chat#sa" "$string_leaf")" "$render_dir/secrets.list"'
+compact_line="$(printf 'vault:secret/acme/chat#cfg\t{"db":{"password":"%s"},"port":5432}' "$object_leaf")"
+assert "secrets.list holds the compact JSON form of an object field, keys sorted as Go writes them" \
+  'grep -qxF "$compact_line" "$render_dir/secrets.list"'
+indented_b64="$(printf '{\n  "db": {\n    "password": "%s"\n  },\n  "port": 5432\n}' "$object_leaf" | base64 | tr -d '\n')"
+assert "secrets.list holds the base64 form of the indented JSON form of an object field" \
+  'grep -qxF "$(printf "%s\t%s" "vault:secret/acme/chat#cfg" "$indented_b64")" "$render_dir/secrets.list"'
 assert "the work folder is removed" '[ ! -e "$render_dir/.work" ]'
 
 echo "== write refuses names that would leave the folder or run in the env file"
