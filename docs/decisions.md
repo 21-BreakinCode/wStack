@@ -61,6 +61,7 @@ Name:	example.com
 Address: 172.66.147.243
 --- resolver log
 [INFO] 172.29.53.3:36495 - 34244 "A IN deny.example. udp 30 false 512" NXDOMAIN qr,aa,rd 30 0.000329661s
+[INFO] 172.29.53.3:55301 - 34245 "AAAA IN deny.example. udp 30 false 512" NXDOMAIN qr,aa,rd 30 0.000284329s
 [INFO] 172.29.53.3:34754 - 38638 "A IN example.com. udp 29 false 512" NOERROR qr,rd,ra 83 0.009370845s
 ```
 
@@ -76,7 +77,11 @@ Pinned images (a later task builds `images.json` from these):
 - `coredns/coredns:1.12.0@sha256:40384aa1f5ea6bfdc77997d243aec73da05f27aed0c5e9d65bfa98933c519d97`
 - `busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec`
 
-Effect on plan: The stack network uses a fixed subnet (`172.29.53.0/24`) and gives the resolver a fixed `ipv4_address` (`172.29.53.2`). Every service sets `dns:` to that address in the compose file. I chose this because `dns:` takes an IP and a compose file cannot read another container's IP. If the IP differs from the fixed value, `run.sh` fails. It reads the IP with `docker inspect`. The build step must pick a subnet that no other Docker network uses.
+Effect on plan:
+- The fixed subnet (`172.29.53.0/24`) and the fixed resolver IP (`172.29.53.2`) are spike scaffolding only. The real stack does not use them.
+- Proven: a `dns:` upstream on a user-defined network works behind the embedded DNS, and the resolver log shows which container asked.
+- Not proven: the real flow of spec section 9. Each stack gets a Docker-chosen subnet, so two stacks do not collide (spec section 3). `up` starts the infra and reads the resolver IP with `docker inspect`. Then it starts the services with that IP, for example `dns: ${RESOLVER_IP}`. The builder tests this with two stacks side by side.
+- The `template` pattern in the Corefile is a plain regex that is not anchored. It also matches `deny.example.com`. The real deny list needs anchored patterns.
 
 ## S2: Playwright CLI basics
 
