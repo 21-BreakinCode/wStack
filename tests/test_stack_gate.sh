@@ -29,6 +29,46 @@ for plain in 30 hello true False /etc/app/config.yaml config.yaml 1.5; do
   assert "no marker: $plain" '[ "$(markers_of "$plain")" = "[]" ]'
 done
 
+echo "== key name and composite markers"
+keyed_markers_of() { python3 -I -c 'import json, sys; sys.path.insert(0, sys.argv[1]); from stack_gate import markers_for
+print(json.dumps(markers_for(sys.argv[2], False, sys.argv[3])))' "$stack_dir" "$1" "$2"; }
+has_keyed() { keyed_markers_of "$1" "$2" | python3 -c 'import json, sys; sys.exit(0 if sys.argv[1] in json.load(sys.stdin) else 1)' "$3"; }
+assert "project id under project key" 'has_keyed "my-proj-123456" gcp.project_id project'
+assert "bucket name under bucket key" 'has_keyed "my-bucket" storage.bucket_name bucket'
+assert "host name under host key" 'has_keyed "redis-master" cache.redis_host host'
+assert "camelCase key" 'has_keyed "x" cache.redisHost host'
+assert "topic key" 'has_keyed "t1" pubsub.topic topic'
+assert "sub key is subscription" 'has_keyed "s1" pubsub.sub subscription'
+assert "dsn key is url" 'has_keyed "x" db.dsn url'
+assert "endpoint key is host" 'has_keyed "x" api.endpoint host'
+assert "mail key is email" 'has_keyed "x" alerts.mail email'
+assert "channel key" 'has_keyed "x" alerts.channel channel'
+assert "neutral key gives none: project id" '[ "$(keyed_markers_of "my-proj-123456" app.name)" = "[]" ]'
+assert "neutral key gives none: bucket" '[ "$(keyed_markers_of "my-bucket" app.name)" = "[]" ]'
+assert "neutral key gives none: host" '[ "$(keyed_markers_of "redis-master" app.name)" = "[]" ]'
+assert "jdbc url" 'has_marker "jdbc:postgresql://db.acme.example:5432/x" url'
+assert "redis url" 'has_marker "redis://cache.acme.example:6379" url'
+assert "broker list" 'has_marker "a.example:9092,b.example:9092" host'
+assert "host:port/path" 'has_marker "db.acme.example:5432/x" host'
+assert "user:pw@host:port" 'has_marker "user:pw@db.acme.example:5432" host'
+
+echo "== markers_for prints nothing"
+silent_check() {
+  python3 -I -c 'import contextlib, io, sys; sys.path.insert(0, sys.argv[1]); from stack_gate import markers_for
+class Boom:
+    def __str__(self): raise ValueError("leak-me-123")
+out, err = io.StringIO(), io.StringIO()
+with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+    markers_for("hunter2-s3cret-token", True, "db.password")
+    markers_for("https://user:pw@db.acme.example:5432/x", False, "db.url")
+    try:
+        markers_for(Boom(), False)
+    except ValueError:
+        pass
+sys.exit(0 if out.getvalue() == "" and err.getvalue() == "" else 1)' "$stack_dir"
+}
+assert "no stdout or stderr from markers_for, also on a raise" 'silent_check'
+
 echo "== classify"
 keys_json='{"files": {"example-config/config.yaml": {
   "storage.bucket_name": {"source": "vault", "ref": "secret/a#b", "markers": ["vault", "bucket"]},
@@ -57,6 +97,11 @@ bad_result="$(classify "$keys_json" "$bad_yaml")"
 assert "empty reason and two verbs are malformed" '[ "$(echo "$bad_result" | field malformed)" = "[\"example-config/config.yaml: *.timeout\", \"env: STORAGE_HOST\"]" ]'
 assert "malformed match is not also unclassified" '[ "$(echo "$bad_result" | field unclassified)" = "[]" ]'
 assert "non-dict entry is malformed" '[ "$(classify "$keys_json" "{\"env\": {\"STORAGE_HOST\": \"swap\"}}" | field malformed)" = "[\"env: STORAGE_HOST\"]" ]'
+shadow_yaml='{"example-config/config.yaml": {"*": {"allow_real": "broad"}, "storage.bucket_name": {"swap": "local"}, "*.timeout": {"allow": "n"}}, "env": {"STORAGE_HOST": {"swap": "x"}}}'
+assert "exact swap beats earlier broad allow_real" '[ "$(classify "$keys_json" "$shadow_yaml" | field needs_real)" = "[]" ]'
+assert "shadowed entries are not stale" '[ "$(classify "$keys_json" "$shadow_yaml" | field stale_entries)" = "[]" ]'
+longer_yaml='{"example-config/config.yaml": {"*": {"swap": "broad"}, "storage.*": {"allow": "narrow"}, "a.b.timeout": {"swap": "x"}}, "env": {"STORAGE_HOST": {"swap": "x"}}}'
+assert "longer glob beats shorter (allow wins on marked key)" '[ "$(classify "$keys_json" "$longer_yaml" | field needs_real)" = "[\"example-config/config.yaml: storage.bucket_name\"]" ]'
 
 echo "== CLI"
 printf '{"app-x": %s}' "$keys_json" > "$work_dir/keys.json"

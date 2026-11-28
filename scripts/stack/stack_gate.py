@@ -10,7 +10,8 @@ import sys
 
 VERBS = ("swap", "allow", "allow_real")
 ENV_GROUP = "env"
-URL = re.compile(r"^[a-z][a-z0-9+.-]*://\S+$", re.I)
+GLOB_CHARS = re.compile(r"[*?\[]")
+URL = re.compile(r"^[a-z][a-z0-9+.-]*(:[a-z0-9+.-]+)*://\S+$", re.I)
 BUCKET_URL = re.compile(r"^(gs|s3)://", re.I)
 TOPIC = re.compile(r"^projects/[^/]+/topics/[^/]+$")
 SUBSCRIPTION = re.compile(r"^projects/[^/]+/subscriptions/[^/]+$")
@@ -32,21 +33,44 @@ def _looks_like_host(value: str) -> bool:
     return bool(FQDN.match(value)) and value.rsplit(".", 1)[1].lower() not in FILE_EXTENSIONS
 
 
-def markers_for(value: str, from_vault: bool) -> list[str]:
-    """Return the markers of one value: vault, url, host, bucket, topic, subscription, project, email, channel."""
+def _has_host_token(text: str) -> bool:
+    """True when a comma or space separated token is host:port, a host, or has user:pw@ and a /path around it."""
+    for token in re.split(r"[,\s]+", text):
+        host_part = token.rsplit("@", 1)[-1].split("/", 1)[0]
+        if host_part and _looks_like_host(host_part):
+            return True
+    return False
+
+
+KEY_WORD_MARKERS = {"bucket": "bucket", "project": "project", "topic": "topic", "subscription": "subscription",
+                    "sub": "subscription", "host": "host", "hostname": "host", "endpoint": "host", "addr": "host",
+                    "url": "url", "uri": "url", "dsn": "url", "channel": "channel", "email": "email", "mail": "email"}
+
+
+def _markers_from_key(key_path: str) -> list[str]:
+    last_segment = key_path.rsplit(".", 1)[-1]
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", last_segment)
+    words = [word.lower() for word in re.split(r"[\s_-]+", spaced) if word]
+    return [KEY_WORD_MARKERS[word] for word in words if word in KEY_WORD_MARKERS]
+
+
+def markers_for(value: str, from_vault: bool, key_path: str = "") -> list[str]:
+    """Return the markers of one value and its key name: vault, url, host, bucket, topic, subscription,
+    project, email, channel. Never prints or logs the value."""
     text = str(value).strip()
     markers = ["vault"] if from_vault else []
     if BUCKET_URL.match(text):
         markers.append("bucket")
     elif URL.match(text):
         markers.append("url")
-    elif _looks_like_host(text):
+    elif _has_host_token(text):
         markers.append("host")
     for marker, pattern in (("topic", TOPIC), ("subscription", SUBSCRIPTION), ("project", PROJECT),
                             ("email", EMAIL), ("channel", CHANNEL_NAME), ("channel", CHANNEL_ID)):
-        if pattern.match(text) and marker not in markers:
+        if pattern.match(text):
             markers.append(marker)
-    return markers
+    markers.extend(_markers_from_key(key_path))
+    return list(dict.fromkeys(markers))
 
 
 def _verb_of(entry: object) -> str | None:
@@ -79,14 +103,15 @@ def classify(keys: dict, stack_yaml_keys: dict) -> dict:
                 malformed.append(_entry_label(group, glob))
 
     def match_entry(group_pattern_test, path: str):
-        for group, entries in stack_yaml_keys.items():
-            if not group_pattern_test(group):
-                continue
-            for glob, entry in (entries or {}).items():
-                if fnmatch.fnmatchcase(path, glob):
-                    used.add((group, glob))
-                    return entry
-        return None
+        """Exact path beats any glob, a longer glob beats a shorter one, then stack.yaml order."""
+        matches = [(group, glob, entry)
+                   for group, entries in stack_yaml_keys.items() if group_pattern_test(group)
+                   for glob, entry in (entries or {}).items() if fnmatch.fnmatchcase(path, glob)]
+        if not matches:
+            return None
+        used.update((group, glob) for group, glob, _ in matches)
+        best = max(matches, key=lambda match: (not GLOB_CHARS.search(match[1]), len(match[1])))  # max keeps the first on ties
+        return best[2]
 
     key_groups = [(file_group, paths, lambda group, file_group=file_group: group != ENV_GROUP and fnmatch.fnmatchcase(file_group, group))
                   for file_group, paths in (keys.get("files") or {}).items()]
