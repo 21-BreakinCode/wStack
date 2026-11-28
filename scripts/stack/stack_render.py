@@ -421,13 +421,16 @@ def write(work_dir: str, render_dir: str, keys_path: str) -> str:
     all_keys, secret_lines = {}, set()
     for app in apps:
         app_work = os.path.join(render_dir, ".work", app)
-        vault_values = _vault_values(load_json(os.path.join(app_work, "value-list.json"), None))
+        value_list = load_json(os.path.join(app_work, "value-list.json"), None)
+        vault_values = _vault_values(value_list)
         _write_app(os.path.join(render_dir, app), load_json(os.path.join(app_work, "manifests.raw.json"), []))
         redactable = sorted(((ref, value) for ref, value in vault_values if len(value) >= MIN_SECRET_LENGTH),
                             key=lambda pair: -len(pair[1]))
         keys = flatten_manifests(load_json(os.path.join(app_work, "manifests.json"), []), _key_entry_for(vault_values))
+        # value-list.tpl names each path of static_values in prepare, so its keys are every path the render reads
         all_keys[app] = dict(_redacted_keys(keys, redactable),
-                             short_secret_fields=sorted(ref for ref, value in vault_values if len(value) < MIN_SECRET_LENGTH))
+                             short_secret_fields=sorted(ref for ref, value in vault_values if len(value) < MIN_SECRET_LENGTH),
+                             vault_paths=sorted(value_list))
         secret_lines |= {f"{ref}\t{form}\n" for ref, value in redactable for form in secret_forms(value)}
     descriptor = os.open(os.path.join(render_dir, "secrets.list"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:

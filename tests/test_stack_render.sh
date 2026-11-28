@@ -201,8 +201,18 @@ cert_line_two="cert-two-$(random_hex)"
 object_leaf="object-leaf-$(random_hex)"
 string_leaf="string-leaf-$(random_hex)"
 render_dir="$work_dir/render"
-mkdir -p "$render_dir/.work/worker-a" "$work_dir/write-in"
-printf 'worker-a\tpackages/worker-a\n' > "$work_dir/write-in/apps.tsv"
+cron_token="made-up-cron-$(random_hex)"
+mkdir -p "$render_dir/.work/worker-a" "$render_dir/.work/worker-b" "$work_dir/write-in"
+printf 'worker-a\tpackages/worker-a\nworker-b\tpackages/worker-b\n' > "$work_dir/write-in/apps.tsv"
+# worker-b reads one Vault path, and its value reaches only a CronJob env, so no key holds it. Its one key is literal.
+python3 -c 'import json, sys
+out, cron_token = sys.argv[1:3]
+cron_job = {"kind": "CronJob", "metadata": {"name": "nightly"}, "spec": {"jobTemplate": {"spec": {"template": {"spec": {
+    "containers": [{"name": "job", "env": [{"name": "TOKEN", "value": cron_token}]}]}}}}}}
+config_map = {"kind": "ConfigMap", "metadata": {"name": "nightly-config"}, "data": {"schedule.txt": "0 3 * * *"}}
+for name, data in (("manifests.raw.json", [config_map, cron_job]), ("manifests.json", [config_map, cron_job]),
+                   ("value-list.json", {"secret/acme/worker-b/cron": {"token": cron_token}})):
+    json.dump(data, open(f"{out}/{name}", "w"))' "$render_dir/.work/worker-b" "$cron_token"
 # Raw and parsed manifests as the yq step writes them, and the value list as consul-template writes it.
 python3 - "$render_dir/.work/worker-a" "$bucket_value" "$token_value" "$cert_line_one" "$cert_line_two" \
   "$object_leaf" "$string_leaf" <<'PY'
@@ -235,7 +245,13 @@ group = keys["env"] if sys.argv[2] == "env" else keys["files"][sys.argv[2]]
 print(json.dumps(group[sys.argv[3]][sys.argv[4]]))' "$keys_file" "$@"; }
 config_group="worker-config/config.yaml"
 storage_ref='"vault:secret/acme/worker-a/storage#bucket"'
-assert "write prints counts only" '[ "$write_out" = "rendered 1 services, 9 keys" ]'
+assert "write prints counts only" '[ "$write_out" = "rendered 2 services, 10 keys" ]'
+# vault_paths_of <app>: the vault_paths field of one app in keys.json, as JSON
+vault_paths_of() { python3 -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1]))[sys.argv[2]].get("vault_paths")))' "$keys_file" "$1"; }
+assert "the keys file lists the sorted Vault paths that the render reads, per app" \
+  '[ "$(vault_paths_of worker-a)" = "[\"secret/acme/chat\", \"secret/acme/worker-a/storage\"]" ]'
+assert "the keys file lists a Vault path whose value reaches no key" \
+  '[ "$(vault_paths_of worker-b)" = "[\"secret/acme/worker-b/cron\"]" ] && ! grep -qF "$cron_token" "$keys_file"'
 assert "ConfigMap file holds the raw text" '[ "$(cat "$files_dir/worker-config/config.yaml")" = "$(printf "storage:\n  bucket: %s\n  project: p-1\n  %s: keyed\n  dsn: postgres://u:%s@db/x\narchive:\n  bucket: acme-archive-dev" "$bucket_value" "$bucket_value" "$token_value")" ]'
 assert "Secret file holds the decoded value" '[ "$(cat "$files_dir/worker-secret/token")" = "$token_value" ]'
 assert "env file sources to the exact values" \
@@ -288,6 +304,7 @@ assert "a whole data map does not list a field value again under <path>#*" \
 assert "the work folder is removed" '[ ! -e "$render_dir/.work" ]'
 
 echo "== write refuses names that would leave the folder or run in the env file"
+printf 'worker-a\tpackages/worker-a\n' > "$work_dir/write-in/apps.tsv"
 mkdir -p "$render_dir/.work/worker-a"
 cp "$work_dir/state/keys.json" "$work_dir/keys-before.json"
 python3 -c 'import json, sys

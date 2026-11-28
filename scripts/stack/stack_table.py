@@ -269,13 +269,15 @@ def _deny_list(plan: dict, slices: dict) -> list:
 
 
 def _vault_paths(keys: dict) -> list:
-    """The sorted Vault paths of the refs and short secret fields of a keys file: the part between vault: and #."""
+    """The sorted Vault paths of a keys file: each app's vault_paths list (every path the render reads), and the
+    part between vault: and # of each ref and short secret field."""
     groups = [group for app_keys in keys.values()
               for group in list((app_keys.get("files") or {}).values()) + [app_keys.get(ENV_GROUP) or {}]]
     refs = [(entry or {}).get("ref") for group in groups for entry in group.values()]
     refs = refs + [ref for app_keys in keys.values() for ref in app_keys.get("short_secret_fields") or []]
-    return sorted({ref[len(VAULT_PREFIX):].split("#", 1)[0]
-                   for ref in refs if isinstance(ref, str) and ref.startswith(VAULT_PREFIX)})
+    listed = {str(path) for app_keys in keys.values() for path in app_keys.get("vault_paths") or []}
+    return sorted(listed | {ref[len(VAULT_PREFIX):].split("#", 1)[0]
+                            for ref in refs if isinstance(ref, str) and ref.startswith(VAULT_PREFIX)})
 
 
 def _stub_hashes(slices: dict) -> dict:

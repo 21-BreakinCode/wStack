@@ -287,4 +287,14 @@ assert "hash input 7: keys-static.json changes the static table hash, and not th
   '[ "$(hash_line --static)" != "$static_before" ] && [ "$(hash_line)" = "$full_before" ]'
 write_keys "$state/keys.json" NEW_RENDERED_KEY
 assert "hash input 8: keys.json changes the full table hash" '[ "$(hash_line)" != "$full_before" ]'
+# A values template block that reads a Vault path whose value reaches no key: the render lists it in vault_paths.
+full_before="$(hash_line)"
+python3 -c 'import json, sys
+keys = json.load(open(sys.argv[1]))
+keys["worker-a"]["vault_paths"] = ["secret/acme/worker-a/cron"]
+json.dump(keys, open(sys.argv[1], "w"))' "$state/keys.json"
+table write "$stack_id"
+assert "a Vault path that feeds no key shows in the Vault row" \
+  'grep -qxF "| (all) | vault: secret/acme/chat, secret/acme/short, secret/acme/worker-a/cron | real | none |  |" "$subs"'
+assert "a block that reads a Vault path and feeds no key changes the table hash" '[ "$(hash_line)" != "$full_before" ]'
 finish
