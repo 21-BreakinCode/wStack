@@ -310,14 +310,15 @@ Fixture shape (copies the shape of the first rollout, made-up names):
 ### Task 12: Tools image and static template scan
 
 **Files:**
-- Create: `scripts/stack/images/tools.Dockerfile` (pinned `python:3.9-slim`, adds nothing but `bash`), `scripts/stack/images/render.Dockerfile` (pinned consul-template image, plus the helm binary copied from a pinned helm image)
+- Create: `scripts/stack/images/tools.Dockerfile` (pinned `python:3.9-slim`, adds nothing but `bash`), `scripts/stack/images/render.Dockerfile` (pinned consul-template image, plus the helm binary copied from a pinned helm image). Take the pinned digests and the working flags from the S-a section of `docs/decisions.md` and from `tests/spikes/stack-render/run.sh`.
 - Create: `scripts/stack/stack_tpl.py`
 - Create: `tests/fixtures/stack/env-repo/packages/worker-a/` (Chart.yaml, `templates/configmap.yaml`, `values-development.yml.tpl` with two `secret` blocks and one literal bucket)
 - Test: `tests/test_stack_tpl.sh`
 
 **Interfaces:**
 - Produces: `static_values(tpl_text: str) -> tuple[str, list[tuple[str, list[str]]], list[str]]`. It returns the values text with each `{{ .Data.data.F }}` replaced by `vault:<path>#F`, the Vault paths with their fields, and the unsupported template actions found. It supports exactly `{{- with secret (print "P") }}`, `{{ .Data.data.F }}`, and `{{- end }}`, with or without trim marks.
-- Produces: `flatten_manifests(manifests: list[dict]) -> dict` in the `keys.json` shape for one service. The ConfigMap data files are parsed as YAML through `yq`, and the env comes from Deployment containers.
+- Produces: `flatten_manifests(manifests: list[dict]) -> dict` in the `keys.json` shape for one service. yq converts YAML to JSON only. Python walks the JSON: the ConfigMap data files, the Secret key names, and the Deployment container env names. A ConfigMap data file that holds YAML is parsed again. Spike S-a found that yq 4.30.8 does not scope `as $x` bindings per node.
+- Produces: `apply_render_map(tpl_text: str, functions: dict) -> str`, which renames each deploy-tool function in template actions to its consul-template name (`stack.yaml` `render.functions`, spec section 6). It renames only inside `{{ }}` actions, not in plain text.
 
 - [ ] **Step 1: Write the failing test.** Assert:
   - On the fixture, the static values hold `vault:secret/acme/worker-a/storage#bucket`.
@@ -339,17 +340,24 @@ Fixture shape (copies the shape of the first rollout, made-up names):
 **Interfaces:**
 - Consumes: plan.json, `stack.yaml` `env_source` per service, and Task 12.
 - Produces: `stack-render.sh <stack id> [--static]`.
-  - `--static` runs helm on the static values, without Vault and without a volume, and writes `keys-static.json` to the state folder.
+  - `--static` renders against a throwaway `vault server -dev`, seeded with a placeholder at every path and field from `static_values`. It uses the same render image, function map, and `render.values` and `render.data`. It reads no real Vault and needs no approval. It writes `keys-static.json` to the state folder.
   - Without `--static`: create the volume `wstack-<id>-render` (`--driver local --opt type=tmpfs --opt device=tmpfs`). Run the render image with `~/.vault-token` mounted read-only and `VAULT_ADDR` passed. Write per service `/render/<app>/files/<configmap>/<key>` and `/render/<app>/env`. Write `/render/secrets.list` with each value and its base64, URL, and JSON-escaped forms, one per line. Write `keys.json` to the state folder through the tools container. `keys.json` holds paths and markers only.
-  - Exit 0 rendered. Exit 1 Vault or helm error, after the volume is removed. Exit 2 bad call.
+  - A holder container (`wstack-<id>-holder`, tools image, `sleep infinity`) mounts the volume from the render until `--down`. Spike S-a found that the files of a tmpfs volume are gone after the last container that uses it stops.
+  - A `<no value>` line in any rendered file stops the render with the label `template error`.
+  - On a failure, it prints the exit code and one fixed label from spec section 6, never tool output. The real key set prints only as a count.
+  - Exit 0 rendered. Exit 1 a render failure, after the holder and the volume are removed. Exit 2 bad call.
 
 - [ ] **Step 1: Write the failing live test.** Start a `vault server -dev` container with a known test token and put two test secrets in it. Run `stack-render.sh` with `HOME` set to a temp folder whose `.vault-token` holds the test token, against the Task 12 fixture. Assert:
   - `keys.json` has the 3 keys with the right sources.
   - `grep -r` of the temp `HOME` and of the command output for both test secret values finds nothing.
   - The volume exists.
-  - With a revoked token, the run exits 1, prints `Vault`, and the volume no longer exists.
+  - With a revoked token, the run exits 1, prints the label `permission denied`, and the volume no longer exists.
+  - A fixture value that holds the made-up secret in an error message never reaches the command output.
+  - After a 5 s wait with no other container, the holder still keeps the rendered files (count > 0).
+  - A fixture template with a `<no value>` result exits 1 with `template error`.
+  - `keys-static.json` and `keys.json` hold the same key paths for the fixture.
 - [ ] **Step 2:** Run `bash tests/live/test_stack_render_live.sh`. Expected: FAIL.
-- [ ] **Step 3:** Implement. If spike S-a recorded the host pipe, implement that branch instead, with the same outputs.
+- [ ] **Step 3:** Implement the container path that spike S-a proved. Do not build the host pipe.
 - [ ] **Step 4:** Run it. Expected: PASS.
 - [ ] **Step 5:** Commit: `git commit -m "feat: render stack configuration into a tmpfs volume"`.
 
@@ -402,7 +410,7 @@ Fixture shape (copies the shape of the first rollout, made-up names):
 - [ ] **Step 1: Write the failing test.** Assert:
   - The rows hold one `real` Vault row, one `real` egress row, one `blocked` row per deny host, and one `replaced` row per swapped resource key.
   - A Vault-sourced key shows as `vault:<path>#<field>`.
-  - A slice image from a registry other than Docker Hub gives a `real` row for that registry.
+  - Each registry host of each image (from the Dockerfile `FROM` lines and the slice `image:` keys) gives one `real` row. The user decided on 2026-11-28 that images come from the registries the Dockerfiles name.
   - A slice service with `platform: linux/amd64` gives an `emulated-amd64` gap.
   - The Markdown has the 5 columns.
   - One assertion per hash input: change only that input, and `table_hash` changes. There are 10 inputs and 10 assertions.
@@ -421,7 +429,7 @@ Fixture shape (copies the shape of the first rollout, made-up names):
 
 **Interfaces:**
 - Produces: `stack-confirm-subs.sh <stack id> <sha256>`. If `sha256(substitutions.md)` differs from the argument, it exits 2. Otherwise it writes `confirmed/subs-<sha256>`. `stack_records.subs_approved(stack_id: str, sha: str) -> bool`.
-- Guard rule 2: on `stack-confirm-subs.sh <id> <sha>`, recompute the file hash. On a mismatch: `ask` with the reason `wStack: table file does not match the hash`. On a match: `ask` with the reason `wStack stack <id>: approve these substitutions` followed by the table. If spike S-h failed, the reason holds the hash and the file path instead.
+- Guard rule 2: on `stack-confirm-subs.sh <id> <sha>`, recompute the file hash. On a mismatch: `ask` with the reason `wStack: table file does not match the hash`. On a match: `ask` with the reason `wStack stack <id>: approve these substitutions (<hash>), full table: <file path>`, followed by the first 9 rows. Spike S-h found that the prompt shows 9 rows. The skill shows the full table page before it runs the script.
 
 - [ ] **Step 1: Write the failing tests.**
   - The guard asks with the table text in the reason. A changed file gives the mismatch reason.
@@ -436,7 +444,7 @@ Fixture shape (copies the shape of the first rollout, made-up names):
 ### Task 17: Compose generation
 
 **Files:**
-- Create: `scripts/stack/stack_compose.py`, `scripts/stack/images.json` (pinned digests from spikes S-b and S-e, plus the emulator, fake-gcs-server, and tools images)
+- Create: `scripts/stack/stack_compose.py` and `scripts/stack/images.json`. The JSON holds pinned digests: CoreDNS 1.12.0 from S-e, mitmproxy 12.3.1 and python 3.9-slim from S-b, and consul-template, helm, Vault, and yq from S-a. It also holds the emulator and fake-gcs-server images.
 - Test: `tests/test_stack_compose.sh`
 
 **Interfaces:**
@@ -472,12 +480,12 @@ Fixture shape (copies the shape of the first rollout, made-up names):
   - 2: bad call
   - 3: a hard check failed (a missing tree or table approval, or gate errors)
 - Order:
-  1. tree records, the gate, and the table approval
+  1. tree records, the gate, the table approval, and a Docker credential for each registry host (spec section 10)
   2. infra up, then the resolver IP
   3. services up with `dns:`, then health waits
   4. taps start, then `ports.json`
   5. `index_add` per service repo with its branch, then `status: up`
-- `--down` runs `compose down -v` and sets `status: down`.
+- `--down` runs `compose down -v`, removes the holder container and the render volume, and sets `status: down`.
 - Consumes: `stack_tap.py` from Task 22 for the taps. Until Task 22 lands, the fake docker test asserts only the tools container command line for the tap.
 
 - [ ] **Step 1: Write the failing tests.**
@@ -610,7 +618,7 @@ Fixture shape (copies the shape of the first rollout, made-up names):
 - Test: `tests/live/test_stack_collect_live.sh`
 
 **Interfaces:**
-- Produces: `stack-logs.sh <stack id> <app> [--since <time>]` (redacted logs on stdout). Also `stack-collect.sh <stack id> <bundle dir> <results.json>`, which writes these through the tools container with the render volume and a tmpfs `/tmp`, then runs `scan`:
+- Produces: `stack-logs.sh <stack id> <app> [--since <time>]` (redacted logs on stdout). Also `stack-collect.sh <stack id> <bundle dir> <results.json>`. It first stops the recorder gracefully and starts it again, because mitmproxy writes the HAR only on a graceful stop (spike S-b). Then it writes these through the tools container with the render volume and a tmpfs `/tmp`, and runs `scan`:
   - per-app logs, per-scenario windows from the `results.json` times
   - `http.har`
   - `pubsub.jsonl`

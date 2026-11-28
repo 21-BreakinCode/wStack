@@ -147,6 +147,10 @@ keys:                                # every rendered key, globs allowed
     STORAGE_EMULATOR_HOST: { swap: "${WSTACK_GCS_HOST}" }
 gaps:                                # added to the catalog gaps for this app
   postgres: "development database version: 14.x"
+render:                              # what the deploy tool adds (spike S-a)
+  functions: { b64enc: sprig_b64enc, toJson: sprig_toJson }
+  values: { image.tag: wstack-local }
+  data: { namespace: example-service-dev }
 ```
 
 - `compose.yml` builds each service from `${WSTACK_TREE_<APP>}` with the repository's own Dockerfile. It labels each container `wstack.app=<app>`. It mounts the rendered files from the tmpfs volume read-only.
@@ -184,11 +188,17 @@ gaps:                                # added to the catalog gaps for this app
 - A service can read a secret from an env var. Then the slice entrypoint sources an env file from the volume, so `docker inspect` does not show the value.
 - Lifetime: the values stay until `/build-stack --down`, the next render, or a Docker restart. Container logs stay in Docker's log store inside the VM until `--down` removes the containers. ASSUME: Docker Desktop VM swap can page tmpfs to the VM disk. Not checked.
 - The render also writes the secret value list into the volume: every value read from Vault, and its base64, URL-encoded, and JSON-escaped forms. Section 12 uses it.
-- If spike S-a shows that the container cannot reach Vault, the render uses the host binaries in a pipe instead. The pipe is `consul-template -dry` into `helm template -f -` into a writer container. Nothing in that pipe touches the disk.
+- A holder container mounts the tmpfs volume from the render until `--down`. FACT from spike S-a: the files of a tmpfs volume are gone after the last container that uses it stops.
+- The deploy tool adds template functions, values, and template data that consul-template and helm do not have. `stack.yaml` `render` supplies them. `functions` maps each deploy-tool function name to a consul-template name. `values` sets values such as `image.tag`. `data` sets template data such as the namespace. If a `<no value>` line remains after the render, the render stops and names the template line.
+- On a failure, the render prints an exit code and one fixed label. The labels are `permission denied`, `secret missing`, `vault unreachable`, `template error`, `helm error`, `yq error`, and `unknown error`. The render never prints tool output, because consul-template, helm, and yq errors can quote a value.
+- The real key set prints only as a count. A key path can hold a Vault value. A path that only the real render has prints as an 8-character sha256 prefix.
+- yq converts YAML to JSON only. The key listing runs in Python. FACT from spike S-a: yq 4.30.8 does not scope `as $x` bindings per node.
+- FACT from spike S-a: the container path reaches the real Vault on the laptop, so the render needs no host pipe. If a later service cannot reach Vault from a container, the fallback pipe is `consul-template -dry` into `helm template -f -` into a writer container.
 
 ### 7. Key gate (hard stop before `up`)
 
-- A gate container reads the rendered files and env from the volume and prints key paths and markers, never values.
+- The expected key set comes from a static render: the same render against a throwaway `vault server -dev`, seeded with a placeholder at every secret path and field that the template names. FACT from spike S-a: the static and the real render gave the same 62 key paths.
+- A gate container reads the rendered files and env from the volume and prints key paths and markers, never values. Key paths print only after the redact step of section 12, because a key name can hold a Vault value. FACT from spike S-a: 3 key names in one template held strings that Vault also holds.
 - Every leaf key in every rendered ConfigMap file, and every container env var, matches one entry in `stack.yaml` `keys`: `swap: <local value>`, `allow: <reason>`, or `allow_real: <reason>`. Globs are allowed.
 - An unclassified key stops `/build-stack`, and the gate lists each one.
 - The gate marks each value that came from Vault. It also marks each value that looks like a URL, host, bucket, topic, subscription, project ID, email, or chat channel. A marked value needs `swap` or `allow_real`. `allow` is not enough.
@@ -222,7 +232,7 @@ Gate:
 4. The first table comes from the values template text, before any Vault read. Its Vault row tells the user which paths will be read.
 5. After the render, the table is generated again. A service whose whole configuration is one Vault value reveals new keys only now. If the hash changed, the gate asks again before `up`.
 6. Hard check in `up`: `up` generates the table from the source files again and exits 3 unless a record exists for that exact hash.
-7. Spike S-h checks that a long reason shows in full. If the prompt cuts it, the reason carries the hash and the file path, and the skill opens the table page before the ask. The approval is still enforced.
+7. FACT from spike S-h: the guard prompt shows the first 9 rows of a reason, then `… (+30 more lines)`. So the reason carries the hash, the table file path, and the first 9 rows. The skill shows the full table page before the ask. The approval is still enforced.
 
 Inputs to the table hash. A change to any one of them asks again:
 
@@ -243,19 +253,20 @@ Per stack, on the stack's own network:
 
 - Pub/Sub emulator and fake-gcs-server, pinned by digest.
 - One local project id (`WSTACK_PROJECT`). Each slice maps every project-id key to it.
-- Resolver: a DNS container that every service uses as its `dns:` server, so Docker's embedded DNS still resolves container names and forwards the rest to it. It logs every query. It answers NXDOMAIN for the org deny list in `01Project/<org>/stack-deny.txt`. `up` starts the infra first, reads the resolver IP, then starts the services with it. Spike S-e checks this.
-- Recorder: one mitmproxy container with one reverse-mode port per HTTP edge, and stub routes that serve files from the slices' `stubs/`. A wStack addon reads a fault control file for injection (section 11). It writes a HAR file into the tmpfs volume. Spike S-b checks several reverse modes in one process.
+- Resolver: a DNS container that every service uses as its `dns:` server, so Docker's embedded DNS still resolves container names and forwards the rest to it. It logs every query. It answers NXDOMAIN for the org deny list in `01Project/<org>/stack-deny.txt`. `up` starts the infra first, reads the resolver IP, then starts the services with it. Docker picks each stack's subnet. FACT from spike S-e: CoreDNS 1.12.0 does this. Its image has no shell, so the Corefile is a mount.
+- Recorder: one mitmproxy container with one reverse-mode port per HTTP edge, and stub routes that serve files from the slices' `stubs/`. A wStack addon reads a fault control file for injection (section 11). It writes a HAR file into the tmpfs volume. FACT from spike S-b: mitmproxy 12.3.1 runs several `--mode reverse:<url>@<port>` listeners in one process, and the addon finds the listener port in `flow.client_conn.sockname[1]`. It writes the HAR only on a graceful stop, so the collector stops the recorder before it reads the HAR.
 - Egress is allowed. The resolver deny list and the key gate are two separate walls. Neither one stops a hard-coded IP address. The report says so.
 
 ### 10. Build and start
 
 - Compose builds each service from its chosen tree with BuildKit cache. The build reads the working tree, including uncommitted changes, and writes nothing into it.
 - Build arguments and build secrets that a Dockerfile needs (for example a private module token) come from the slice. The spike for each service names them.
-- If a service fails spike S-c or S-d, the slice can use one of three fallbacks:
+- Images come from the registries that each Dockerfile and slice name, with the person's existing Docker login. The user decided this on 2026-11-28: the stack uses the same images as CI, with no base-image override. The substitution table shows one "real" row per registry host.
+- Before any pull, the plan step checks that the person's Docker configuration has a credential for each registry host (`credHelpers` or `auths`). A host without one stops the plan and names the login command.
+- If a service fails spike S-c, the slice can use one of two fallbacks:
   - `platform: linux/amd64` (emulation on the Mac). The table shows an "emulated amd64" gap row for it.
-  - A private registry pull with the person's existing Docker login. The table shows a "real" row for the registry.
   - A stub in place of the service. Its edges then become stub edges (section 11).
-  The person picks the fallback per service after the spike. wStack supports all three.
+  The person picks the fallback per service after the spike.
 - `up` order: hard checks (sections 5 and 8), infra, resolver IP, services, health waits, then taps on every topic in the local project. Each service creates its own topics, subscriptions, and buckets, or the slice adds an init container that does it.
 - `--down` stops and removes the stack's containers, network, and tmpfs volume, and leaves the records and runs.
 
@@ -411,14 +422,14 @@ Each spike runs before the code that depends on it. The plan records each result
 
 | Spike | Question | Pass |
 |---|---|---|
-| S-a | Does a container render a values template with consul-template against the real Vault, then helm, into a tmpfs volume? | The rendered key set equals the development ConfigMap key set (keys only). |
-| S-b | Does one mitmproxy process run several reverse modes, stub routes, an addon fault, and a HAR dump? | Three edges recorded, one injected 503 seen by the caller. |
+| S-a | Does a container render a values template with consul-template against the real Vault, then helm, into a tmpfs volume? | The rendered key set equals the static key set (ruling R2). Passed on 2026-11-28. |
+| S-b | Does one mitmproxy process run several reverse modes, stub routes, an addon fault, and a HAR dump? | Three edges recorded, one injected 503 seen by the caller. Passed on 2026-11-28. |
 | S-c | Does each service image build and run on arm64 without a GPU? | Every service in the rollout starts and passes its health check. |
-| S-d | Does each service run with public images only (no private registry mirror)? | Same as S-c with the slice's images. |
-| S-e | Does Docker's embedded DNS forward to a resolver container and still resolve container names? | A deny-listed host gets NXDOMAIN, and a container name resolves. |
+| S-d | Does each image pull with the person's existing Docker login? | Every image of every slice pulls. |
+| S-e | Does Docker's embedded DNS forward to a resolver container and still resolve container names? | A deny-listed host gets NXDOMAIN, and a container name resolves. Passed on 2026-11-28. |
 | S-f | Does each external reach its stub through a swapped key? | Each external call shows in the HAR on a stub route. |
 | S-g | Which failure paths have a real trigger? | A list of real inputs, and the paths that need injection. |
-| S-h | Does the guard prompt show a long multi-line reason in full? | A 40-row reason shows completely. |
+| S-h | Does the guard prompt show a long multi-line reason in full? | A 40-row reason shows completely. Failed on 2026-11-28: 9 rows show. Section 8 gate step 7 uses the fallback. |
 
 ## Prerequisites outside wStack
 
@@ -450,7 +461,7 @@ These are decided by the designer, not by the user. The user can change them.
 - Pub/Sub failure scenarios through `stack.publish` of a crafted message, marked "injected".
 - Hook install scope (section 14): only repositories with changes under test, and the check runs only for the branch that a stack used.
 - `/build-stack --forget` removes a stack.
-- The resolver image (CoreDNS or dnsmasq), after spike S-e.
+- The resolver image: CoreDNS 1.12.0, from spike S-e.
 - The order of files and scenarios in a run (name order), and unique names through `stack.run_id`.
 - Tap creation timing: after `up`, then again every 5 s for new topics. The report shows the start time of each tap.
 - The slice lint runs in the plan step, before any ask.
