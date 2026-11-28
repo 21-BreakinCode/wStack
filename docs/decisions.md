@@ -22,6 +22,27 @@ Effect on plan: A guard hook can use `ask` to stop a dangerous command even in b
 
 Note: the first start in a new folder shows a trust prompt ("Is this a project you trust?"). Accepting it writes a trust entry to `~/.claude.json` for that folder.
 
+## S-h: Does the `ask` prompt show a long reason in full?
+
+Command: `tests/spikes/clean-env.sh claude --plugin-dir tests/spikes/guard-long-reason --permission-mode bypassPermissions` in a tmux pane (own socket `-L wstack-test`), then the prompt `run: echo WSTACK_SPIKE`. The hook `ask.sh` asks with a reason of 41 lines: a title line and 40 table rows, numbered 01 to 40, with 5 columns each. I answered No, so the echo never ran.
+
+Output:
+```
+ │ Hook PreToolUse:Bash requires confirmation for this command:
+ │ Substitution table:
+ │ 01 | svc-01 | resource-01 | substitute-01 | gap-01
+ │ ...
+ │ 09 | svc-09 | resource-09 | substitute-09 | gap-09
+ │ … (+30 more lines)
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+```
+
+Result: `reason-truncated`. The prompt shows the title line and rows 01 to 09. Then it shows the marker `… (+30 more lines)`. Rows 10 to 40 are not visible. PageDown and Down did nothing to the reason (Down only moved the Yes/No cursor). Ctrl+O did not expand it either.
+
+Effect on plan: A long table does not fit in the prompt. Tasks 15 and 16 use the fallback of spec section 8, gate step 7: the reason carries a short summary and the path of a file that holds the full table.
+
 ## S2: Playwright CLI basics
 
 Command (every call used the named session `s2`, with PATH set to Node 26.13.1):
