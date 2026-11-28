@@ -48,27 +48,30 @@ def plan_archive(vault_relative_path, vault_root):
 
 def rewrite_frontmatter(text):
     """Wrap the tags, drop `status:`. shortcut: block or inline tag lists only."""
-    match = re.match(r"---\n(.*?\n)---\n", text, re.S)
+    match = re.match(r"---\r?\n(.*?\r?\n)---\r?\n", text, re.S)
     if not match:
         raise ValueError("no frontmatter")
+    eol = "\r\n" if "\r\n" in match.group(0) else "\n"
     tags, kept, in_tags = [], [], False
     for line in match.group(1).splitlines():
         inline = re.match(r"tags:\s*\[(.*)\]\s*$", line)
         if inline:
             tags += [t.strip() for t in inline.group(1).split(",") if t.strip()]
-        elif line.startswith("tags:"):
+        elif line.rstrip() == "tags:":
             in_tags = True
-        elif in_tags and re.match(r"\s+-\s", line):
+        elif line.startswith("tags:"):
+            raise ValueError("tags is not a list")
+        elif in_tags and re.match(r"\s*-\s", line):
             tags.append(line.split("-", 1)[1].strip())
         elif not line.startswith("status:"):
             in_tags = False
             kept.append(line)
     block = ["tags:"] + ["  - " + t for t in archive_tags(tags)]
-    return "---\n" + "\n".join(kept + block) + "\n---\n" + text[match.end():]
+    return "---" + eol + eol.join(kept + block) + eol + "---" + eol + text[match.end():]
 
 
 def archive_one(vault, source):
-    """Move first, then rewrite, so a failed move changes nothing."""
+    """Rewrite in memory first, so a note we cannot read is refused before any move."""
     relative = Path(source)
     if relative.is_absolute():
         relative = relative.relative_to(vault) if vault in relative.parents else relative
@@ -76,10 +79,12 @@ def archive_one(vault, source):
     if relative.is_absolute() or vault not in resolved.parents:
         raise ValueError(f"{source}: outside the vault")
     plan = plan_archive(str(relative), vault)
+    with open(vault / relative, newline="") as note:
+        rewritten = rewrite_frontmatter(note.read())
     plan["destination"].mkdir(parents=True, exist_ok=True)
     run_cli("move", f"file={relative.stem}", f"to={plan['move_to']}")
-    moved = vault / plan["move_to"]
-    moved.write_text(rewrite_frontmatter(moved.read_text()))
+    with open(vault / plan["move_to"], "w", newline="") as moved:
+        moved.write(rewritten)
 
 
 def main(argv=None):

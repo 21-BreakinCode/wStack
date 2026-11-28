@@ -79,4 +79,23 @@ with tempfile.TemporaryDirectory() as work:
     assert "  - archived/type/handover" in text and "  - status/archived" in text, text
     assert "status: active" not in text and text.endswith("body\n"), text
 
+    # refused before any move: no frontmatter, a scalar tags value
+    for name, body in (("plain", "no frontmatter\n"), ("scalar", "---\ntags: a\n---\nx\n")):
+        path = "01Project/Acme/Services/widget/handover/" + name + ".md"
+        (vault / path).write_text(body)
+        refused = run("--vault", str(vault), path, FAKE_SOURCE=path)
+        assert refused.returncode == 1 and name + ".md: failed" in refused.stdout, refused
+        assert (vault / path).read_text() == body, "a refused note stays put and unchanged"
+
+    # CRLF ends stay CRLF; an unindented list is rewritten, not corrupted
+    for name, body, want in (
+        ("crlf", "---\r\ntags:\r\n  - a\r\n---\r\nx\r\n", "tags:\r\n  - archived/a\r\n  - status/archived\r\n---\r\nx\r\n"),
+        ("flat", "---\ntags:\n- a\ntitle: t\n---\nx\n", "title: t\ntags:\n  - archived/a\n  - status/archived\n---\nx\n"),
+    ):
+        path = "01Project/Acme/Services/widget/handover/" + name + ".md"
+        (vault / path).write_bytes(body.encode())
+        assert run("--vault", str(vault), path, FAKE_SOURCE=path).returncode == 0
+        got = (vault / "04Archive/Acme" / (name + ".md")).read_bytes().decode()
+        assert got.endswith(want) and "- a\n" not in got.replace("archived/a", ""), got
+
 print("handover archive: ok")
