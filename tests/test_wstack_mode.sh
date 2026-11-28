@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$repo_root/tests/_assert.sh"
+work_dir="$(mktemp -d)"
+trap 'rm -rf "$work_dir"' EXIT
+export HOME="$work_dir/home"; mkdir -p "$HOME"
+lib_dir="$repo_root/scripts/lib"
+record="$repo_root/scripts/risk-record.sh"
+mode="$repo_root/scripts/wstack-mode.sh"
+contract="$HOME/.wstack/risk-contract.json"
+service_dir="/w/example-service"
+
+run_py() {  # <python code> [args...]: runs the code with risk_contract imported as rc
+  local code="$1"; shift
+  python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import risk_contract as rc
+$code" "$lib_dir" "$@"
+}
+exit_code_of() { "$@" >/dev/null 2>&1 && echo 0 || echo $?; }
+judge_record() {  # <command> <undo> <reach>
+  "$BASH" "$record" --source judge --cwd "$service_dir" --command "$1" --category test \
+    --undo "$2" --reach "$3" --undo-steps "revert it" --reason "test judgment"
+}
+append_aged() {  # <minutes ago> <command>: a proceed judgment written with an old time
+  run_py 'from datetime import datetime, timedelta, timezone
+aged = datetime.now(timezone.utc) - timedelta(minutes=int(sys.argv[2]))
+rc.append({"time": aged.strftime("%Y-%m-%dT%H:%M:%SZ"), "source": "judge", "cwd": sys.argv[4],
+  "command": sys.argv[3], "category": "test", "undo": "yes", "undo_steps": "revert it", "reach": "self",
+  "level": 1, "decision": "proceed", "reason": "aged judgment", "task_id": None})' "$1" "$2" "$service_dir" >/dev/null
+}
+
+assert "risk_contract.py parses as Python 3.9" 'python3 -c "import ast, sys; ast.parse(open(sys.argv[1]).read(), feature_version=(3, 9))" "$lib_dir/risk_contract.py"'
+
+levels="$(run_py 'print(" ".join(str(rc.level_for(u, r)) for u, r in
+  [("yes", "local"), ("yes", "self"), ("yes", "others"), ("no", "local"), ("yes", "shared")]))' 2>&1 || true)"
+assert "level_for: local 0, self 1, others 2, undo no 3, shared 3" '[ "$levels" = "0 1 2 3 3" ]'
+decisions="$(run_py 'print(" ".join(rc.decision_for(s, l, q) for s, l, q in
+  [("judge", 0, False), ("judge", 1, True), ("judge", 2, False), ("judge", 2, True), ("judge", 3, False),
+   ("judge", 3, True), ("quiet", 2, False), ("quiet", 2, True), ("consent", 3, False), ("consent", 3, True)]))' 2>&1 || true)"
+assert "decision_for: every source in both modes" \
+  '[ "$decisions" = "proceed proceed proceed hold stop stop hold hold stop stop" ]'
+expected_sha="$(printf '%s\n%s' "$service_dir" "git push" | shasum -a 256 | cut -d' ' -f1)"
+actual_sha="$(run_py 'print(rc.command_sha(sys.argv[2], sys.argv[3]))' "$service_dir" "git push" 2>&1 || true)"
+assert "command_sha is sha256 of cwd, newline, command" '[ "$actual_sha" = "$expected_sha" ]'
+
+record_out="$("$BASH" "$record" --source judge --cwd "$service_dir" --command "gh pr merge 1 --merge" \
+  --category "pull request merge" --undo yes --reach self --undo-steps "git revert -m 1 <merge sha>" \
+  --reason "personal repository" --task t-1 2>&1 || true)"
+assert "judge record prints decision and level" '[ "$record_out" = "proceed level 1" ]'
+entry_keys="$(jq -c '.[0] | keys' "$contract" 2>/dev/null || true)"
+assert "entry has every shared-shape field" \
+  '[ "$entry_keys" = "[\"category\",\"command\",\"command_sha\",\"cwd\",\"decision\",\"level\",\"reach\",\"reason\",\"source\",\"task_id\",\"time\",\"undo\",\"undo_steps\"]" ]'
+assert "entry values" '[ "$(jq -r ".[0] | [.source, .level, .decision, .task_id, .reach, .undo] | join(\" \")" "$contract")" = "judge 1 proceed t-1 self yes" ]'
+merge_sha="$(printf '%s\n%s' "$service_dir" "gh pr merge 1 --merge" | shasum -a 256 | cut -d' ' -f1)"
+assert "entry command_sha" '[ "$(jq -r ".[0].command_sha" "$contract")" = "$merge_sha" ]'
+assert "entry time is ISO UTC" 'jq -r ".[0].time" "$contract" | grep -qE "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"'
+contract_mode="$(stat -c %a "$contract" 2>/dev/null || stat -f %Lp "$contract" 2>/dev/null || true)"
+assert "contract file mode is 0600" '[ "$contract_mode" = 600 ]'
+
+assert "quiet record is hold level 2" '[ "$("$BASH" "$record" --source quiet --cwd "$service_dir" --command "git push" --category "git push" --reason held 2>&1)" = "hold level 2" ]'
+assert "quiet entry keeps undo and reach empty" '[ "$(jq -c ".[-1] | [.undo, .reach, .task_id]" "$contract")" = "[null,null,null]" ]'
+assert "consent record is stop level 3" '[ "$("$BASH" "$record" --source consent --cwd "$service_dir" --command "bash stack-confirm-tree.sh x" --category "tree approval" --reason "user yes" 2>&1)" = "stop level 3" ]'
+judge_record "drop database" yes local >/dev/null 2>&1 || true
+assert "judge undo no is stop level 3" '[ "$(judge_record "drop database" no local 2>&1)" = "stop level 3" ]'
+assert "judge others outside quiet mode goes on" '[ "$(judge_record "gh pr comment 1" yes others 2>&1)" = "proceed level 2" ]'
+mkdir -p "$HOME/.wstack" && touch "$HOME/.wstack/quiet"
+assert "judge others in quiet mode is held" '[ "$(judge_record "gh pr comment 2" yes others 2>&1)" = "hold level 2" ]'
+rm -f "$HOME/.wstack/quiet"
+
+for bad_call in "--source maybe --cwd $service_dir --command x --category c --reason r" \
+                "--source judge --cwd $service_dir --command x --category c --reason r" \
+                "--source judge --cwd $service_dir --command x --category c --undo maybe --reach self --undo-steps s --reason r" \
+                "--source quiet --cwd relative/dir --command x --category c --reason r" \
+                "--source quiet --cwd $service_dir --command x --category c"; do
+  set -f; bad_status="$(exit_code_of "$BASH" "$record" $bad_call)"; set +f
+  assert "bad call exits 2: $bad_call" '[ "$bad_status" = 2 ]'
+done
+
+lookup() { "$BASH" "$record" lookup --cwd "$service_dir" --command "$1" 2>&1 || true; }
+assert "lookup finds a fresh judgment" '[ "$(lookup "gh pr merge 1 --merge")" = proceed ]'
+assert "lookup returns the newest judgment" '[ "$(lookup "drop database")" = stop ]'
+assert "lookup of an unknown step is none" '[ "$(lookup "gh pr merge 9")" = none ]'
+assert "lookup is bound to the folder" '[ "$("$BASH" "$record" lookup --cwd /w/other --command "gh pr merge 1 --merge" 2>&1)" = none ]'
+assert "lookup ignores a quiet entry" '[ "$(lookup "git push")" = none ]'
+assert "lookup ignores a consent entry" '[ "$(lookup "bash stack-confirm-tree.sh x")" = none ]'
+append_aged 61 "git push origin aged" || true
+assert "lookup ignores a judgment 61 minutes old" '[ "$(lookup "git push origin aged")" = none ]'
+append_aged 59 "git push origin recent" || true
+assert "lookup finds a judgment 59 minutes old" '[ "$(lookup "git push origin recent")" = proceed ]'
+
+rm -f "$contract"
+write_twenty() {  # <writer name>
+  local step=1
+  while [ "$step" -le 20 ]; do
+    "$BASH" "$record" --source quiet --cwd "$service_dir" --command "step $1-$step" --category test --reason r >/dev/null
+    step=$((step + 1))
+  done
+}
+write_twenty a & writer_a=$!
+write_twenty b & writer_b=$!
+writers_ok=yes
+wait "$writer_a" || writers_ok=no
+wait "$writer_b" || writers_ok=no
+assert "both writers finish" '[ "$writers_ok" = yes ]'
+assert "2 writers with 20 entries each give 40 entries" '[ "$(jq length "$contract" 2>/dev/null)" = 40 ]'
+assert "the lock folder is gone" '[ ! -e "$HOME/.wstack/risk-contract.lock" ]'
+
+lock_dir="$HOME/.wstack/risk-contract.lock"
+mkdir "$lock_dir"
+"$BASH" "$record" --source quiet --cwd "$service_dir" --command "after the lock" --category test --reason r >/dev/null 2>&1 & waiting_writer=$!
+sleep 1
+assert "a held lock makes the writer wait" '[ "$(jq length "$contract")" = 40 ]'
+rmdir "$lock_dir"
+waiting_status=0; wait "$waiting_writer" || waiting_status=$?
+assert "the writer goes on when the lock is free" '[ "$waiting_status" = 0 ] && [ "$(jq length "$contract")" = 41 ]'
+mkdir "$lock_dir"; cp "$contract" "$work_dir/before-busy-lock"
+assert "a lock held over 5 s: record exits 1" '[ "$(exit_code_of "$BASH" "$record" --source quiet --cwd "$service_dir" --command x --category c --reason r)" = 1 ]'
+assert "a lock held over 5 s: the file is unchanged" 'cmp -s "$contract" "$work_dir/before-busy-lock"'
+rmdir "$lock_dir"
+
+printf '[{"broken"' >"$contract"; cp "$contract" "$work_dir/corrupt-copy"
+corrupt_status="$(exit_code_of "$BASH" "$record" --source quiet --cwd "$service_dir" --command x --category c --reason r)"
+assert "corrupt contract: record exits 1" '[ "$corrupt_status" = 1 ]'
+assert "corrupt contract: the file is unchanged" 'cmp -s "$contract" "$work_dir/corrupt-copy"'
+assert "corrupt contract: lookup is none" '[ "$("$BASH" "$record" lookup --cwd "$service_dir" --command x 2>/dev/null)" = none ]'
+printf '{}' >"$contract"
+assert "a contract that is not an array: record exits 1" '[ "$(exit_code_of "$BASH" "$record" --source quiet --cwd "$service_dir" --command x --category c --reason r)" = 1 ]'
+rm -f "$contract"
+
+flag_state() { if "$1"; then echo on; else echo off; fi; }
+"$BASH" "$mode" away on >/dev/null 2>&1 || true
+assert "away on creates the flag" '[ -f "$HOME/.wstack/away" ]'
+source "$lib_dir/modes.sh" 2>/dev/null || true
+assert "away_on sees the flag" '[ "$(flag_state away_on 2>/dev/null)" = on ]'
+assert "quiet_on sees no flag" '[ "$(flag_state quiet_on 2>/dev/null)" = off ]'
+touch "$HOME/.wstack/guard-off"
+assert "guard_off sees the flag" '[ "$(flag_state guard_off 2>/dev/null)" = on ]'
+rm -f "$HOME/.wstack/guard-off"
+
+judge_record "npm test" yes local >/dev/null 2>&1 || true
+"$BASH" "$record" --source quiet --cwd "$service_dir" --command "git push origin main" --category "git push" --reason held >/dev/null 2>&1 || true
+"$BASH" "$record" --source consent --cwd "$service_dir" --command "bash stack-confirm-subs.sh x" --category "substitution approval" --reason "user yes" >/dev/null 2>&1 || true
+append_aged 600000 "old step" 2>/dev/null || true
+status_out="$("$BASH" "$mode" status 2>&1 || true)"
+assert "status prints away mode" 'printf "%s\n" "$status_out" | grep -qx "away: on"'
+assert "status prints quiet mode" 'printf "%s\n" "$status_out" | grep -qx "quiet: off"'
+assert "status prints the held count" 'printf "%s\n" "$status_out" | grep -qx "held: 2"'
+"$BASH" "$mode" away off >/dev/null 2>&1 || true
+assert "away off removes the flag" '[ ! -e "$HOME/.wstack/away" ]'
+"$BASH" "$mode" quiet on >/dev/null 2>&1 || true
+assert "quiet on creates the flag" '[ -f "$HOME/.wstack/quiet" ]'
+assert "status after the switches" '[ "$("$BASH" "$mode" status 2>&1 | head -n 2 | tr "\n" " ")" = "away: off quiet: on " ]'
+"$BASH" "$mode" quiet off >/dev/null 2>&1 || true
+assert "quiet off removes the flag" '[ ! -e "$HOME/.wstack/quiet" ]'
+
+report_out="$("$BASH" "$mode" report 2>&1 || true)"
+section_of() {  # <text>: the "## " heading above the first line that holds <text>
+  printf '%s\n' "$report_out" | awk -v needle="$1" '/^## /{ section = substr($0, 4) } index($0, needle) { print section; exit }'
+}
+assert "report: a proceed entry is under Went on" '[ "$(section_of "npm test")" = "Went on" ]'
+assert "report: a hold entry is under Held" '[ "$(section_of "git push origin main")" = "Held" ]'
+assert "report: a stop entry is under Stopped" '[ "$(section_of "stack-confirm-subs.sh")" = "Stopped" ]'
+day_ago="$(python3 -c 'from datetime import datetime, timedelta, timezone
+print((datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ"))')"
+since_out="$("$BASH" "$mode" report --since "$day_ago" 2>&1 || true)"
+assert "report --since keeps a new entry" 'printf "%s\n" "$since_out" | grep -qF "npm test"'
+assert "report --since leaves out an older entry" 'printf "%s\n" "$report_out" | grep -qF "old step" && ! printf "%s\n" "$since_out" | grep -qF "old step"'
+assert "report --since with a bad time exits 2" '[ "$(exit_code_of "$BASH" "$mode" report --since yesterday)" = 2 ]'
+
+mkdir -p "$work_dir/repo-a"
+"$BASH" "$mode" personal add "$work_dir/repo-a" >/dev/null 2>&1 || true
+(cd "$work_dir" && "$BASH" "$mode" personal add repo-a >/dev/null 2>&1) || true
+assert "personal add appends the absolute path once" '[ "$(cat "$HOME/.wstack/personal-repos.txt" 2>/dev/null)" = "$work_dir/repo-a" ]'
+assert "personal add of a missing folder fails" '[ "$(exit_code_of "$BASH" "$mode" personal add "$work_dir/missing")" != 0 ]'
+for bad_call in "" "away" "away maybe" "quiet on now" "personal remove x" "status now"; do
+  set -f; bad_status="$(exit_code_of "$BASH" "$mode" $bad_call)"; set +f
+  assert "wstack-mode bad call exits 2: '$bad_call'" '[ "$bad_status" = 2 ]'
+done
+
+finish
