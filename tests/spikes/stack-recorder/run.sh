@@ -17,19 +17,23 @@ echo '{"9002": {"status": 503, "count": 1}}' > "$CONTROL_DIR/fault.json"
 chmod 666 "$CONTROL_DIR/fault.json"
 "${compose[@]}" up -d
 # wait until the recorder answers a stub call, which never reaches a backend
+ready=no
 for _ in $(seq 1 30); do
-  [ "$(status "http://127.0.0.1:9001/stub/orders" 2>/dev/null || true)" = "200" ] && break
+  [ "$(status "http://127.0.0.1:9001/stub/orders" 2>/dev/null || true)" = "200" ] && ready=yes && break
   sleep 1
 done
+[ "$ready" = "yes" ] || fail "recorder did not answer a stub call within 30 seconds"
 traversal_code="$(curl -s --path-as-is -o /dev/null -w '%{http_code}' "http://127.0.0.1:9001/stub/..%2Fx")"
 # the readiness and traversal calls made HAR entries, so restart for a clean HAR and wait again
 "${compose[@]}" restart -t 30 recorder >/dev/null
 rm -f "$OUT_DIR/http.har"
+# connect to each listener from inside the container: a bare connect makes no HTTP flow, so no HAR entry
+ready=no
 for _ in $(seq 1 30); do
-  [ "$("${compose[@]}" logs --no-log-prefix recorder 2>&1 | grep -cF 'listening at')" -ge 3 ] && break
+  "${compose[@]}" exec -T recorder python -c 'import socket; [socket.create_connection(("127.0.0.1", port), 1).close() for port in (9001, 9002, 9003)]' >/dev/null 2>&1 && ready=yes && break
   sleep 1
 done
-sleep 2
+[ "$ready" = "yes" ] || fail "recorder did not restart its 3 listeners within 30 seconds"
 
 codes=()
 for port in 9001 9001 9002 9002 9003 9003; do

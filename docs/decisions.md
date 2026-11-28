@@ -110,7 +110,7 @@ Result: `recorder-works`.
 - A stub answered by the addon (`flow.response` set in the `request` hook) never reaches a backend, and it still gets a HAR entry.
 - The addon serves `/stub/<name>` from `/stubs/<name>.json`. It refuses a name that holds `..` or `/` with 400.
 - The container user cannot write a bind mount that the host user owns, unless the folder is world-writable. The script makes the control and out folders `chmod 777` in a temp folder.
-- A `restart` keeps the old container log, so a wait loop that counts log lines sees old lines.
+- A `restart` keeps the old container log. Here `mitmdump` printed no log lines to the container log at all, so a wait on log lines never works. The script waits with a bare socket connect to each listener from inside the container. A bare connect makes no HAR entry.
 
 Pinned images (a later task builds `images.json` from these):
 - `mitmproxy/mitmproxy:12.3.1@sha256:2711066c855659b5af8b1dbb84494ed3eff69b42ece439c60b4fe09a2db829d4`
@@ -119,7 +119,11 @@ Pinned images (a later task builds `images.json` from these):
 Effect on plan:
 - The recorder design of the spec holds. One mitmproxy container gives one listener per connection, stubs from files, faults from a control file, and a HAR.
 - The stack must stop the recorder with a grace time before it reads the HAR. A kill loses the file.
+- Spike-only shortcuts, which the real stack does not copy: the fixed host ports 9001 to 9003, the bind-mounted control and out folders, and the recorder restart that drops the readiness calls from the HAR. The real stack publishes container ports only (spec section 3). It writes the HAR into the per-stack tmpfs volume.
+- Not run: `delay` and `drop` faults. Only the status fault ran.
 - Not proven: HTTPS, request bodies, and many parallel calls. The fault file has no lock, so two parallel requests to one port race on the count.
+
+## S2: Playwright CLI basics
 
 Command (every call used the named session `s2`, with PATH set to Node 26.13.1):
 ```
