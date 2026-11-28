@@ -96,7 +96,7 @@ Quiet mode comes first, so the kill switch never lets a visible step through whi
 The guard sees only the outer command. Two scripts make visible changes inside:
 
 - `scripts/evidence-upload.sh` (R2 uploads): in quiet mode it uploads nothing, records one held entry, and exits 0. The evidence stays local.
-- `scripts/pr-attach.sh` (pull request create): in quiet mode it creates nothing, records one held entry, and exits 0.
+- `scripts/pr-attach.sh` (pull request create): in quiet mode it creates nothing, records one held entry, and exits 4. The caller reads exit 4 as a held step.
 
 ### The judge agent
 
