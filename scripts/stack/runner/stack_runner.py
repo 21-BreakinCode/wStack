@@ -68,15 +68,20 @@ def _failure_line(error: BaseException) -> str:
 
 
 def run(feature_dirs: list, stack_services: set, out_path: str) -> int:
-    runner_dir = os.path.dirname(os.path.abspath(__file__))
-    if runner_dir not in sys.path:
-        sys.path.append(runner_dir)  # after PYTHONPATH, so a test stand-in can win
+    default_helper = os.path.join(os.path.dirname(os.path.abspath(__file__)), "wstack_stack.py")
+    helper_spec = importlib.util.spec_from_file_location(
+        "wstack_stack", os.environ.get("WSTACK_HELPER_FILE", default_helper))
+    helper = importlib.util.module_from_spec(helper_spec)
+    helper_spec.loader.exec_module(helper)
+    sys.modules["wstack_stack"] = helper  # features import this module and nothing else
+    stack = helper.stack
     rows = []
     for file_index, path in enumerate(_feature_files(feature_dirs)):
         scenarios = sorted((s for s in parse_headers(path) if s["complete"]), key=lambda s: s["line"])
         file_name = os.path.basename(path)
         module = None
         import_error = None
+        import_started = _started_now()
         try:
             spec = importlib.util.spec_from_file_location("wstack_feature_%d" % file_index, path)
             module = importlib.util.module_from_spec(spec)
@@ -96,8 +101,8 @@ def run(feature_dirs: list, stack_services: set, out_path: str) -> int:
                 row["result"] = "not runnable"
             elif import_error is not None:
                 row["result"], failure = "error", import_error
+                row["started"] = import_started
             else:
-                from wstack_stack import stack
                 stack.injected = False
                 row["started"] = _started_now()
                 begin = time.monotonic()

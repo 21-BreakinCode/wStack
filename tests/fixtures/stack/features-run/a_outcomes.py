@@ -44,6 +44,16 @@ def injects():
     stack.inject()
 
 
+def passes_after_inject():
+    """
+    Given: g
+    When: w
+    Then: t
+    Edges: example-service -> worker-a
+    Kind: happy
+    """
+
+
 def reaches_legacy():
     """
     Given: g
