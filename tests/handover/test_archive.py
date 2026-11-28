@@ -1,5 +1,8 @@
 """Self-check for archive planning: python3 tests/handover/test_archive.py"""
+import os
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
@@ -44,5 +47,36 @@ try:
     raise AssertionError("expected OrgUnresolved")
 except OrgUnresolved:
     pass
+
+# command line: a fake Obsidian CLI in a temp vault, never a real one
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "handover" / "archive.py"
+with tempfile.TemporaryDirectory() as work:
+    vault = Path(work) / "vault"
+    source = "01Project/Acme/Services/widget/handover/widget__x.md"
+    (vault / source).parent.mkdir(parents=True)
+    (vault / source).write_text("---\ntags:\n  - type/handover\n  - project/acme\nstatus: active\n---\nbody\n")
+    fake = Path(work) / "fake-obsidian"
+    fake.write_text('#!/usr/bin/env bash\n'
+                    '[ "${FAKE_FAIL:-}" = 1 ] && { echo "Error: File not found"; exit 0; }\n'
+                    'to="${3#to=}"; mv "$FAKE_VAULT/$FAKE_SOURCE" "$FAKE_VAULT/$to"\n')
+    fake.chmod(0o755)
+    env = dict(os.environ, WSTACK_OBSIDIAN_BIN=str(fake), FAKE_VAULT=str(vault), FAKE_SOURCE=source)
+
+    def run(*args, **extra):
+        return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=dict(env, **extra))
+
+    failed = run("--vault", str(vault), source, FAKE_FAIL="1")
+    assert failed.returncode == 1 and "Error: File not found" in failed.stdout + failed.stderr, failed
+    assert (vault / source).exists(), "a failed move leaves the file alone"
+
+    outside = run("--vault", str(vault), "../elsewhere.md")
+    assert outside.returncode == 1 and "outside the vault" in outside.stdout + outside.stderr, outside
+    assert run("--vault", str(vault)).returncode == 2
+
+    done = run("--vault", str(vault), source)
+    assert done.returncode == 0, done
+    text = (vault / "04Archive/Acme/widget__x.md").read_text()
+    assert "  - archived/type/handover" in text and "  - status/archived" in text, text
+    assert "status: active" not in text and text.endswith("body\n"), text
 
 print("handover archive: ok")
