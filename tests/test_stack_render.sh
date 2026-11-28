@@ -204,13 +204,15 @@ render_dir="$work_dir/render"
 cron_token="made-up-cron-$(random_hex)"
 mkdir -p "$render_dir/.work/worker-a" "$render_dir/.work/worker-b" "$work_dir/write-in"
 printf 'worker-a\tpackages/worker-a\nworker-b\tpackages/worker-b\n' > "$work_dir/write-in/apps.tsv"
-# worker-b reads one Vault path, and its value reaches only a CronJob env, so no key holds it. Its one key is literal.
+# worker-b reads one Vault path, and its value reaches only a CronJob env, so no key holds it.
+# Its chart renders no ConfigMap and no Secret: its only key is a literal Deployment env var.
 python3 -c 'import json, sys
 out, cron_token = sys.argv[1:3]
 cron_job = {"kind": "CronJob", "metadata": {"name": "nightly"}, "spec": {"jobTemplate": {"spec": {"template": {"spec": {
     "containers": [{"name": "job", "env": [{"name": "TOKEN", "value": cron_token}]}]}}}}}}
-config_map = {"kind": "ConfigMap", "metadata": {"name": "nightly-config"}, "data": {"schedule.txt": "0 3 * * *"}}
-for name, data in (("manifests.raw.json", [config_map, cron_job]), ("manifests.json", [config_map, cron_job]),
+deployment = {"kind": "Deployment", "metadata": {"name": "worker"}, "spec": {"template": {"spec": {
+    "containers": [{"name": "worker", "env": [{"name": "LOG_LEVEL", "value": "info"}]}]}}}}
+for name, data in (("manifests.raw.json", [deployment, cron_job]), ("manifests.json", [deployment, cron_job]),
                    ("value-list.json", {"secret/acme/worker-b/cron": {"token": cron_token}})):
     json.dump(data, open(f"{out}/{name}", "w"))' "$render_dir/.work/worker-b" "$cron_token"
 # Raw and parsed manifests as the yq step writes them, and the value list as consul-template writes it.
@@ -252,6 +254,10 @@ assert "the keys file lists the sorted Vault paths that the render reads, per ap
   '[ "$(vault_paths_of worker-a)" = "[\"secret/acme/chat\", \"secret/acme/worker-a/storage\"]" ]'
 assert "the keys file lists a Vault path whose value reaches no key" \
   '[ "$(vault_paths_of worker-b)" = "[\"secret/acme/worker-b/cron\"]" ] && ! grep -qF "$cron_token" "$keys_file"'
+assert "an app with only Deployment env and no ConfigMap or Secret gets its env file" \
+  '[ "$(cat "$render_dir/worker-b/env")" = "export LOG_LEVEL=info" ] && [ ! -e "$render_dir/worker-b/files" ]'
+assert "the keys file lists the env keys of an app with no files" \
+  '[ "$(python3 -c "import json,sys; keys = json.load(open(sys.argv[1]))[\"worker-b\"]; print(json.dumps([keys[\"files\"], sorted(keys[\"env\"])]))" "$keys_file")" = "[{}, [\"LOG_LEVEL\"]]" ]'
 assert "ConfigMap file holds the raw text" '[ "$(cat "$files_dir/worker-config/config.yaml")" = "$(printf "storage:\n  bucket: %s\n  project: p-1\n  %s: keyed\n  dsn: postgres://u:%s@db/x\narchive:\n  bucket: acme-archive-dev" "$bucket_value" "$bucket_value" "$token_value")" ]'
 assert "Secret file holds the decoded value" '[ "$(cat "$files_dir/worker-secret/token")" = "$token_value" ]'
 assert "env file sources to the exact values" \

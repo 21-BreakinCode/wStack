@@ -411,6 +411,7 @@ def _write_app(app_dir: str, raw_manifests: list) -> None:
             handle.write(content)
     if not all(ENV_NAME.fullmatch(name) for name in env):
         raise ValueError("an env var name is not a shell name")
+    os.makedirs(app_dir, exist_ok=True)  # a chart with no ConfigMap and no Secret made no folder above
     _write_text(os.path.join(app_dir, "env"), "".join(f"export {name}={shlex.quote(value)}\n" for name, value in env.items()))
 
 
