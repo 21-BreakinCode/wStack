@@ -1,0 +1,15 @@
+app_name: example-service
+verified_commit: "1111111111111111111111111111111111111111"
+sections:
+  depends_on:
+    items:
+      - text: calls worker-a
+        refs: ["src/main.py:10"]
+        app: worker-a
+        mapped_commit: "aaaa1111"
+      - text: calls worker-b
+        refs: ["src/main.py:10"]
+        app: worker-b
+        mapped_commit: "bbbb2222"
+      - text: reads a shared bucket
+        refs: ["src/main.py:10"]

@@ -57,7 +57,9 @@ Every task uses these shapes. A task that changes one updates this section.
       "drift": {"mapped_commit": "<sha or null>", "verified_commit": "<sha or null>"}
     }
   },
-  "env_repo": {"app": "env-repo", "chosen_tree": "/abs/path", "needs_approval": true},
+  "env_repo": {"app": "env-repo", "repo_path": "/abs/path", "common_dir": "/abs/path/.git",
+               "trees": ["<same shape as services.*.trees>"], "chosen_tree": "/abs/path", "needs_approval": true,
+               "compare_diff": {"<values template path>": "<git diff --stat summary line>|ref missing|no compare_ref|diff failed|"}},
   "edges": [{"from": "example-service", "to": "worker-a", "class": "real|stub"}]
 }
 ```

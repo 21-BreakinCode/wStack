@@ -1,0 +1,14 @@
+app_name: client-c
+sections:
+  depends_on:
+    items:
+      - text: calls example-service
+        refs: ["src/main.py:10"]
+        app: example-service
+        mapped_commit: "abcd1234"
+      - text: calls legacy-d
+        refs: ["src/main.py:10"]
+        app: legacy-d
+        mapped_commit: "abcd1234"
+      - text: uses a cache
+        refs: ["src/main.py:10"]
