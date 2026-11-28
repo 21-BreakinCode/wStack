@@ -7,14 +7,15 @@ evidence_scripts_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 step_args=() # extra docker run arguments of the redact step: the bundle mount, and the R90 test switch
 
 # The redact step, in the tools container. The raw text comes from stdin (the command cat) or from a collector command,
-# and stays in the container's memory /tmp. stack_redact.py replaces each secret form, then redact-log.sh each secret
-# name. The result goes to /bundle/<dest>, or to stdout for -. WSTACK_SKIP_REDACT=1 copies the raw text: only the test
-# mode of stack-collect.sh sets it (ruling R90).
+# and stays in the container's memory /tmp. With passes text, stack_redact.py replaces each secret form, then
+# redact-log.sh each secret name. With passes json, the command (stack_collect.py har or taps) already redacted its JSON
+# string by string, and a text pass would break that JSON (ruling R95). The result goes to /bundle/<dest>, or to stdout
+# for -. WSTACK_SKIP_REDACT=1 skips the text passes: only the test mode of stack-collect.sh sets it (ruling R90).
 redact_step_script='set -euo pipefail
-dest="$1"
-shift
+dest="$1" passes="$2"
+shift 2
 "$@" > /tmp/raw
-if [ "${WSTACK_SKIP_REDACT:-}" = 1 ]; then
+if [ "${WSTACK_SKIP_REDACT:-}" = 1 ] || [ "$passes" = json ]; then
   cp /tmp/raw /tmp/out
 else
   python -I /scripts/stack/stack_redact.py redact < /tmp/raw > /tmp/value
@@ -63,12 +64,12 @@ evidence_run() {
     "$tools_image" "$@"
 }
 
-# redact_step <dest> <network> <command>...: the redact step for the raw text of the command. Its stderr is dropped,
-# because a tool message can quote raw text.
+# redact_step <dest> <network> <text|json> <command>...: the redact step for the output of the command. Its stderr is
+# dropped, because a tool message can quote raw text.
 redact_step() {
-  local dest="$1" run_network="$2"
-  shift 2
-  evidence_run "$run_network" bash -c "$redact_step_script" redact-step "$dest" "$@" 2>/dev/null
+  local dest="$1" run_network="$2" passes="$3"
+  shift 3
+  evidence_run "$run_network" bash -c "$redact_step_script" redact-step "$dest" "$passes" "$@" 2>/dev/null
 }
 
 # app_logs <app> <dest> [compose logs options]...: the logs of every compose service of one app through the redact
@@ -78,5 +79,5 @@ app_logs() {
   shift 2
   while IFS= read -r service; do services+=("$service"); done < <(python3 -c \
     'import json, sys; print("\n".join(json.load(open(sys.argv[1]))["services"]))' "$compose_dir/$app.json")
-  evidence_compose logs --no-color "$@" "${services[@]}" </dev/null 2>&1 | redact_step "$dest" none cat
+  evidence_compose logs --no-color "$@" "${services[@]}" </dev/null 2>&1 | redact_step "$dest" none text cat
 }

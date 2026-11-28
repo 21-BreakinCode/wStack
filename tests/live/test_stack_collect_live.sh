@@ -24,6 +24,14 @@ secret="made-up-T0ken-value-42"
 secret_b64="$(printf '%s' "$secret" | base64)"
 bearer="made-up-bearer-9f3k2"
 label="[vault:secret/worker-a#token]"
+quoted='made-up"Pa\ss&word-31' # a Vault value with a quote, a backslash, and an ampersand (ruling R95)
+quoted_label="[vault:secret/worker-a#password]"
+basic_b64="$(printf '%s' "made-up-user:made-up-pass-66" | base64)"
+api_key="made-up-api-key-0x77" session="made-up-session-id-88" set_cookie="made-up-set-cookie-99"
+query_token="made-up-query-token-55"
+# every made-up value that no output and no bundle file may hold; word-31 is the tail of $quoted at any escape level
+leak_args=(-e "$secret" -e "$secret_b64" -e "$bearer" -e word-31 -e "$basic_b64" -e "$api_key" -e "$session"
+  -e "$set_cookie" -e "$query_token")
 
 work_dir="$(mktemp -d)"
 work_dir="$(cd "$work_dir" && pwd -P)"
@@ -59,11 +67,12 @@ src="$work_dir/src"
 mkdir -p "$src/example-service" "$src/worker-a"
 printf 'export LOG_LEVEL=info\n' > "$src/example-service/env"
 printf 'export LOG_LEVEL=info\n' > "$src/worker-a/env"
-python3 -I - "$stack_dir" "$secret" > "$src/secrets.list" <<'PY'
+python3 -I - "$stack_dir" "$secret" "$quoted" > "$src/secrets.list" <<'PY'
 import sys
 sys.path.insert(0, sys.argv[1])
 from stack_render import secret_forms
-print("".join(f"vault:secret/worker-a#token\t{form}\n" for form in sorted(secret_forms(sys.argv[2]))), end="")
+print("".join(f"vault:secret/worker-a#{field}\t{form}\n" for field, value in (("token", sys.argv[2]),
+      ("password", sys.argv[3])) for form in sorted(secret_forms(value))), end="")
 PY
 docker volume create --driver local --opt type=tmpfs --opt device=tmpfs "${labels[@]}" "$volume" >/dev/null
 docker run -d --name "$holder" "${labels[@]}" -v "$volume:/render:ro" --entrypoint sleep "$tools_image" infinity >/dev/null
@@ -96,9 +105,15 @@ print("Authorization: Bearer " + bearer, flush=True)
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        """/json answers a session cookie and a JSON body with a Vault value that has a quote, a backslash, and an &."""
         body = b"\x01" * 60 + b"token=" + secret.encode() + b"\x02" * 40 if self.path == "/blob" else b"ok"
+        is_json = self.path.startswith("/json")
+        if is_json:
+            body = json.dumps({"password": os.environ["MADE_UP_QUOTED"], "note": "missing token: please log in"}).encode()
         self.send_response(200)
-        self.send_header("Content-Type", "application/octet-stream")
+        if is_json:
+            self.send_header("Set-Cookie", "sid=" + os.environ["MADE_UP_SET_COOKIE"] + "; Path=/")
+        self.send_header("Content-Type", "application/json" if is_json else "application/octet-stream")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -111,7 +126,8 @@ PY
   git -C "$tree" -c user.name=t -c user.email=t@example.invalid commit -q -m "made-up service"
   printf '%s\n' 'services:' "  ${app%%-*}-api:" "    build: \${WSTACK_TREE_$(echo "$app" | tr 'a-z-' 'A-Z_')}" \
     "    labels: { wstack.app: $app }" '    ports: ["8000"]' \
-    "    environment: { MADE_UP_SECRET: $secret, MADE_UP_BEARER: $bearer }" \
+    "    environment: { MADE_UP_SECRET: $secret, MADE_UP_BEARER: $bearer, MADE_UP_QUOTED: '$quoted'," \
+    "      MADE_UP_SET_COOKIE: $set_cookie }" \
     > "$org_dir/Services/$app/stack/compose.yml"
   printf '%s\n' 'keys:' '  env:' '    LOG_LEVEL: { allow: a level name }' > "$org_dir/Services/$app/stack/stack.yaml"
 done
@@ -148,6 +164,31 @@ host_port() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[s
 in_volume() { docker exec "$holder" sh -c "$1" 2>/dev/null || true; }  # counts only, never file text
 raw_har_base64_bodies() { in_volume "grep -c '\"encoding\": \"base64\"' /render/recorder/http.har"; }
 json_text() { python3 -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1]))))' "$1"; }
+json_files_parse() {
+  python3 -c 'import json, sys
+json.load(open(sys.argv[1]))
+[json.loads(line) for line in open(sys.argv[2])]' "$bundle/http.har" "$bundle/pubsub.jsonl" 2>/dev/null
+}
+har_pair_check() {  # prints ok, or the first pair that kept its value
+  python3 -I - "$bundle/http.har" <<'PY'
+import json, sys
+entries = json.load(open(sys.argv[1]))["log"]["entries"]
+blob = [entry for entry in entries if "/blob" in entry["request"]["url"]][0]
+call = [entry for entry in entries if "/json" in entry["request"]["url"]][0]
+def value(pairs, name):
+    return [pair["value"] for pair in pairs if pair["name"].lower() == name][0]
+checks = {"bearer": value(blob["request"]["headers"], "authorization"),
+          "basic": value(call["request"]["headers"], "authorization"),
+          "api key": value(call["request"]["headers"], "x-api-key"),
+          "cookie header": value(call["request"]["headers"], "cookie"),
+          "set-cookie": value(call["response"]["headers"], "set-cookie"),
+          "token query": value(call["request"]["queryString"], "token")}
+checks.update({f"cookie {pair['name']}": pair["value"] for pair in call["request"]["cookies"] + call["response"]["cookies"]})
+kept = [name for name, found in checks.items() if found != "[REDACTED]"]
+url_ok = "token=[REDACTED]&page=2" in call["request"]["url"] and value(call["request"]["queryString"], "page") == "2"
+print("ok" if not kept and url_ok and len(checks) == 8 else f"kept: {kept or 'url or count'}")
+PY
+}
 bundle_files=(logs/example-service.log logs/worker-a.log logs/orders.round_trip/worker-a.log
   logs/orders.round_trip/example-service.log logs/orders.late_check/worker-a.log http.har pubsub.jsonl storage.json
   resolver.log commits.json versions.json)
@@ -165,23 +206,31 @@ pubsub="http://127.0.0.1:$(host_port pubsub 8085)/v1/projects/wstack-local"
 gcs="http://127.0.0.1:$(host_port gcs 4443)"
 blob_size="$(curl -s -o /dev/null -w '%{size_download}' -H "Authorization: Bearer $bearer" "http://127.0.0.1:$recorder_port/blob")"
 assert "the binary body comes back through the recorder" '[ "$blob_size" = 128 ]'
+json_cookie="$(curl -s -o /dev/null -c - -H "Authorization: Basic $basic_b64" -H "X-Api-Key: $api_key" \
+  -H "Cookie: session=$session" "http://127.0.0.1:$recorder_port/json?token=$query_token&page=2" \
+  | grep -c "$set_cookie" || true)"
+assert "the JSON call with Basic, API-key, and cookie headers gets its Set-Cookie through the recorder" \
+  '[ "$json_cookie" = 1 ]'
 curl -s -X PUT "$pubsub/topics/orders-created" >/dev/null
 for _ in $(seq 1 40); do
   curl -s "$pubsub/subscriptions" | grep -q wstack-tap-orders-created && break
   sleep 0.5
 done
-message_b64="$(printf '{"order": 1, "token": "%s"}' "$secret" | base64)"
+# message 2 is JSON that holds $quoted JSON-escaped, so the tap line would hold it escaped twice (ruling R95)
+messages_json="$(python3 -c 'import base64, json, sys
+data = [json.dumps({"order": 1, "token": sys.argv[1]}), json.dumps({"order": 2, "password": sys.argv[2], "note": "token: abc"})]
+print(json.dumps({"messages": [{"data": base64.b64encode(text.encode()).decode()} for text in data]}))' "$secret" "$quoted")"
 curl -s -X POST "$pubsub/topics/orders-created:publish" -H 'Content-Type: application/json' \
-  -d "{\"messages\": [{\"data\": \"$message_b64\"}]}" >/dev/null
+  -d "$messages_json" >/dev/null
 curl -s -X POST "$gcs/storage/v1/b?project=wstack-local" -H 'Content-Type: application/json' \
   -d '{"name": "example-bucket"}' >/dev/null
 curl -s -X POST "$gcs/upload/storage/v1/b/example-bucket/o?uploadType=media&name=orders/one.json" \
   -H 'Content-Type: application/json' --data-binary '{"order": 1}' >/dev/null
 for _ in $(seq 1 40); do
-  [ "$(in_volume 'wc -l < /render/taps/messages.jsonl')" = 1 ] && break
+  [ "$(in_volume 'wc -l < /render/taps/messages.jsonl')" = 2 ] && break
   sleep 0.5
 done
-assert "the tap wrote the message" '[ "$(in_volume "wc -l < /render/taps/messages.jsonl")" = 1 ]'
+assert "the tap wrote both messages" '[ "$(in_volume "wc -l < /render/taps/messages.jsonl")" = 2 ]'
 sleep 1
 duration_s="$(( $(date +%s) - up_epoch + 3 ))"
 late_started="$(utc_tenths 0)"
@@ -202,8 +251,8 @@ run bash "$logs_sh" "$stack_id" worker-a
 logs_out="$out"
 assert "stack-logs.sh exits 0 and prints the start line, with the label in place of the secret" \
   '[ "$status" = 0 ] && grep -qF "MADE-UP-START-LINE token $label" <<< "$logs_out"'
-assert "stack-logs.sh output has no secret, no base64 form, and no bearer value" \
-  '! grep -qF -e "$secret" -e "$secret_b64" -e "$bearer" <<< "$logs_out"'
+assert "stack-logs.sh output holds no made-up value: no secret, base64 form, bearer, query token, or other" \
+  '! grep -qF "${leak_args[@]}" <<< "$logs_out"'
 assert "the base64 form became the label, and the header value is redacted" \
   'grep -qF "\"payload\": \"$label\"" <<< "$logs_out" && grep -qF "Authorization: [REDACTED]" <<< "$logs_out"'
 run bash "$logs_sh" "$stack_id" worker-a --since "$late_started"
@@ -220,13 +269,18 @@ assert "the raw HAR holds the binary body as base64, so the test covers ruling R
   '[ "$(raw_har_base64_bodies)" -ge 1 ]'
 assert "the bundle has every listed file" bundle_has_every_file
 assert "no window folder for a row without a start time" '[ ! -e "$bundle/logs/orders.legacy_path" ]'
-assert "no bundle file holds the secret, its base64 form, or the bearer value" \
-  '! grep -rqF -e "$secret" -e "$secret_b64" -e "$bearer" "$bundle"'
+assert "no bundle file holds a made-up secret, its base64 form, a pair value, or the quoted value at any escape level" \
+  '! grep -rqF "${leak_args[@]}" "$bundle"'
 assert "the app log and the scenario window hold the start line with the label" \
   'grep -qF "MADE-UP-START-LINE token $label" "$bundle/logs/worker-a.log" && grep -qF "MADE-UP-START-LINE token $label" "$bundle/logs/orders.round_trip/worker-a.log"'
 assert "the late window leaves out the start line" '! grep -q MADE-UP-START-LINE "$bundle/logs/orders.late_check/worker-a.log"'
-assert "http.har: the decoded body shows the label, and the Bearer header is redacted" \
-  'grep -qF "token=$label" "$bundle/http.har" && grep -qF "Bearer [REDACTED]" "$bundle/http.har" && ! grep -q "\"encoding\": \"base64\"" "$bundle/http.har"'
+assert "http.har: the decoded body shows the label" \
+  'grep -qF "token=$label" "$bundle/http.har" && ! grep -q "\"encoding\": \"base64\"" "$bundle/http.har"'
+assert "http.har and every pubsub.jsonl line parse as JSON" 'json_files_parse'
+assert "http.har: Bearer, Basic, API-key, Cookie, Set-Cookie, every cookie, and the token query pair are [REDACTED]" \
+  '[ "$(har_pair_check)" = ok ]'
+assert "the quoted Vault value has its label in the JSON body and in the JSON Pub/Sub message" \
+  'grep -qF "$quoted_label" "$bundle/http.har" && grep -qF "$quoted_label" "$bundle/pubsub.jsonl"'
 assert "pubsub.jsonl: the decoded message shows the label" \
   'grep -qF "$label" "$bundle/pubsub.jsonl" && ! grep -q data_b64 "$bundle/pubsub.jsonl"'
 assert "storage.json lists the bucket and the object name" \
@@ -250,14 +304,15 @@ assert "the recorder runs again after the collect, on the host port of the new p
 assert "no log holds a Compose warning" '! grep -rq "level=warning" "$bundle/logs" && ! grep -q "level=warning" <<< "$logs_out"'
 
 echo "== ruling R90: the scan is the last wall"
-run env WSTACK_TEST_SKIP_REDACT=1 bash "$collect_sh" "$stack_id" "$work_dir/bundle-ignored" "$work_dir/results.json"
+run env -u WSTACK_TEST WSTACK_TEST_SKIP_REDACT=1 bash "$collect_sh" "$stack_id" "$work_dir/bundle-ignored" \
+  "$work_dir/results.json"
 assert "outside test mode, WSTACK_TEST_SKIP_REDACT is ignored: exit 0 and a clean bundle" \
   '[ "$status" = 0 ] && grep -qF "$label" "$work_dir/bundle-ignored/logs/worker-a.log" && ! grep -rqF "$secret" "$work_dir/bundle-ignored"'
 run env WSTACK_TEST=1 WSTACK_TEST_SKIP_REDACT=1 bash "$collect_sh" "$stack_id" "$work_dir/bundle-leak" "$work_dir/results.json"
 assert "with the redact step off, the scan deletes the bundle and the script exits 1" \
   '[ "$status" = 1 ] && [ ! -e "$work_dir/bundle-leak" ] && grep -q "bundle is deleted" <<< "$out"'
-assert "no output line holds the secret, its base64 form, or the bearer value" \
-  '! grep -qF -e "$secret" -e "$secret_b64" -e "$bearer" "$outputs"'
+assert "no output line holds a made-up value" \
+  '! grep -qF "${leak_args[@]}" "$outputs"'
 
 echo "== down"
 run bash "$up_sh" "$stack_id" --down

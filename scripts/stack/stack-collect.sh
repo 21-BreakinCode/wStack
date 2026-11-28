@@ -3,7 +3,8 @@
 # Writes the evidence bundle of one run (spec section 12, rulings R87-R92). It first stops the recorder gracefully and
 # starts it again, because mitmproxy writes the HAR only on a graceful stop (spike S-b). Each file then goes through
 # the redact step in the tools container: logs/<app>.log, logs/<file stem>.<scenario>/<app>.log for each scenario
-# window, http.har, pubsub.jsonl, storage.json, resolver.log, commits.json, and versions.json. The last step scans the
+# window, http.har, pubsub.jsonl, storage.json, resolver.log, commits.json, and versions.json. http.har and
+# pubsub.jsonl are redacted as JSON, string by string, so they always parse (ruling R95). The last step scans the
 # bundle for every secret form. A scan hit or any failure deletes the bundle folder, so nothing uploads. The bundle
 # folder must be new or empty. The output holds step names, counts, and bundle file paths only.
 # Exit 0 a clean bundle, 1 a Docker error, a failed step, or a scan hit (the bundle is deleted), 2 bad call.
@@ -56,20 +57,22 @@ while IFS=$'\t' read -r folder since until; do
 done <<< "$windows"
 echo "stack-collect: wrote the logs of ${#apps[@]} apps and $window_count scenario windows"
 
-redact_step http.har none python -I /scripts/stack/stack_collect.py har /render/recorder/http.har </dev/null \
+# http.har and pubsub.jsonl: stack_collect.py redacts them as JSON (ruling R95)
+redact_step http.har none json python -I /scripts/stack/stack_collect.py har /render/recorder/http.har </dev/null \
   || step_failed http.har
-redact_step pubsub.jsonl none python -I /scripts/stack/stack_collect.py taps /render/taps/messages.jsonl </dev/null \
-  || step_failed pubsub.jsonl
+redact_step pubsub.jsonl none json python -I /scripts/stack/stack_collect.py taps /render/taps/messages.jsonl \
+  </dev/null || step_failed pubsub.jsonl
 gcs_host="$(sed -n 's/^WSTACK_GCS_HOST=//p' "$compose_dir/env")"
-redact_step storage.json "$network" python -I /scripts/stack/stack_collect.py storage "$gcs_host" </dev/null \
+redact_step storage.json "$network" text python -I /scripts/stack/stack_collect.py storage "$gcs_host" </dev/null \
   || step_failed storage.json
-evidence_compose logs --no-color resolver </dev/null 2>&1 | redact_step resolver.log none cat \
+evidence_compose logs --no-color resolver </dev/null 2>&1 | redact_step resolver.log none text cat \
   || step_failed resolver.log
-python3 "$collect_py" commits "$state_dir/plan.json" | redact_step commits.json none cat || step_failed commits.json
+python3 "$collect_py" commits "$state_dir/plan.json" | redact_step commits.json none text cat \
+  || step_failed commits.json
 docker_version="$(docker version --format '{{.Server.Version}}' 2>/dev/null)" || step_failed "docker version"
 compose_version="$(docker compose version --short 2>/dev/null)" || step_failed "compose version"
 python3 "$collect_py" versions "$script_dir/images.json" "$docker_version" "$compose_version" \
-  | redact_step versions.json none cat || step_failed versions.json
+  | redact_step versions.json none text cat || step_failed versions.json
 echo "stack-collect: wrote http.har, pubsub.jsonl, storage.json, resolver.log, commits.json, and versions.json"
 
 # The scan prints file names and a count, never a form. Any exit but 0 is not clean (Task 23: 2 is an error).

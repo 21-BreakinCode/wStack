@@ -15,10 +15,20 @@ import base64, copy, json, os, subprocess, sys, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 stack_dir, work_dir = sys.argv[1:3]
 sys.path.insert(0, stack_dir)
-from stack_collect import commits, decode_har, decode_tap_line, storage_listing, windows
+from stack_collect import commits, decode_har, decode_tap_line, redact_evidence, secret_names, storage_listing, windows
+from stack_redact import load_secrets, scan_bundle
+from stack_render import secret_forms
 
 SECRET = "made-up-T0ken-value-42"
+QUOTED = 'made-up"Pa\\ss&word-31'  # a Vault value with a quote, a backslash, and an ampersand
+TOKEN_LABEL, QUOTED_LABEL = "[vault:secret/worker-a#token]", "[vault:secret/worker-a#password]"
 CLI = [sys.executable, "-I", f"{stack_dir}/stack_collect.py"]
+secrets_path = os.path.join(work_dir, "secrets.list")
+with open(secrets_path, "w", encoding="utf-8", newline="") as handle:
+    handle.write("".join(f"{label[1:-1]}\t{form}\n" for value, label in ((SECRET, TOKEN_LABEL), (QUOTED, QUOTED_LABEL))
+                         for form in sorted(secret_forms(value))))
+secrets = load_secrets(secrets_path)
+names = secret_names()
 
 
 def check(label, condition):
@@ -161,23 +171,101 @@ check("the storage command prints the listing as JSON",
       lambda: storage_cli.returncode == 0 and json.loads(storage_cli.stdout)["videos-out"] == [])
 server.shutdown()
 
+# R95: JSON-aware redaction of the HAR and the tap lines
+with open(f"{stack_dir}/../redact-log.sh", encoding="utf-8") as handle:
+    name_line = [line for line in handle if line.startswith("secret_names='")][0].strip()
+check("the name list is the secret_names line of redact-log.sh",
+      lambda: names.pattern == "(?:" + name_line[len("secret_names='"):-1] + ")")
+check("the name list matches the secret header names and not the plain ones",
+      lambda: all(names.fullmatch(name) for name in ("Authorization", "X-Api-Key", "Cookie", "access_token", "password"))
+      and not any(names.fullmatch(name) for name in ("Content-Type", "Accept", "page", "Referer")))
+PAIR_VALUES = ("made-up-api-key-0x77", "made-up-session-id-88", "made-up-set-cookie-99", "made-up-query-token-55",
+               "made-up-form-pass-44", b64(b"made-up-user:made-up-pass-66"))
+go_escaped = json.dumps(QUOTED)[1:-1].replace("&", "\\u0026")  # the Go encoding/json form of the value
+pair_har = {"log": {"entries": [
+    {"request": {"url": "http://recorder:18001/json?token=made-up-query-token-55&page=2",
+                 "headers": [{"name": "Authorization", "value": "Basic " + PAIR_VALUES[5]},
+                             {"name": "X-Api-Key", "value": PAIR_VALUES[0]},
+                             {"name": "Cookie", "value": "session=" + PAIR_VALUES[1]},
+                             {"name": "Content-Type", "value": "application/x-www-form-urlencoded"},
+                             {"name": "Referer", "value": "http://example.invalid/?token=" + PAIR_VALUES[3]}],
+                 "cookies": [{"name": "session", "value": PAIR_VALUES[1]}],
+                 "queryString": [{"name": "token", "value": PAIR_VALUES[3]}, {"name": "page", "value": "2"}],
+                 "postData": {"text": f"password={PAIR_VALUES[4]}&user=a",
+                              "params": [{"name": "password", "value": PAIR_VALUES[4]}, {"name": "user", "value": "a"}]}},
+     "response": {"headers": [{"name": "Set-Cookie", "value": f"sid={PAIR_VALUES[2]}; Path=/"},
+                              {"name": "Content-Type", "value": "application/json"}],
+                  "cookies": [{"name": "sid", "value": PAIR_VALUES[2], "path": "/"}],
+                  "content": {"text": json.dumps({"password": QUOTED, "note": "missing token: please log in",
+                                                  "inner": json.dumps({"password": QUOTED})})}}},
+    {"response": {"content": {"text": '{"go": "' + go_escaped + '"}'}}},
+]}}
+pair_before = copy.deepcopy(pair_har)
+redacted = redact_evidence(pair_har, secrets, names)
+request, response = redacted["log"]["entries"][0]["request"], redacted["log"]["entries"][0]["response"]
+
+
+def pair(pairs, name):
+    return [item["value"] for item in pairs if item["name"] == name][0]
+
+
+check("Basic credentials, the API-key header, and the Cookie header are [REDACTED]",
+      lambda: [pair(request["headers"], name) for name in ("Authorization", "X-Api-Key", "Cookie")] == ["[REDACTED]"] * 3)
+check("every cookie, the Set-Cookie header, the token query pair, and the password form pair are [REDACTED]",
+      lambda: {request["cookies"][0]["value"], response["cookies"][0]["value"], pair(response["headers"], "Set-Cookie"),
+               pair(request["queryString"], "token"), pair(request["postData"]["params"], "password")} == {"[REDACTED]"})
+check("plain pairs stay", lambda: (pair(request["headers"], "Content-Type"), pair(request["queryString"], "page"),
+                                   pair(request["postData"]["params"], "user")) == (pair_before["log"]["entries"][0]
+                                   ["request"]["headers"][3]["value"], "2", "a"))
+check("a pair value is also replaced in the URL, another header, and the form text",
+      lambda: request["url"] == "http://recorder:18001/json?token=[REDACTED]&page=2"
+      and pair(request["headers"], "Referer").endswith("token=[REDACTED]")
+      and request["postData"]["text"] == "password=[REDACTED]&user=a")
+body = json.loads(response["content"]["text"])
+check("a Vault value with a quote, a backslash, and an ampersand in a JSON body gets its label",
+      lambda: body["password"] == QUOTED_LABEL)
+check("a JSON text inside a JSON body (the value escaped twice in the body) is redacted at its own level",
+      lambda: json.loads(body["inner"])["password"] == QUOTED_LABEL)
+check("a body in the Go JSON encoding is redacted",
+      lambda: json.loads(redacted["log"]["entries"][1]["response"]["content"]["text"])["go"] == QUOTED_LABEL)
+check("a body with 'token:' in a string keeps its text and the HAR stays JSON",
+      lambda: body["note"] == "missing token: please log in" and json.loads(json.dumps(redacted, indent=2)) == redacted)
+check("redact_evidence does not change its input", lambda: pair_har == pair_before)
+os.makedirs(os.path.join(work_dir, "scan"))
+with open(os.path.join(work_dir, "scan", "http.har"), "w") as handle:
+    json.dump(redacted, handle, indent=2)
+har_text = json.dumps(redacted, indent=2)
+check("the redacted HAR holds no made-up value at any escape level, and the scan is clean",
+      lambda: not any(value in har_text for value in PAIR_VALUES + (SECRET, "word-31", "made-up-user"))
+      and scan_bundle(os.path.join(work_dir, "scan"), secrets) == [])
+message = {"order": 2, "password": QUOTED, "note": "token: abc", "inner": json.dumps({"password": QUOTED})}
+tap_out = redact_evidence(decode_tap_line({**tap_line, "data_b64": b64(json.dumps(message).encode())}), secrets, names)
+check("a Vault value with a quote, a backslash, and an ampersand in a JSON Pub/Sub message gets its label",
+      lambda: json.loads(tap_out["data"]) == {**message, "password": QUOTED_LABEL,
+                                              "inner": json.dumps({"password": QUOTED_LABEL})}
+      and "word-31" not in json.dumps(tap_out) and json.loads(json.dumps(tap_out)) == tap_out)
+check("a Pub/Sub message that is not JSON gets the value redaction",
+      lambda: redact_evidence({"data": f"plain {SECRET} text"}, secrets, names)["data"] == f"plain {TOKEN_LABEL} text")
+
 # the command line
 har_path, taps_path = os.path.join(work_dir, "http.har"), os.path.join(work_dir, "messages.jsonl")
 with open(har_path, "w") as handle:
     json.dump(har, handle)
 with open(taps_path, "w") as handle:
     handle.write(json.dumps(tap_line) + "\n" + json.dumps({**tap_line, "data_b64": b64(b"second")}) + "\n")
-har_cli = subprocess.run(CLI + ["har", har_path], capture_output=True, text=True)
-check("the har command prints the decoded HAR",
-      lambda: har_cli.returncode == 0 and json.loads(har_cli.stdout) == decoded)
-taps_cli = subprocess.run(CLI + ["taps", taps_path], capture_output=True, text=True)
-check("the taps command prints one decoded line per message",
-      lambda: [json.loads(line)["data"] for line in taps_cli.stdout.splitlines()] == [decoded_line["data"], "second"])
+har_cli = subprocess.run(CLI + ["har", har_path, secrets_path], capture_output=True, text=True)
+check("the har command prints the decoded and redacted HAR",
+      lambda: har_cli.returncode == 0 and json.loads(har_cli.stdout) == redact_evidence(decoded, secrets, names)
+      and f"token={TOKEN_LABEL}" in json.loads(har_cli.stdout)["log"]["entries"][0]["response"]["content"]["text"])
+taps_cli = subprocess.run(CLI + ["taps", taps_path, secrets_path], capture_output=True, text=True)
+check("the taps command prints one decoded and redacted line per message",
+      lambda: [json.loads(json.loads(taps_cli.stdout.splitlines()[0])["data"])["token"],
+               json.loads(taps_cli.stdout.splitlines()[1])["data"]] == [TOKEN_LABEL, "second"])
 missing = subprocess.run(CLI + ["taps", os.path.join(work_dir, "none.jsonl")], capture_output=True, text=True)
 check("no tap file prints nothing and exits 0", lambda: missing.returncode == 0 and missing.stdout == "")
 with open(taps_path, "w") as handle:
     handle.write('{"data_b64": "not json ' + SECRET + "\n")
-broken = subprocess.run(CLI + ["taps", taps_path], capture_output=True, text=True)
+broken = subprocess.run(CLI + ["taps", taps_path, secrets_path], capture_output=True, text=True)
 check("a broken input exits 1 with one fixed line and no content",
       lambda: broken.returncode == 1 and broken.stderr == "stack-collect: taps failed\n" and SECRET not in broken.stdout)
 no_har = subprocess.run(CLI + ["har", os.path.join(work_dir, "none.har")], capture_output=True, text=True)
@@ -205,7 +293,7 @@ while IFS= read -r line; do
     *) echo "$line" ;;
   esac
 done <<< "$check_out"
-assert "the driver ran 30 checks" '[ "$(printf "%s\n" "$check_out" | grep -c "^PASS\|^FAIL")" = 30 ]'
+assert "the driver ran 44 checks" '[ "$(printf "%s\n" "$check_out" | grep -c "^PASS\|^FAIL")" = 44 ]'
 
 echo "== bad calls (no Docker)"
 export HOME="$work_dir/home"
