@@ -1,11 +1,15 @@
-"""Tree approval records (spec section 5): list the trees without a valid record.
+"""Approval records: the trees without a valid record (spec section 5), and the approved substitution tables
+(spec section 8).
 
-Only scripts/stack-confirm-tree.sh writes a record, because the guard asks before it runs.
-This module has no write path.
+Only scripts/stack-confirm-tree.sh and scripts/stack-confirm-subs.sh write a record, because the guard asks
+before they run. This module has no write path.
+
+usage: stack_records.py subs-approved <stack id> <sha256>  (exit 0 approved, 1 not approved, 2 bad call)
 """
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 
@@ -14,6 +18,7 @@ from stack_state import state_dir, tree_record_name  # noqa: E402
 from stack_trees import _git  # noqa: E402
 
 TASK_ENDED_STATUSES = ("delivered", "cancelled")
+SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
 def _approval_entries(plan: dict) -> list:
@@ -112,3 +117,20 @@ def missing_trees(plan: dict, task_id=None, task_dir=None) -> list:
         if reason:
             missing.append((tree, reason))
     return missing
+
+
+def subs_approved(stack_id: str, sha: str) -> bool:
+    """True when the user approved the table with this sha256: confirmed/subs-<sha> is a regular file.
+    The sha must be lower case, because macOS file names ignore case."""
+    return bool(SHA256.fullmatch(sha)) and (state_dir(stack_id) / "confirmed" / f"subs-{sha}").is_file()
+
+
+def main(argv: list) -> int:
+    if len(argv) != 3 or argv[0] != "subs-approved":
+        print("usage: stack_records.py subs-approved <stack id> <sha256>", file=sys.stderr)
+        return 2
+    return 0 if subs_approved(argv[1], argv[2]) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

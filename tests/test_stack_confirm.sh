@@ -150,4 +150,61 @@ tree_record="$confirmed/$(python3 "$repo_root/scripts/stack/stack_state.py" tree
 rm "$tree_record"
 python3 "$repo_root/scripts/stack/stack_records.py" confirm "$stack_id" "$tree" >/dev/null 2>&1 || true
 assert "stack_records.py confirm writes no record" '[ ! -e "$tree_record" ]'
+
+# Substitution approval (spec section 8, rulings R35 and R36)
+confirm_subs_sh="$repo_root/scripts/stack-confirm-subs.sh"
+table_file="$HOME/.wstack/stacks/$stack_id/substitutions.md"
+write_table() {  # <gap text>: a made-up table file, then table_sha is its sha256
+  printf 'Table hash: %064d\n\n| service | remote resource | status | local substitute | known gaps |\n|---|---|---|---|---|\n| worker-a | vault:secret/a#bucket | replaced | fake-gcs-server | %s |\n' 0 "$1" > "$table_file"
+  table_sha="$(shasum -a 256 "$table_file")"; table_sha="${table_sha%% *}"
+}
+run_subs() {  # sets out, err, status
+  status=0
+  out="$("$BASH" "$confirm_subs_sh" "$@" 2>"$work_dir/err")" || status=$?
+  err="$(cat "$work_dir/err")"
+}
+subs_approved() {  # <stack id> <sha>: True or False from stack_records.subs_approved
+  python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from stack_records import subs_approved; print(subs_approved(*sys.argv[2:]))' \
+    "$repo_root/scripts/stack" "$@"
+}
+cli_status() {  # <args...>: the exit code of stack_records.py subs-approved
+  local cli_exit=0
+  python3 "$repo_root/scripts/stack/stack_records.py" subs-approved "$@" >/dev/null 2>&1 || cli_exit=$?
+  echo "$cli_exit"
+}
+write_table "no IAM"
+assert "subs_approved is false before the approval" '[ "$(subs_approved "$stack_id" "$table_sha")" = False ]'
+assert "subs-approved CLI exits 1 before the approval" '[ "$(cli_status "$stack_id" "$table_sha")" = 1 ]'
+run_subs "$stack_id" "$table_sha"
+assert "confirm subs exits 0" '[ "$status" = 0 ]'
+assert "confirm subs prints one line with the record path, no table row" '[ "$out" = "$confirmed/subs-$table_sha" ]'
+assert "the subs record holds the approval time in UTC" '[[ "$(cat "$confirmed/subs-$table_sha")" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]'
+assert "subs_approved is true after the approval" '[ "$(subs_approved "$stack_id" "$table_sha")" = True ]'
+assert "subs-approved CLI exits 0 after the approval" '[ "$(cli_status "$stack_id" "$table_sha")" = 0 ]'
+approved_sha="$table_sha"
+upper_sha="$(printf '%s' "$approved_sha" | tr a-f A-F)"
+assert "subs_approved is false for the upper case sha (macOS file names ignore case)" '[ "$(subs_approved "$stack_id" "$upper_sha")" = False ]'
+mkdir "$confirmed/subs-$(printf '%064d' 1)"
+assert "subs_approved is false for a folder" '[ "$(subs_approved "$stack_id" "$(printf "%064d" 1)")" = False ]'
+assert "subs-approved CLI with a missing argument exits 2" '[ "$(cli_status "$stack_id")" = 2 ]'
+
+# Bad subs calls: exit 2
+run_subs "../$stack_id" "$approved_sha"
+assert "subs: a stack id with a path part exits 2" '[ "$status" = 2 ]'
+run_subs "$stack_id" "$upper_sha"
+assert "subs: an upper case sha exits 2" '[ "$status" = 2 ]'
+run_subs "$stack_id" "${approved_sha:0:63}"
+assert "subs: a sha of 63 characters exits 2" '[ "$status" = 2 ]'
+run_subs "$stack_id"
+assert "subs: a missing argument exits 2" '[ "$status" = 2 ]'
+run_subs example-service-00000000 "$approved_sha"
+assert "subs: a stack with no substitutions.md exits 2" '[ "$status" = 2 ] && [[ "$err" == *substitutions.md* ]]'
+write_table "no IAM, anonymous credentials"
+changed_sha="$table_sha"
+write_table "no IAM, a different ack deadline"
+run_subs "$stack_id" "$changed_sha"
+assert "subs: a changed file exits 2" '[ "$status" = 2 ]'
+assert "subs: the refusal is one line that names both hashes" '[[ "$err" == *"$changed_sha"* && "$err" == *"$table_sha"* ]] && [ "$(printf "%s\n" "$err" | wc -l | tr -d " ")" = 1 ]'
+assert "subs: a changed file writes no record" '[ ! -e "$confirmed/subs-$changed_sha" ] && [ ! -e "$confirmed/subs-$table_sha" ]'
+assert "subs: only the approved record and the test folder exist" '[ "$(ls "$confirmed" | grep -c "^subs-")" = 2 ]'
 finish

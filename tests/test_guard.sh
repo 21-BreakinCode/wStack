@@ -285,6 +285,72 @@ check ask  'tee ~/.wstack/stacks/a/confirmed/t stack-confirm-subs.sh'
 check ask  'stack-confirm-subs.sh x `cp /etc/hosts ~/.wstack/stacks/a/confirmed/z`'
 check ask  'stack-confirm-subs.sh x $(cp a ~/.wstack/stacks/a/confirmed/z)'
 
+# Rule 2: substitution approval (spec section 8, rulings R32-R34). The prompt shows 9 lines (spike S-h).
+subs_file="$HOME/.wstack/stacks/$stack_id/substitutions.md"
+write_subs_table() {  # <data rows> [<cell text>]: a made-up table, then subs_sha is its sha256
+  local n
+  { printf 'Table hash: %064d\n\n' 0
+    printf '| service | remote resource | status | local substitute | known gaps |\n|---|---|---|---|---|\n'
+    for n in $(seq -w 1 "$1"); do printf '| worker-a | key.%s | replaced | stub | gap %s%s |\n' "$n" "$n" "${2-}"; done
+  } > "$subs_file"
+  subs_sha="$(shasum -a 256 "$subs_file")"; subs_sha="${subs_sha%% *}"
+}
+mismatch_reason="wStack: table file does not match the hash"
+write_subs_table 12
+subs_reason="wStack stack $stack_id: approve these substitutions ($subs_sha), full table: $subs_file"
+for n in 01 02 03 04 05 06 07 08 09; do subs_reason+=$'\n'"| worker-a | key.$n | replaced | stub | gap $n |"; done
+subs_reason+=$'\n'"(+3 more rows in the file)"
+subs_call="bash scripts/stack-confirm-subs.sh $stack_id $subs_sha"
+assert "rule 2: ask" '[ "$(decide "$subs_call")" = "ask" ]'
+assert "rule 2: the approve line, the first 9 data rows, and the more line" '[ "$(guard_reason "$subs_call")" = "$subs_reason" ]'
+assert "rule 2: 12 data rows give 11 reason lines" '[ "$(guard_reason "$subs_call" | wc -l | tr -d " ")" = 11 ]'
+# R32: each spelling that rule 5 exempts asks with rule 2: one per command_prefix word, and quoted paths.
+for spelling in "X=1 stack-confirm-subs.sh" "env stack-confirm-subs.sh" "command stack-confirm-subs.sh" \
+  "sudo stack-confirm-subs.sh" "nice stack-confirm-subs.sh" "time stack-confirm-subs.sh" "exec stack-confirm-subs.sh" \
+  "eval stack-confirm-subs.sh" "{ stack-confirm-subs.sh" "! stack-confirm-subs.sh" "bash ./scripts/stack-confirm-subs.sh" \
+  "sh scripts/stack-confirm-subs.sh" "zsh /p/scripts/stack-confirm-subs.sh" "bash \"/p/scripts/stack-confirm-subs.sh\"" \
+  "'/p/scripts/stack-confirm-subs.sh'" "env X=1 command \"./stack-confirm-subs.sh\"" "if true; then stack-confirm-subs.sh" \
+  "for i in 1; do stack-confirm-subs.sh" "if false; then :; else stack-confirm-subs.sh"; do
+  cmd="$spelling $stack_id $subs_sha"
+  assert "rule 2: $cmd: the table reason" '[ "$(guard_reason "$cmd")" = "$subs_reason" ]'
+  cmd="$spelling x ~/.wstack/stacks/x/confirmed/subs-1"
+  assert "rule 2: $cmd: exempt from rule 5, asked by rule 2" '[ "$(guard_reason "$cmd")" = "$mismatch_reason" ]'
+done
+for cmd in "bash -c 'stack-confirm-subs.sh $stack_id $subs_sha'" "sh -c \"stack-confirm-subs.sh $stack_id $subs_sha\"" \
+  "bash -c 'stack-confirm-subs.sh x ~/.wstack/stacks/x/confirmed/subs-1'" \
+  "X=/p/stack-confirm-subs.sh cp f ~/.wstack/stacks/x/confirmed/subs-1"; do
+  assert "rule 2: $cmd: asks with the mismatch reason" '[ "$(guard_reason "$cmd")" = "$mismatch_reason" ]'
+done
+# R34: every other case asks with the mismatch reason.
+for cmd in "bash scripts/stack-confirm-subs.sh $stack_id $(printf '%064d' 0)" \
+  "bash scripts/stack-confirm-subs.sh $stack_id $(printf '%s' "$subs_sha" | tr a-f A-F)" \
+  "bash scripts/stack-confirm-subs.sh no-such-stack $subs_sha" \
+  "bash scripts/stack-confirm-subs.sh $stack_id/. $subs_sha" \
+  "bash scripts/stack-confirm-subs.sh $stack_id" "bash scripts/stack-confirm-subs.sh" \
+  "bash scripts/stack-confirm-subs.sh $stack_id $subs_sha extra" \
+  "bash -c 'stack-confirm-subs.sh x y' /p/stack-confirm-subs.sh $stack_id $subs_sha" \
+  "bash -c '\"\$0\" \"\$X\" \"\$Y\"' /p/stack-confirm-subs.sh $stack_id $subs_sha" \
+  "bash scripts/stack-confirm-subs.sh \$ID $subs_sha"; do
+  assert "rule 2: $cmd: asks with the mismatch reason" '[ "$(decide "$cmd")" = "ask" ] && [ "$(guard_reason "$cmd")" = "$mismatch_reason" ]'
+done
+old_subs_call="$subs_call"
+write_subs_table 12 ", changed"
+assert "rule 2: a changed file gives the mismatch reason" '[ "$(guard_reason "$old_subs_call")" = "$mismatch_reason" ]'
+# Other reasons come first, so the 9 visible lines never hide them.
+write_subs_table 12
+assert "rule 2 with a merge: the merge text comes first" '[ "$(guard_reason "$subs_call && gh pr merge 1")" = "wStack guard: a pull request merge. This step cannot be undone."$'"'"'\n'"'"'"$subs_reason" ]'
+cmd="$subs_call; echo x > ~/.wstack/stacks/a/confirmed/subs-1"
+assert "rule 2 with a record write: the rule 5 reason comes first" '[ "$(guard_reason "$cmd")" = "$records_reason"$'"'"'\n'"'"'"$subs_reason" ]'
+cmd="bash scripts/stack-confirm-tree.sh $stack_id \"$stack_tree\" && $subs_call"
+assert "rule 2 with rule 1: both reasons" '[ "$(guard_reason "$cmd")" = "$tree_reason"$'"'"'\n'"'"'"$subs_reason" ]'
+write_subs_table 9
+cmd="bash scripts/stack-confirm-subs.sh $stack_id $subs_sha"
+assert "rule 2: 9 data rows give 10 lines and no more line" '[ "$(guard_reason "$cmd" | wc -l | tr -d " ")" = 10 ] && [[ "$(guard_reason "$cmd")" != *"more rows"* ]]'
+write_subs_table 1 $'\033[1A\033[2K'
+cmd="bash scripts/stack-confirm-subs.sh $stack_id $subs_sha"
+assert "rule 2: a control character in a row shows as a space" '[[ "$(guard_reason "$cmd")" == *"| gap 1 [1A [2K |" ]]'
+check pass 'cat -n scripts/stack-confirm-subs.sh'
+
 # Rule 6: raw Docker output while a stack is up. The rule 1 plan above has no status.
 check pass 'docker logs abc'
 up_plan="$HOME/.wstack/stacks/up-stack/plan.json"

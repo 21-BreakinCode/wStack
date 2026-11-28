@@ -212,6 +212,37 @@ tree_approval_reason() {  # <segment>
   printf '%s\n' "$reason_text"
 }
 
+# Rule 2 (spec section 8, rulings R33 and R34): the reason for a substitution table approval. Reads the table file only.
+subs_approval_reason() {  # <segment>
+  local word stack_id sha table_file table_text digest line rows=0 seen_script=0
+  local -a words=() args=()
+  local mismatch="wStack: table file does not match the hash"
+  while IFS= read -r word; do words+=("$word"); done < <(printf '%s\n' "$1" | xargs printf '%s\n' 2>/dev/null || true)
+  for word in ${words[@]+"${words[@]}"}; do
+    if [ "$seen_script" = 1 ]; then args+=("$word"); elif [ "${word##*/}" = "stack-confirm-subs.sh" ]; then seen_script=1; fi
+  done
+  stack_id="${args[0]-}" sha="${args[1]-}"
+  table_file="$HOME/.wstack/stacks/$stack_id/substitutions.md"
+  # Rows show only for one plain call in command position, so the words read here are the words the script gets.
+  if [ "${#args[@]}" != 2 ] || [[ ! "$1" =~ $subs_script_call || "$1" == *stack-confirm-subs.sh*stack-confirm-subs.sh* ]] \
+    || [[ ! "$stack_id" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || [ ! -f "$table_file" ]; then
+    echo "$mismatch"; return 0
+  fi
+  # One read for the hash and the rows. The x keeps the trailing new lines that $( ) drops.
+  table_text="$(cat "$table_file" && printf x)" || { echo "$mismatch"; return 0; }
+  table_text="${table_text%x}"
+  digest="$(printf '%s' "$table_text" | shasum -a 256 2>/dev/null || true)"
+  [ "$digest" = "$sha  -" ] || { echo "$mismatch"; return 0; }
+  printf '%s\n' "wStack stack $stack_id: approve these substitutions ($sha), full table: $table_file"
+  # The prompt shows 9 lines (spike S-h). Rows 1 and 2 are the header and the separator.
+  while IFS= read -r line; do
+    [[ "$line" == "|"* ]] || continue
+    rows=$((rows + 1))
+    [ "$rows" -lt 3 ] || [ "$rows" -gt 11 ] || printf '%s\n' "${line//[[:cntrl:]]/ }"
+  done <<< "$table_text"
+  [ "$rows" -le 11 ] || printf '%s\n' "(+$((rows - 11)) more rows in the file)"
+}
+
 switches_to_default=0
 separated="${command_text//[&|;()<>]/$'\n'}"
 # The exemption holds only when every segment reads: text in one segment can reach another through a pipe or a loop variable.
@@ -222,14 +253,18 @@ if [ "$exemption_allowed" = 1 ]; then
   done <<< "$separated"
   [ "$exemption_allowed" = 0 ] || exit 0
 fi
-stack_reasons=""
+# An approval script in command position. Rule 5 exempts such a segment. Rule 2 shows table rows only for it.
+script_call_start="^[[:space:]]*${command_prefix}${optional_quote}([^[:space:]]*/)?stack-confirm-"
+approval_script_call="${script_call_start}(tree|subs)\.sh${optional_quote}([[:space:]]|$)"
+subs_script_call="${script_call_start}subs\.sh${optional_quote}([[:space:]]|$)"
+# Rule 2 triggers on the name anywhere, so every segment that rule 5 exempts as a subs call asks (ruling R32).
+stack_reasons="" subs_reasons=""
 while IFS= read -r segment; do
-  [[ "$segment" =~ ${start}[^[:space:]]*stack-confirm-tree\.sh${optional_quote}([[:space:]]|$) ]] || continue
-  stack_reasons+="$(tree_approval_reason "$segment")"$'\n'
+  [[ "$segment" =~ ${start}[^[:space:]]*stack-confirm-tree\.sh${optional_quote}([[:space:]]|$) ]] && stack_reasons+="$(tree_approval_reason "$segment")"$'\n'
+  [[ "$segment" =~ ${start}[^[:space:]]*stack-confirm-subs\.sh${optional_quote}([[:space:]]|$) ]] && subs_reasons+="$(subs_approval_reason "$segment")"$'\n'
 done <<< "$separated"
 # Rule 5: a command that names the record folder outside the approval scripts.
 # Rule 6 (spec section 12, ruling R15): raw Docker output while a stack is up. Global flags count, as for cf.
-approval_script_call="^[[:space:]]*${command_prefix}${optional_quote}([^[:space:]]*/)?stack-confirm-(tree|subs)\.sh${optional_quote}([[:space:]]|$)"
 docker_word="${cf_flags}${space}${optional_quote}"
 raw_docker_command="${start}docker(${docker_word}(container|compose)${optional_quote}|-compose)?${docker_word}(logs|exec|cp|inspect|attach)${optional_quote}([^[:alnum:]_-]|$)"
 compose_run_command="${start}docker(${docker_word}compose${optional_quote}|-compose)${docker_word}run${optional_quote}([^[:alnum:]_-]|$)"
@@ -255,8 +290,10 @@ while IFS= read -r segment; do
   [ -z "$reason" ] || break
 done <<< "$separated"
 
-if [ -n "$stack_reasons" ]; then  # stack rules (1, 5, 6) show their own reasons, and any other risk in the same command
-  [ -z "$reason" ] || stack_reasons+="wStack guard: $reason. This step cannot be undone."
+if [ -n "$stack_reasons$subs_reasons" ]; then  # stack rules (1, 2, 5, 6) show their own reasons, and any other risk
+  [ -z "$reason" ] || stack_reasons+="wStack guard: $reason. This step cannot be undone."$'\n'
+  # Rule 2 comes last: the prompt shows 9 lines (spike S-h), so its table rows never hide another reason.
+  stack_reasons+="$subs_reasons"
   jq -cn --arg reason "${stack_reasons%$'\n'}" \
     '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: $reason}}'
   exit 0
