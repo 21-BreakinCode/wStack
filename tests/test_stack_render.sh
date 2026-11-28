@@ -285,6 +285,14 @@ assert "secrets.list holds the URL-encoded form" \
   'grep -qxF "$(printf "%s\t%s" "vault:secret/acme/chat#cert" "${cert_line_one}%0A${cert_line_two}%0A")" "$render_dir/secrets.list"'
 assert "secrets.list holds the JSON-escaped form" \
   'grep -qxF "$(printf "%s\t%s" "vault:secret/acme/chat#cert" "${cert_line_one}\\n${cert_line_two}\\n")" "$render_dir/secrets.list"'
+# forms_of <value>: the secret forms of one value, one per line, as the render builds them
+forms_of() { python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from stack_render import secret_forms
+print("\n".join(sorted(secret_forms(sys.argv[2]))))' "$repo_root/scripts/stack" "$1"; }
+go_escape_value='made-up"p&ss<w0rd>9'
+assert "a value with & and < has the Go JSON escape form, as Go encoding/json writes it" \
+  'forms_of "$go_escape_value" | grep -qxF '"'"'made-up\"p\u0026ss\u003cw0rd\u003e9'"'"
+assert "a value with & and < keeps its plain JSON-escaped form" \
+  'forms_of "$go_escape_value" | grep -qxF '"'"'made-up\"p&ss<w0rd>9'"'"
 assert "secrets.list holds each line of a multi-line value" \
   'grep -qxF "$(printf "%s\t%s" "vault:secret/acme/chat#cert" "$cert_line_two")" "$render_dir/secrets.list"'
 assert "secrets.list leaves out a value under 8 characters as a form of its own" \

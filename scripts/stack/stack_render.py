@@ -370,11 +370,12 @@ def _redacted_keys(keys: dict, redactable: list) -> dict:
 
 def secret_forms(value: str) -> set:
     """The value and each line of it with 8 or more characters, each raw (if one line), base64, JSON-escaped,
-    and URL-encoded."""
+    JSON-escaped as Go encoding/json writes it (& < > as escapes, other text as UTF-8), and URL-encoded."""
     texts = {text for text in [value] + [line.strip() for line in value.splitlines()] if len(text) >= MIN_SECRET_LENGTH}
     forms = set()
     for text in texts:
-        forms |= {base64.b64encode(text.encode()).decode(), json.dumps(text)[1:-1], urllib.parse.quote(text, safe="")}
+        forms |= {base64.b64encode(text.encode()).decode(), json.dumps(text)[1:-1], urllib.parse.quote(text, safe=""),
+                  json.dumps(text, ensure_ascii=False)[1:-1].translate(GO_JSON_ESCAPES)}
         if text.splitlines() == [text]:
             forms.add(text)
     return forms
