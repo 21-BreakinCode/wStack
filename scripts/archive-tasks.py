@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "han
 from obsidian_cli import ObsidianCliError, run_cli  # noqa: E402
 
 FINISHED_STATUSES = ("delivered", "cancelled")
+TASK_ID_PATTERN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z][a-z0-9-]{0,31}")  # task_id_ok in scripts/lib/task-dir.sh
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT)
 inside_moves = False  # a stop signal raises Stopped only while the moves of a task run
 held_stop_signals = []  # at other times the signal waits here, so a move back and its report finish
@@ -189,6 +190,7 @@ def main():
     parser.add_argument("--vault", required=True)
     parser.add_argument("--tasks-dir", required=True)
     parser.add_argument("--week", required=True)
+    parser.add_argument("--allowed-file", help="a file of task ids, one per line: every named id must be in it")
     parser.add_argument("task_ids", nargs="+")
     args = parser.parse_args()
     if not os.path.isabs(args.vault) or not os.path.isdir(args.vault):
@@ -201,8 +203,17 @@ def main():
     if not tasks_dir:
         sys.exit("archive-tasks: --tasks-dir must name a folder inside the vault")
     for task_id in args.task_ids:
-        if "/" in task_id or task_id in ("", ".", "..", "_archive"):
+        if not TASK_ID_PATTERN.fullmatch(task_id):
             sys.exit("archive-tasks: bad task id: %s" % task_id)
+    if args.allowed_file is not None:
+        try:
+            with open(args.allowed_file, encoding="utf-8") as allowed:
+                allowed_ids = {line.strip() for line in allowed}
+        except (OSError, ValueError) as unreadable:
+            sys.exit("archive-tasks: cannot read --allowed-file: %s" % unreadable)
+        for task_id in args.task_ids:
+            if task_id not in allowed_ids:
+                sys.exit("archive-tasks: task id not in --allowed-file: %s" % task_id)
 
     failure = precheck_failure(args.vault)
     if failure:

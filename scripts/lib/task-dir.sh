@@ -3,6 +3,17 @@
 # A task folder is <vault>/<tasks_dir>/<task_id>/, or <vault>/<tasks_dir>/_archive/<YYYY-Www>/<task_id>/ after the weekly retro archives it.
 set -euo pipefail
 
+# The one task id rule. scripts/archive-tasks.py holds the same pattern.
+task_id_ok() {  # <task_id>: return 0 for YYYY-MM-DD-<slug>
+  [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z][a-z0-9-]{0,31}$ ]]
+}
+slug_ok() {  # <slug>: return 0 for a lowercase letter, then at most 31 lowercase letters, digits, or dashes
+  [[ "$1" =~ ^[a-z][a-z0-9-]{0,31}$ ]]
+}
+slug_of() {  # <task_id>: print the slug, the part after the YYYY-MM-DD- date
+  printf '%s\n' "${1:11}"
+}
+
 task_dir_of() {  # <vault> <tasks_dir> <task_id>: print the folder (top level first, then the archive) and return 0, or print nothing and return 1
   [ -d "$1/$2/$3" ] && { printf '%s\n' "$1/$2/$3"; return 0; }
   # In zsh a glob with no match is a fatal error. The subshell keeps it from ending the caller's shell.

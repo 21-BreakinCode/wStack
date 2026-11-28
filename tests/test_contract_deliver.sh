@@ -206,4 +206,14 @@ run "$verify_draft" "$REPO" "$task" "$CONTRACT" "$task_id" "$evidence"
 assert "verify-draft fails the refs check on a bad cross-repo ref ($out)" '[ $rc = 1 ] && has_line "FAIL contract-refs" &&
   grep -q "^bad: acme-org/other@$other_commit:x.txt:9: " "$evidence/check-contract-refs.txt"'
 
+# A dot id builds the archive folder from the contract folder itself, and undo empties that folder.
+new_world; echo '# old plan' >"$folder/plan.md"
+run "$deliver" write "$task" "$CONTRACT" "$task_id"; keep_copy
+for bad_id in .. . a..b; do
+  for action in write undo; do
+    run "$deliver" "$action" "$task" "$CONTRACT" "$bad_id"
+    assert "$action refuses the task id $bad_id and changes nothing ($out)" '[ $rc = 1 ] && has_line "contract-deliver.sh: bad task_id: $bad_id" && same_as_copy'
+  done
+done
+
 finish

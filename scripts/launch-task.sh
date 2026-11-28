@@ -16,6 +16,7 @@ set -euo pipefail
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 source "$script_dir/lib/frontmatter.sh"
 source "$script_dir/lib/herdr.sh"
+source "$script_dir/lib/task-dir.sh"
 fail() { echo "launch-task: $1" >&2; exit "${2:-1}"; }
 cancel_and_fail() {  # <message> <exit code>
   fm_set "$task_dir/spec.md" status cancelled
@@ -59,7 +60,7 @@ if [ "${HERDR_ENV:-}" != 1 ]; then  # this session does the work in session_cwd
   session_cwd="$PWD"
   if [ -n "$repo_path" ] && { [ "$work_type" = code ] || [ "$work_type" = contract ]; }; then session_cwd="$repo_path"; fi
   if [ -n "$repo_path" ] && [ "$work_type" = code ]; then  # a worktree keeps two tasks in one repository apart
-    task_branch="wstack/${task_id:11}"
+    task_branch="wstack/$(slug_of "$task_id")"
     repo_name="$(basename "$(git -C "$repo_path" rev-parse --show-toplevel 2>/dev/null || echo "$repo_path")")"
     session_cwd="$(herdr_worktree_root)/$repo_name/${task_branch//\//-}"  # herdr turns the branch slash into a dash
     if [ ! -e "$session_cwd/.git" ]; then
@@ -71,8 +72,8 @@ if [ "${HERDR_ENV:-}" != 1 ]; then  # this session does the work in session_cwd
   fm_set "$task_dir/spec.md" workspace_cwd "$session_cwd"
   fail "not running inside herdr" 3
 fi
-slug="${task_id:11}"
-[[ "$slug" =~ ^[a-z][a-z0-9-]{0,31}$ ]] || fail "bad slug in task_id: $task_id"
+slug="$(slug_of "$task_id")"
+slug_ok "$slug" || fail "bad slug in task_id: $task_id"
 
 if herdr_cmd agent get "$slug" >/dev/null 2>&1; then cancel_and_fail "agent name taken: $slug" 4; fi
 

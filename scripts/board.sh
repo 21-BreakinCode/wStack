@@ -7,6 +7,7 @@ set -euo pipefail
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 source "$script_dir/lib/frontmatter.sh"
 source "$script_dir/lib/herdr.sh"
+source "$script_dir/lib/task-dir.sh"
 source "$script_dir/lib/transcripts.sh"
 fail() { echo "board: $1" >&2; exit 1; }
 
@@ -138,7 +139,7 @@ row_json() {  # <group> <task_id> <slug> <status> <herdr> <workspace_id> <folder
 rows="$(
   while IFS=$'\t' read -r task_id status workspace_cwd_and_folder; do
     folder="${workspace_cwd_and_folder##*$'\t'}"  # read would merge the tabs of an empty workspace_cwd
-    slug="${task_id:11}"
+    slug="$(slug_of "$task_id")"
     herdr_state=n/a workspace_id=n/a
     if $in_herdr; then
       if agent_reply="$(herdr_cmd agent get "$slug" 2>&1)"; then
@@ -157,7 +158,7 @@ rows="$(
         status="$(fm_get "$folder/spec.md" status)"
         case "$status" in (delivered|cancelled) ;; (*) continue ;; esac
         task_id="$(basename "$folder")"
-        row_json finished "$task_id" "${task_id:11}" "$status" n/a "$workspace_id" "$folder"
+        row_json finished "$task_id" "$(slug_of "$task_id")" "$status" n/a "$workspace_id" "$folder"
       done
     done < <(herdr_cmd workspace list 2>/dev/null | jq -r '.result.workspaces[]? | [.workspace_id, .label] | @tsv' 2>/dev/null || true)
   fi

@@ -23,9 +23,10 @@ usage_line="usage: contract-deliver.sh write|undo|rehearse <task_dir> <contract_
 [ $# -eq 4 ] && [ -n "$2" ] && [ -n "$3" ] && [ -n "$4" ] || { echo "$usage_line" >&2; exit 1; }
 action="$1"; task_dir="$2"; contract_file="$3"; task_id="$4"
 scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$scripts/lib/task-dir.sh"
 
 fail() { echo "contract-deliver.sh: $1" >&2; exit 1; }
-[[ "$task_id" =~ ^[A-Za-z0-9._-]+$ ]] || fail "bad task_id: $task_id"
+task_id_ok "$task_id" || fail "bad task_id: $task_id"
 draft_file="$task_dir/contract.draft.yaml"
 [ -f "$draft_file" ] || fail "no draft: $draft_file"
 app_name="$(yq -r '.app_name // ""' "$draft_file")" || fail "cannot read YAML: $draft_file"

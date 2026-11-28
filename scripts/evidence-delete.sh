@@ -13,8 +13,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-task_id_pattern='^[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z][a-z0-9-]{0,31}$'
-if ! [[ "$task_id" =~ $task_id_pattern ]]; then
+source "$(dirname "${BASH_SOURCE[0]}")/lib/task-dir.sh"
+if ! task_id_ok "$task_id"; then
   echo "evidence-delete: invalid task id '$task_id' (expected YYYY-MM-DD-slug)" >&2
   exit 1
 fi
