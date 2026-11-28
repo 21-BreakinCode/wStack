@@ -18,7 +18,7 @@ printf 'apiVersion: v2\nname: worker-b\nversion: 0.1.0\n' > "$env_tree/packages/
 printf '%s\n' 'hook: {{ with secret (print "secret/acme/chat") }}{{ .Data.data.webhook }}{{ end }}' \
   > "$env_tree/packages/worker-b/values.yml.tpl"
 printf '%s\n' 'namespace: {{ $.Deploy.Namespace }}' 'root: {{ .Deploy.Namespace }}' 'encoded: {{ "x" | b64enc }}' \
-  'quoted: {{ "file env plugin" }}' 'plain: b64enc' \
+  'quoted: {{ "profile environment" }}' 'plain: b64enc' \
   >> "$env_tree/packages/worker-a/values-development.yml.tpl"
 
 # write_slice <name> <stack.yaml text>
@@ -60,7 +60,7 @@ assert "function map renames inside actions" 'grep -qF "{{ \"x\" | sprig_b64enc 
 assert "function map leaves plain text" 'grep -qx "plain: b64enc" "$prep/worker-a/values.tpl"'
 assert "render.data replaces a \$-rooted field by its last name" 'grep -qx "namespace: {{ \"acme-dev\" }}" "$prep/worker-a/values.tpl"'
 assert "render.data replaces a root .X.Y field outside a with block" 'grep -qx "root: {{ \"acme-dev\" }}" "$prep/worker-a/values.tpl"'
-assert "a function name inside a string literal is allowed" 'grep -qx "quoted: {{ \"file env plugin\" }}" "$prep/worker-a/values.tpl"'
+assert "a plain action with no forbidden whole word passes" 'grep -qx "quoted: {{ \"profile environment\" }}" "$prep/worker-a/values.tpl"'
 assert "secret reads stay in the template" 'grep -qF "{{ .Data.data.bucket }}" "$prep/worker-a/values.tpl"'
 assert "render.values become a nested override file" \
   '[ "$(python3 -c "import json,sys; print(json.dumps(json.load(open(sys.argv[1])), sort_keys=True))" "$prep/worker-a/overrides.json")" = "{\"image\": {\"pullPolicy\": \"Never\", \"tag\": \"wstack-local\"}}" ]'
@@ -100,11 +100,22 @@ bad_template() {
   bad_stack="${worker_a_stack/values-development.yml.tpl/bad.tpl}"
   prepare_fails "$label" "worker-a: packages/worker-a/bad.tpl:$(($# + 1)): $problem" "$env_tree"
 }
-bad_template "function file is refused" "function file is not allowed" 'token: {{ file "/vault-token" }}'
-bad_template "function plugin is refused" "function plugin is not allowed" 'x: {{ plugin "/bin/sh" "-c" "id" }}'
-bad_template "function writeToFile is refused" "function writeToFile is not allowed" 'x: {{ writeToFile "/tmp/x" "" "" "0644" }}'
-bad_template "function executeTemplate is refused" "function executeTemplate is not allowed" 'x: {{ executeTemplate "y" }}'
-bad_template "function env is refused" "function env is not allowed" 'x: {{ env "HOME" }}'
+forbidden() { printf 'word %s is not allowed in a template action' "$1"; }
+bad_template "function file is refused" "$(forbidden file)" 'token: {{ file "/vault-token" }}'
+bad_template "function plugin is refused" "$(forbidden plugin)" 'x: {{ plugin "/bin/sh" "-c" "id" }}'
+bad_template "function writeToFile is refused" "$(forbidden writeToFile)" 'x: {{ writeToFile "/tmp/x" "" "" "0644" }}'
+bad_template "function executeTemplate is refused" "$(forbidden executeTemplate)" 'x: {{ executeTemplate "y" }}'
+bad_template "function env is refused" "$(forbidden env)" 'x: {{ env "HOME" }}'
+bad_template "a forbidden word without spaces is refused" "$(forbidden file)" 'x: {{file "/vault-token"}}'
+bad_template "a forbidden word after a pipe is refused" "$(forbidden file)" 'x: {{ "/vault-token" | file }}'
+bad_template "a forbidden word in parentheses is refused" "$(forbidden file)" 'x: {{ print (file "/vault-token") }}'
+bad_template "a char constant does not hide a forbidden word" "$(forbidden file)" \
+  "x: {{ print '\"' (file \"/vault-token\") }}"
+bad_template "a raw string does not hide a forbidden word" "$(forbidden env)" \
+  'x: {{ print `"` (env "HOME") "x" }}'
+bad_template "a forbidden word inside a string literal is refused too" "$(forbidden plugin)" 'x: {{ "plugin" }}'
+bad_template "a char constant does not hide a bare secret read" "unsupported secret read" \
+  "x: {{ print '\"' (secret \"acme/raw\") }}"
 bad_template "a \$.X.Y chain without render.data names its line" 'no render.data for $.Deploy.Cluster' \
   'ns: {{ $.Deploy.Namespace }}' 'cluster: {{ $.Deploy.Cluster }}'
 bad_template "a root .X.Y chain without render.data names its line" 'no render.data for .Deploy.Region' \
@@ -115,7 +126,7 @@ printf '%s\n' 'x: {{ readIt "/vault-token" }}' > "$env_tree/packages/worker-a/ba
 bad_stack="${worker_a_stack/values-development.yml.tpl/bad.tpl}"
 bad_stack="${bad_stack/b64enc: sprig_b64enc/readIt: file}"
 prepare_fails "a function that render.functions renames to file is refused" \
-  "worker-a: packages/worker-a/bad.tpl:1: function file is not allowed" "$env_tree"
+  "worker-a: packages/worker-a/bad.tpl:1: $(forbidden file)" "$env_tree"
 bad_stack='gaps: {}'
 prepare_fails "nothing to render" "no service in the plan has an env_source" "$env_tree"
 write_slice worker-a "$worker_a_stack"

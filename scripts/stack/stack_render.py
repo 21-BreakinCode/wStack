@@ -26,9 +26,11 @@ MIN_SECRET_LENGTH = 8  # a shorter value cannot be redacted safely by value
 STRING_LITERAL = re.compile(r'"(?:[^"\\\n]|\\.)*"|`[^`]*`')
 # $.X.Y, or .X.Y on the dot itself: not on a variable ($x.Y) or a call result ((f).Y)
 DATA_CHAIN = re.compile(r"(?<![\w$)\]])(\$?)((?:\.[A-Za-z_]\w*)+)")
+# .secret is a field and $secret a variable in the Go template lexer, never a call
 SECRET_CALL = re.compile(r"(?<![\w.$])secret\b")
-# consul-template functions that read files or env, write files, or run commands: the token file is mounted
-FORBIDDEN_FUNCTION = re.compile(r"(?<![\w.$])(file|plugin|writeToFile|executeTemplate|env)(?!\w)")
+# consul-template functions that read files or env, write files, or run commands, and the token file is mounted.
+# Matched as whole words in the raw action text, string literals too, so no string parser can be fooled.
+FORBIDDEN_WORD = re.compile(r"\b(file|plugin|writeToFile|executeTemplate|env)\b")
 SAFE_NAME = re.compile(r"[-._A-Za-z0-9]+")
 ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 PLACEHOLDER_FIELD = "placeholder"
@@ -37,11 +39,6 @@ RENDER_PARTS = ("functions", "values", "data")
 
 class BadCall(Exception):
     """A plan or slice problem. The caller exits 2."""
-
-
-def _action_code(action: re.Match) -> str:
-    """The action body with each string literal blanked to spaces, so offsets and line numbers stay."""
-    return STRING_LITERAL.sub(lambda literal: " " * len(literal.group(0)), action.group("body"))
 
 
 def _line_of(tpl_text: str, offset: int) -> int:
@@ -53,7 +50,8 @@ def _data_chains(tpl_text: str):
     the root data (not inside with, range, define, or block). Comments and string literals are skipped."""
     open_blocks: list = []
     for action in ACTION.finditer(tpl_text):
-        code = _action_code(action)
+        # string literals blanked to spaces, so offsets stay; a missed chain still hits the <no value> backstop
+        code = STRING_LITERAL.sub(lambda literal: " " * len(literal.group(0)), action.group("body"))
         first_word = (code.split() or [""])[0]
         if first_word.startswith("/*"):
             continue
@@ -82,19 +80,18 @@ def apply_render_data(tpl_text: str, data: dict) -> str:
 
 def _template_problem(tpl_text: str):
     """Return (line, problem) for the first refused action of a values template, after the function and data
-    maps, else None. Refused: a function that reads files or env, writes files, or runs commands; a secret read
-    that the static scan cannot see; and a data chain that render.data does not fill. The problem text comes
-    from the template, never from Vault."""
+    maps, else None. Refused: a forbidden word (FORBIDDEN_WORD) anywhere in an action; a secret read that the
+    static scan cannot see; and a data chain that render.data does not fill. The two word checks read the raw
+    action text, string literals and comments included. The problem text comes from the template, never from
+    Vault."""
     for action in ACTION.finditer(tpl_text):
-        code = _action_code(action)
-        if code.lstrip().startswith("/*"):
-            continue
-        function = FORBIDDEN_FUNCTION.search(code)
-        if function:
-            return _line_of(tpl_text, action.start("body") + function.start()), \
-                f"function {function.group(1)} is not allowed"
-        secret = SECRET_CALL.search(code)
-        if secret and not WITH_SECRET.fullmatch(action.group("body").strip()):
+        body = action.group("body")
+        forbidden = FORBIDDEN_WORD.search(body)
+        if forbidden:
+            return _line_of(tpl_text, action.start("body") + forbidden.start()), \
+                f"word {forbidden.group(1)} is not allowed in a template action"
+        secret = SECRET_CALL.search(body)
+        if secret and not WITH_SECRET.fullmatch(body.strip()):
             return _line_of(tpl_text, action.start("body") + secret.start()), \
                 'unsupported secret read: the static scan reads only {{ with secret (print "<path>") }}'
     for offset, chain in _data_chains(tpl_text):
