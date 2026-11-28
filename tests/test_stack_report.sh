@@ -1,0 +1,195 @@
+#!/usr/bin/env bash
+# stack_report.py (rulings R102, R103) and the checks of stack-run.sh before Docker (R98, R99, the HEAD check).
+# No Docker, no Vault: the fake docker of tests/fixtures/bin fails docker info, so a run that passes every check
+# stops there with exit 1. Uses a temp HOME, made-up names, and made-up git trees.
+set -euo pipefail
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$repo_root/tests/_assert.sh"
+work_dir="$(mktemp -d)"
+trap 'rm -rf "$work_dir"' EXIT
+work_dir="$(cd "$work_dir" && pwd -P)"
+export HOME="$work_dir/home"
+export PATH="$repo_root/tests/fixtures/bin:$PATH" FAKE_LOG="$work_dir/docker.log" FAKE_DOCKER_FAIL=info
+mkdir -p "$HOME"
+stack_dir="$repo_root/scripts/stack"
+spec="$repo_root/docs/superpowers/specs/2026-11-28-local-stack-design.md"
+
+echo "== report_md"
+report="$(python3 -I - "$stack_dir" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+from stack_report import LIMITS, report_md
+row = {"file": "orders.py", "given": "worker-a answers", "when": "the runner calls example-service",
+       "then": "example-service answers", "edges": [["example-service", "worker-a"]], "duration_s": 0.4,
+       "started": "2026-11-29T04:20:31.2Z", "substitutes": ["worker-a: env: STORAGE_HOST (literal) -> gcs:4443"]}
+results = [dict(row, scenario="order_round_trip", kind="happy", result="pass", injected=False),
+           dict(row, scenario="order_worker_down", kind="failure", result="pass", injected=True),
+           dict(row, scenario="legacy_lookup", kind="happy", result="not runnable", injected=False, started=None,
+                edges=[["worker-a", "legacy-d"]], substitutes=[])]
+gaps = [{"from": "worker-a", "to": "worker-b", "missing": ["failure"]}]
+drift = {"trees": [{"app": "example-service", "branch": "feat/x", "head": "a" * 40, "ahead": 1, "behind": 0,
+                    "dirty": False, "mapped_commit": "a" * 12, "verified_commit": "b" * 40}],
+         "values_diff": {"values/dev.yaml": "1 file changed, 2 insertions(+)"}}
+commits = {"example-service": {"path": "/trees/example-service", "branch": "feat/x", "sha": "a" * 40, "dirty": False}}
+table = "| service | remote resource |\n|---|---|\n| worker-a | made-up-table-row |\n"
+print(report_md(results, gaps, table, drift, commits, LIMITS, [("worker-b", "legacy-d")]), end="")
+PY
+)"
+line_no() { grep -nF -- "$1" <<< "$report" | head -n 1 | cut -d: -f1; }
+row_of() { grep -F -- "| orders.py::$1 |" <<< "$report"; }
+expected_headings='## Result summary
+## Coverage gaps
+## Scenarios
+## Limits
+## Drift report
+## Commits
+## Raw files'
+assert "the 7 headings follow the order of spec section 12" '[ "$(grep "^## " <<< "$report")" = "$expected_headings" ]'
+spec_limits="$(awk '/^Fixed limits, in every report:/ { on = 1; next } on && /^#/ { exit } on && /^- / { sub(/^- /, ""); print }' "$spec")"
+assert "the spec lists 5 fixed limits" '[ "$(grep -c . <<< "$spec_limits")" = 5 ]'
+while IFS= read -r limit; do
+  assert "the report holds the spec limit word for word: $limit" 'grep -qxF -- "- $limit" <<< "$report"'
+done <<< "$spec_limits"
+assert "the limits hold the spec section 13 line on ignored files" \
+  'grep -qiF "an ignored file can change a build without a change to the tree id" "$spec" && grep -qxF -- "- An ignored file can change a build without a change to the tree id." <<< "$report"'
+assert "the substitution table sits in the limits section, before the fixed limits" \
+  '[ "$(line_no "## Limits")" -lt "$(line_no made-up-table-row)" ] && [ "$(line_no made-up-table-row)" -lt "$(line_no "- Local evidence")" ]'
+assert "an injected row shows injected" '[[ "$(row_of order_worker_down)" == *"| injected |" ]]'
+assert "a row that is not injected does not show injected" '[[ "$(row_of order_round_trip)" == *"| - |" ]]'
+assert "a scenario row holds given, when, then, result, edges, and substitutes" \
+  '[[ "$(row_of order_round_trip)" == *"| worker-a answers | the runner calls example-service | example-service answers | pass | example-service -> worker-a | worker-a: env: STORAGE_HOST (literal) -> gcs:4443 |"* ]]'
+assert "a not runnable row says not runnable in this stack" \
+  '[[ "$(row_of legacy_lookup)" == *"| not runnable in this stack | worker-a -> legacy-d | none |"* ]]'
+assert "a gap row names the edge and the missing kind" 'grep -qxF "| worker-a -> worker-b | failure |" <<< "$report"'
+assert "a stub edge shows stubbed, not proved" 'grep -qxF -- "- worker-b -> legacy-d: stubbed, not proved" <<< "$report"'
+assert "the summary says fail with a gap, and counts the rows" \
+  'grep -qxF -- "- Result: fail" <<< "$report" && grep -qxF -- "- Scenarios: 2 pass, 0 fail, 0 error, 1 not runnable. 1 injected." <<< "$report"'
+assert "the drift row compares HEAD with mapped_commit and verified_commit" \
+  'grep -qF "| same | differs (bbbbbbbbbbbb) |" <<< "$report" && grep -qF "values template values/dev.yaml against its compare_ref: 1 file changed" <<< "$report"'
+assert "the commits row and the raw file links" \
+  'grep -qF "| example-service | /trees/example-service | feat/x |" <<< "$report" && grep -qxF -- "- [http.har](http.har)" <<< "$report"'
+
+echo "== stamp_ready and with_substitutes"
+checks="$(python3 -I - "$stack_dir" <<'PY'
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from stack_report import stamp_ready, with_substitutes
+def row(result):
+    return {"result": result, "edges": [["example-service", "worker-a"]]}
+gap = {"from": "example-service", "to": "worker-a", "missing": ["failure"]}
+print("not runnable does not block:", stamp_ready([row("pass"), row("not runnable")], []))
+print("a fail blocks:", stamp_ready([row("pass"), row("fail")], []))
+print("an error blocks:", stamp_ready([row("error")], []))
+print("a gap blocks:", stamp_ready([row("pass")], [gap]))
+table = [{"service": "worker-a", "resource": "env: X (literal)", "status": "replaced", "substitute": "s1"},
+         {"service": "worker-b", "resource": "env: Y (literal)", "status": "replaced", "substitute": "s2"},
+         {"service": "worker-a", "resource": "image registry: docker.io", "status": "real", "substitute": "none"},
+         {"service": "(all)", "resource": "internet egress", "status": "real", "substitute": "none"}]
+rows = [dict(row("pass"), substitutes=[])]
+print("substitutes:", json.dumps(with_substitutes(rows, table)[0]["substitutes"]), json.dumps(rows[0]["substitutes"]))
+PY
+)"
+mkdir -p "$work_dir/slice/features" "$work_dir/elsewhere"
+touch "$work_dir/slice/features/orders.py" "$work_dir/elsewhere/orders.py"
+feature_target() {  # <feature file>: the runner path, or the error text
+  python3 -I - "$stack_dir" "$work_dir/slice/features" "$1" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+from stack_report import BadCall, _feature_target
+try:
+    print(_feature_target(sys.argv[3], {"example-service": sys.argv[2]}))
+except BadCall as error:
+    print(error)
+PY
+}
+assert "a not runnable row does not block the stamp" 'grep -qxF "not runnable does not block: True" <<< "$checks"'
+assert "a fail, an error, or a gap blocks the stamp" \
+  'grep -qxF "a fail blocks: False" <<< "$checks" && grep -qxF "an error blocks: False" <<< "$checks" && grep -qxF "a gap blocks: False" <<< "$checks"'
+assert "the substitutes on a path are the replaced rows of its apps, and the input row is not changed" \
+  'grep -qxF "substitutes: [\"worker-a: env: X (literal) -> s1\"] []" <<< "$checks"'
+assert "--feature maps a file in a slice features/ folder to its runner path" \
+  '[ "$(feature_target "$work_dir/slice/features/orders.py")" = /features/example-service/orders.py ]'
+assert "--feature refuses a file outside every features/ folder, also through .." \
+  '[[ "$(feature_target "$work_dir/elsewhere/orders.py")" == *"not a file in a slice features/ folder" ]] && [[ "$(feature_target "$work_dir/slice/features/../../elsewhere/orders.py")" == *"not a file in a slice features/ folder" ]]'
+
+echo "== stack-run.sh checks before Docker"
+stack_id="example-service-5e6f7a8b"
+state_dir="$HOME/.wstack/stacks/$stack_id"
+tree_of() { echo "$work_dir/trees/$1"; }
+for app in example-service worker-a; do
+  tree="$(tree_of "$app")"
+  mkdir -p "$tree"
+  echo "$app" > "$tree/README"
+  git -C "$tree" init -q -b "feat/$app"
+  git -C "$tree" add README
+  git -C "$tree" -c user.name=t -c user.email=t@example.invalid commit -q -m "made-up commit"
+done
+write_plan() {  # <status> <needs_approval of worker-a>
+  mkdir -p "$state_dir"
+  python3 -I - "$state_dir/plan.json" "$stack_id" "$work_dir" "$1" "$2" <<'PY'
+import json, subprocess, sys
+path, stack_id, work, status, worker_needs = sys.argv[1:6]
+def service(app, needs):
+    tree = f"{work}/trees/{app}"
+    sha = subprocess.run(["git", "-C", tree, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    return {"repo_path": tree, "common_dir": f"{tree}/.git", "slice_dir": f"{work}/slices/{app}",
+            "trees": [{"path": tree, "branch": f"feat/{app}", "sha": sha}], "chosen_tree": tree, "needs_approval": needs}
+json.dump({"stack_id": stack_id, "status": status, "org": "Acme", "root": "example-service", "depth": 1,
+           "services": {"example-service": service("example-service", False),
+                        "worker-a": service("worker-a", worker_needs == "true")},
+           "edges": [{"from": "example-service", "to": "worker-a", "class": "real"}]}, open(path, "w"))
+PY
+}
+run_stack() {  # <arguments>: sets out and status
+  status=0
+  out="$("$BASH" "$repo_root/scripts/stack-run.sh" "$@" 2>&1)" || status=$?
+}
+run_stack
+assert "no argument exits 2" '[ "$status" = 2 ]'
+run_stack "../$stack_id"
+assert "a stack id with a path part exits 2" '[ "$status" = 2 ]'
+run_stack "$stack_id" --task 2026-11-29-x
+assert "--task without --task-dir exits 2" '[ "$status" = 2 ]'
+run_stack "$stack_id" --scenario "bad name"
+assert "a scenario name that is not a function name exits 2" '[ "$status" = 2 ]'
+run_stack "$stack_id" --feature "$work_dir/none.py"
+assert "a feature file that does not exist exits 2" '[ "$status" = 2 ]'
+run_stack "$stack_id"
+assert "no plan.json exits 3 and says to run /build-stack" '[ "$status" = 3 ] && [[ "$out" == *"run /build-stack"* ]]'
+
+write_plan up false
+mkdir -p "$work_dir/full-bundle"
+echo kept > "$work_dir/full-bundle/old.txt"
+run_stack "$stack_id" --bundle "$work_dir/full-bundle"
+assert "R98: a bundle folder that is not empty exits 2 and keeps its files" \
+  '[ "$status" = 2 ] && [[ "$out" == *"not empty"* ]] && [ "$(cat "$work_dir/full-bundle/old.txt")" = kept ]'
+
+write_plan planned false
+run_stack "$stack_id"
+assert "check 1: status planned exits 3 and says to run /build-stack" \
+  '[ "$status" = 3 ] && [[ "$out" == *"is not up"* ]] && [[ "$out" == *"run /build-stack"* ]]'
+
+write_plan up true
+run_stack "$stack_id"
+assert "R99: a missing tree record exits 3 with the tree line" \
+  '[ "$status" = 3 ] && grep -qxF "$(tree_of worker-a): missing" <<< "$out" && [[ "$out" == *"run /build-stack"* ]]'
+task_dir="$work_dir/task"
+mkdir -p "$task_dir"
+printf -- '---\nstatus: executing\n---\n' > "$task_dir/spec.md"
+"$BASH" "$repo_root/scripts/stack-confirm-tree.sh" "$stack_id" "$(tree_of worker-a)" --task 2026-11-29-x \
+  --task-dir "$task_dir" >/dev/null
+run_stack "$stack_id"
+assert "R99: a task record does not count without the task flags" \
+  '[ "$status" = 3 ] && grep -qxF "$(tree_of worker-a): missing" <<< "$out"'
+: > "$FAKE_LOG"
+run_stack "$stack_id" --task 2026-11-29-x --task-dir "$task_dir"
+assert "R99: with the task flags the record counts, and the run goes on to Docker" \
+  '[ "$status" = 1 ] && [[ "$out" == *"Docker is not running"* ]] && grep -qxF "docker info" "$FAKE_LOG"'
+assert "no bundle folder is made when a check stops the run" '[ ! -e "$state_dir/runs" ]'
+
+write_plan up false
+git -C "$(tree_of example-service)" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m "made-up fix"
+run_stack "$stack_id"
+assert "a HEAD change since the build exits 3 and names the tree" \
+  '[ "$status" = 3 ] && grep -qxF "$(tree_of example-service): HEAD changed since the build" <<< "$out" && [[ "$out" == *"run /build-stack"* ]]'
+finish

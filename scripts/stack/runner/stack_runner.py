@@ -67,7 +67,7 @@ def _failure_line(error: BaseException) -> str:
     return "%s: %s" % (type(error).__name__, lines[0] if lines else "")
 
 
-def run(feature_dirs: list, stack_services: set, out_path: str) -> int:
+def run(feature_dirs: list, stack_services: set, out_path: str, only_scenario=None) -> int:
     default_helper = os.path.join(os.path.dirname(os.path.abspath(__file__)), "wstack_stack.py")
     helper_file = os.environ.get("WSTACK_HELPER_FILE", default_helper)
     if not os.path.isfile(helper_file):
@@ -80,7 +80,8 @@ def run(feature_dirs: list, stack_services: set, out_path: str) -> int:
     stack = helper.stack
     rows = []
     for file_index, path in enumerate(_feature_files(feature_dirs)):
-        scenarios = sorted((s for s in parse_headers(path) if s["complete"]), key=lambda s: s["line"])
+        scenarios = sorted((s for s in parse_headers(path) if s["complete"] and only_scenario in (None, s["name"])),
+                           key=lambda s: s["line"])
         file_name = os.path.basename(path)
         module = None
         import_error = None
@@ -131,10 +132,11 @@ def main(argv: list) -> int:
     parser.add_argument("command", choices=["run"])
     parser.add_argument("--services", required=True)
     parser.add_argument("--out", required=True)
+    parser.add_argument("--scenario")  # stack-run.sh --scenario: run only this scenario
     parser.add_argument("feature_dirs", nargs="+")
     args = parser.parse_args(argv)
     services = {name for name in args.services.split(",") if name}
-    return min(run(args.feature_dirs, services, args.out), 1)
+    return min(run(args.feature_dirs, services, args.out, args.scenario), 1)
 
 
 if __name__ == "__main__":

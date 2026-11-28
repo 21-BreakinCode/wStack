@@ -83,4 +83,18 @@ missing_exit=$?
 set -e
 assert "missing helper exits 2" '[ "$missing_exit" = "2" ]'
 assert "missing helper prints one line naming the file" '[ "$(echo "$missing_output" | wc -l | tr -d " ")" = "1" ] && echo "$missing_output" | grep -q "no-such-helper.py"'
+scenario_exit=0
+python3 "$runner_dir/stack_runner.py" run --services example-service,worker-a --out "$run_dir/one.json" \
+  --scenario passes "$run_feature_dir" >/dev/null 2>&1 || scenario_exit=$?
+scenario_names() { python3 -c 'import json, sys; print(" ".join(r["scenario"] for r in json.load(open(sys.argv[1]))))' "$1"; }
+assert "--scenario runs only that scenario (stack-run.sh --scenario)" \
+  '[ "$scenario_exit" = 0 ] && [ "$(scenario_names "$run_dir/one.json")" = passes ]'
+python3 "$runner_dir/stack_runner.py" run --services example-service,worker-a --out "$run_dir/two.json" \
+  "$run_feature_dir" "$feature_dir/good-scope.py" >/dev/null 2>&1 || true
+assert "without --scenario, the scenarios of a second feature file run too" \
+  '[[ "$(scenario_names "$run_dir/two.json")" == *" round_trip_completes worker_rejects_bad_folder" ]]'
+python3 "$runner_dir/stack_runner.py" run --services example-service,worker-a --out "$run_dir/one-of-two.json" \
+  --scenario worker_rejects_bad_folder "$run_feature_dir" "$feature_dir/good-scope.py" >/dev/null 2>&1 || true
+assert "--scenario finds its scenario in the second feature file" \
+  '[ "$(scenario_names "$run_dir/one-of-two.json")" = worker_rejects_bad_folder ]'
 finish
