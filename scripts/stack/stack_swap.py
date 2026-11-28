@@ -85,26 +85,35 @@ def _write(path: str, data: bytes) -> None:
         handle.write(data)
 
 
-def _swap_leaf(file_path: str, path: str, value):
-    """Set one leaf of a JSON or YAML file. Return None, or the reason it failed."""
+def _swap_file(file_path: str, data_key: str, path: str, value):
+    """Set one key of a rendered file. Return None, or the reason it failed. A key path equal to the data key with
+    no leaf of that path is the whole file: a Secret, or a ConfigMap file that is not a non-empty map or list."""
     with open(file_path, "rb") as handle:
         content = handle.read()
     try:
-        data, is_json = json.loads(content), True
+        parsed = (json.loads(content), True)
     except ValueError:
         read = subprocess.run(["yq", "-o=json", file_path], capture_output=True)
-        if read.returncode != 0:
-            return "the rendered file is not JSON or YAML"
-        data, is_json = json.loads(read.stdout or b"null"), False
-    matches = [segments for segments in _leaf_segments(data) if _joined(segments) == path]
+        parsed = (json.loads(read.stdout or b"null"), False) if read.returncode == 0 else None
+    matches = [segments for segments in _leaf_segments(parsed[0]) if _joined(segments) == path] if parsed else []
+    if path == data_key and not matches:
+        _write(file_path, _text(value).encode("utf-8"))
+        return None
+    if parsed is None:
+        return "the rendered file is not JSON or YAML"
     if len(matches) != 1:
         return "ambiguous key path" if matches else "key not in the rendered file"
+    data, is_json = parsed
     if is_json:
         _write(file_path, json.dumps(_with_leaf(data, matches[0], value), indent=2, ensure_ascii=False).encode())
         return None
     leaf_env = dict(os.environ, P=json.dumps(list(matches[0])), V=json.dumps(value))
-    written = subprocess.run(["yq", "-i", SET_LEAF, file_path], env=leaf_env, capture_output=True)
-    return None if written.returncode == 0 else "yq cannot write the rendered file"
+    # never yq -i: it writes the whole file to its temp folder first, outside the volume
+    written = subprocess.run(["yq", SET_LEAF, file_path], env=leaf_env, capture_output=True)
+    if written.returncode != 0:
+        return "yq cannot write the rendered file"
+    _write(file_path, written.stdout)
+    return None
 
 
 def _swap_env(env_path: str, name: str, value):
@@ -137,10 +146,7 @@ def _swap_reason(render_dir: str, app: str, swap: dict):
     file_path = os.path.join(render_dir, app, "files", *parts)
     if not os.path.isfile(file_path):
         return "no rendered file"
-    if path == parts[1]:  # the whole file is one key
-        _write(file_path, _text(value).encode("utf-8"))
-        return None
-    return _swap_leaf(file_path, path, value)
+    return _swap_file(file_path, parts[1], path, value)
 
 
 def apply_swaps(render_dir: str, swaps: dict) -> list:

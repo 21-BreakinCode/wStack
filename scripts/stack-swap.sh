@@ -39,10 +39,11 @@ docker image inspect "$tools_image" >/dev/null 2>&1 \
 
 # stderr is dropped: a tool message can quote a rendered value. stdout holds only the lines of stack_swap.py.
 # The state folder is mounted, not swaps.json alone: Docker Desktop can serve an old copy of a single-file mount
-# after the plan step replaced the file.
+# after the plan step replaced the file. --read-only with a memory /tmp: no tool in the container can write a copy
+# of a rendered file to the Docker disk.
 status=0
-apply_output="$(docker run --rm --label "wstack.stack=$stack_id" --network none -v "$volume:/render" \
-  -v "$state_dir:/state:ro" -v "$stack_dir:/scripts:ro" \
+apply_output="$(docker run --rm --label "wstack.stack=$stack_id" --network none --read-only --tmpfs /tmp \
+  -v "$volume:/render" -v "$state_dir:/state:ro" -v "$stack_dir:/scripts:ro" \
   "$tools_image" python -I /scripts/stack_swap.py apply /render /state/swaps.json 2>/dev/null)" || status=$?
 [ -z "$apply_output" ] || printf '%s\n' "$apply_output"
 [ "$status" -eq 0 ] || { echo "stack-swap: apply failed: exit $status"; exit 1; }

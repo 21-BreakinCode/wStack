@@ -127,9 +127,16 @@ PY
 
 # run_swap <stack id>: sets out and status, and keeps every output line for the leak check
 outputs="$work_dir/outputs.log"
+# A docker on the PATH that logs the arguments of each docker run of stack-swap.sh, then runs the real docker.
+real_docker="$(command -v docker)"
+mkdir -p "$work_dir/bin"
+printf '%s\n' '#!/usr/bin/env bash' \
+  "[ \"\${1:-}\" != run ] || printf '%s\\n' \"\$*\" >> $(printf %q "$work_dir/docker-runs.log")" \
+  "exec $(printf %q "$real_docker") \"\$@\"" > "$work_dir/bin/docker"
+chmod +x "$work_dir/bin/docker"
 run_swap() {
   status=0
-  out="$(bash "$swap_sh" "$1" 2>&1)" || status=$?
+  out="$(PATH="$work_dir/bin:$PATH" bash "$swap_sh" "$1" 2>&1)" || status=$?
   printf '%s\n' "$out" >> "$outputs"
   echo "  output: $(printf '%s' "$out" | tr '\n' '|')"
 }
@@ -152,6 +159,9 @@ done <<< "$check_out"
 assert "the check ran 8 checks" '[ "$(printf "%s\n" "$check_out" | grep -c "^PASS")" = 8 ]'
 assert "no apply container is left" \
   '[ "$(docker ps -a --filter "label=wstack.stack=$stack_id" --format "{{.Names}}")" = "$holder" ]'
+apply_runs() { grep -F "stack_swap.py apply" "$work_dir/docker-runs.log" || true; }
+assert "the apply container is read-only with a memory /tmp, and the swaps succeeded in it" \
+  '[ "$(apply_runs | wc -l | tr -d " ")" = 1 ] && [[ "$(apply_runs)" == *" --read-only --tmpfs /tmp "* ]]'
 
 before="$(file_hashes)"
 run_swap "$stack_id"

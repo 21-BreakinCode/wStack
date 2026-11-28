@@ -12,6 +12,14 @@ trap 'rm -rf "$work_dir"' EXIT
 work_dir="$(cd "$work_dir" && pwd -P)"
 export HOME="$work_dir/home"
 mkdir -p "$HOME"
+# yq 4.30.8 -i writes the whole file to /tmp first, outside the render volume. This yq logs and refuses -i.
+real_yq="$(command -v yq)"
+mkdir -p "$work_dir/bin"
+printf '%s\n' '#!/usr/bin/env bash' 'for arg in "$@"; do case "$arg" in -i|--inplace|--inplace=*)' \
+  "  echo refused >> $(printf %q "$work_dir/yq-in-place.log"); exit 97 ;; esac; done" \
+  "exec $(printf %q "$real_yq") \"\$@\"" > "$work_dir/bin/yq"
+chmod +x "$work_dir/bin/yq"
+export PATH="$work_dir/bin:$PATH"
 
 cat > "$work_dir/driver.py" <<'PY'
 """Test driver: prints one '<PASS|FAIL><TAB><label>' line per check."""
@@ -88,6 +96,10 @@ fixture = {
     "files/example-config/odd.json": '{"a.b": "odd-dev-value-1", "a": {"b": "odd-dev-value-2"}}',
     "files/example-config/broken.yaml": "key: [unclosed-dev-value\n",
     "files/example-secret/token": "made-up-dev-token-123",
+    # a ConfigMap file whose top-level key has the data key's name: the render gave leaf paths, mode and other
+    "files/example-config/mode": "mode: dev-mode-value\nother: keep-me-dev\n",
+    # a Secret whose content is a JSON map: the render gave one whole-file key, creds.json
+    "files/example-secret/creds.json": '{"type": "made-up-dev-account", "key": "made-up-dev-key"}',
     "env": "".join(f"export {name}={shlex.quote(value)}\n" for name, value in (
         ("STORAGE_EMULATOR_HOST", "storage.acme.example"), ("MULTI", "dev line one\ndev line 'two'"), ("LOG_LEVEL", "info"))),
 }
@@ -103,6 +115,8 @@ swaps = {"example-service": [
     {"group": "example-config/config.yaml", "path": "storage.hosts[1]", "value": "gcs:4443"},
     {"group": "example-config/config.yaml", "path": "timeout", "value": quoted_value},
     {"group": "example-secret/token", "path": "token", "value": "stub-token"},
+    {"group": "example-config/mode", "path": "mode", "value": "LOCAL"},
+    {"group": "example-secret/creds.json", "path": "creds.json", "value": '{"type": "stub"}'},
     {"group": "env", "path": "STORAGE_EMULATOR_HOST", "value": "gcs:4443"},
     {"group": "env", "path": "LOG_LEVEL", "value": quoted_value}]}
 
@@ -130,6 +144,12 @@ check("a YAML file leaf at a list index is set, and the other item stays",
 check("a YAML string value with quotes stays one string", lambda: config_yaml["timeout"] == quoted_value)
 check("the YAML comments stay", lambda: b"# made-up dev config" in read("files/example-config/config.yaml"))
 check("a whole-file key gets the value as the whole file", lambda: read("files/example-secret/token") == b"stub-token")
+check("no yq call writes in place (yq -i copies the whole file to its temp folder first)",
+      lambda: not os.path.exists(os.path.join(work_dir, "yq-in-place.log")))
+check("a key path equal to the data key is a leaf when the file is a map that has it, and the other keys stay",
+      lambda: yaml_file("files/example-config/mode") == {"mode": "LOCAL", "other": "keep-me-dev"})
+check("a key path equal to the data key is the whole file when no leaf has it (a Secret with JSON content)",
+      lambda: read("files/example-secret/creds.json") == b'{"type": "stub"}')
 env_lines = read("env").decode()
 env_values = dict(word.split("=", 1) for word in shlex.split(env_lines)[1::2])
 check("an env line gets the shell-quoted value",
@@ -165,7 +185,8 @@ check("an app or group that is not a plain file name is an error line",
 check("exactly 6 error lines", lambda: len(bad_errors) == 6)
 check("a failed swap changes no file", lambda: {r: read(r) for r in fixture} == snapshot)
 dev_values = ["acme-dev-bucket-1", "storage.acme.example", "storage-2.acme.example", "pubsub.acme.example",
-              "odd-dev-value", "unclosed-dev-value", "made-up-dev-token-123", "dev line", "info", "30"]
+              "odd-dev-value", "unclosed-dev-value", "made-up-dev-token-123", "dev line", "info", "30",
+              "dev-mode-value", "keep-me-dev", "made-up-dev-account", "made-up-dev-key"]
 check("no error line holds a value from the fixture files",
       lambda: not [value for value in dev_values for line in bad_errors if value in line])
 
