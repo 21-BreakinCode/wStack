@@ -21,11 +21,14 @@ from stack_render import secret_forms
 
 SECRET = "made-up-T0ken-value-42"
 QUOTED = 'made-up"Pa\\ss&word-31'  # a Vault value with a quote, a backslash, and an ampersand
+PIN = "987654321012"  # a Vault value that a JSON body holds as a number (ruling R97)
 TOKEN_LABEL, QUOTED_LABEL = "[vault:secret/worker-a#token]", "[vault:secret/worker-a#password]"
+PIN_LABEL = "[vault:secret/worker-a#pin]"
 CLI = [sys.executable, "-I", f"{stack_dir}/stack_collect.py"]
 secrets_path = os.path.join(work_dir, "secrets.list")
 with open(secrets_path, "w", encoding="utf-8", newline="") as handle:
-    handle.write("".join(f"{label[1:-1]}\t{form}\n" for value, label in ((SECRET, TOKEN_LABEL), (QUOTED, QUOTED_LABEL))
+    handle.write("".join(f"{label[1:-1]}\t{form}\n" for value, label in ((SECRET, TOKEN_LABEL), (QUOTED, QUOTED_LABEL),
+                                                                        (PIN, PIN_LABEL))
                          for form in sorted(secret_forms(value))))
 secrets = load_secrets(secrets_path)
 names = secret_names()
@@ -72,11 +75,11 @@ check("the secret is in the decoded HAR text and not in the raw one",
 
 # R88: tap lines
 tap_line = {"topic": "orders-created", "tap_started": "t0", "received": "t1",
-            "data_b64": b64(json.dumps({"order": 1, "token": SECRET}).encode()), "attributes": {"kind": "made-up"}}
+            "data_b64": b64(json.dumps({"order": 1, "detail": SECRET}).encode()), "attributes": {"kind": "made-up"}}
 tap_before = copy.deepcopy(tap_line)
 decoded_line = decode_tap_line(tap_line)
 check("a tap line gets data with the decoded message and loses data_b64",
-      lambda: json.loads(decoded_line["data"])["token"] == SECRET and "data_b64" not in decoded_line)
+      lambda: json.loads(decoded_line["data"])["detail"] == SECRET and "data_b64" not in decoded_line)
 check("the other tap fields stay", lambda: {key: decoded_line[key] for key in ("topic", "tap_started", "received",
                                                                                "attributes")}
       == {key: tap_before[key] for key in ("topic", "tap_started", "received", "attributes")})
@@ -196,10 +199,21 @@ pair_har = {"log": {"entries": [
      "response": {"headers": [{"name": "Set-Cookie", "value": f"sid={PAIR_VALUES[2]}; Path=/"},
                               {"name": "Content-Type", "value": "application/json"}],
                   "cookies": [{"name": "sid", "value": PAIR_VALUES[2], "path": "/"}],
-                  "content": {"text": json.dumps({"password": QUOTED, "note": "missing token: please log in",
-                                                  "inner": json.dumps({"password": QUOTED})})}}},
+                  "content": {"text": json.dumps({"detail": QUOTED, "note": "missing token: please log in",
+                                                  "inner": json.dumps({"detail": QUOTED})})}}},
     {"response": {"content": {"text": '{"go": "' + go_escaped + '"}'}}},
+    # R97: tokens outside the pair lists, and a Vault value as a JSON number
+    {"request": {"url": "http://recorder:18001/cb",
+                 "headers": [{"name": "Referer", "value": "http://example.invalid/app?access_token=made-up-at-11"}]},
+     "response": {"headers": [{"name": "Location", "value": "http://example.invalid/cb?code=1&access_token=made-up-at-12"
+                                                           "#access_token=made-up-at-13"}],
+                  "content": {"mimeType": "text/plain",
+                              "text": "use Bearer made-up-bt-14 next\naccess_token=made-up-at-15&x=1"}}},
+    {"response": {"content": {"text": json.dumps({"auth": "Bearer made-up-bt-16", "pin": int(PIN),
+                                                  "link": "http://example.invalid/?token=made-up-at-17"})}}},
 ]}}
+B1_VALUES = ("made-up-at-11", "made-up-at-12", "made-up-at-13", "made-up-bt-14", "made-up-at-15", "made-up-bt-16",
+             "made-up-at-17")
 pair_before = copy.deepcopy(pair_har)
 redacted = redact_evidence(pair_har, secrets, names)
 request, response = redacted["log"]["entries"][0]["request"], redacted["log"]["entries"][0]["response"]
@@ -223,27 +237,52 @@ check("a pair value is also replaced in the URL, another header, and the form te
       and request["postData"]["text"] == "password=[REDACTED]&user=a")
 body = json.loads(response["content"]["text"])
 check("a Vault value with a quote, a backslash, and an ampersand in a JSON body gets its label",
-      lambda: body["password"] == QUOTED_LABEL)
+      lambda: body["detail"] == QUOTED_LABEL)
 check("a JSON text inside a JSON body (the value escaped twice in the body) is redacted at its own level",
-      lambda: json.loads(body["inner"])["password"] == QUOTED_LABEL)
+      lambda: json.loads(body["inner"])["detail"] == QUOTED_LABEL)
 check("a body in the Go JSON encoding is redacted",
       lambda: json.loads(redacted["log"]["entries"][1]["response"]["content"]["text"])["go"] == QUOTED_LABEL)
-check("a body with 'token:' in a string keeps its text and the HAR stays JSON",
-      lambda: body["note"] == "missing token: please log in" and json.loads(json.dumps(redacted, indent=2)) == redacted)
+check("a body with 'token:' in a string gets the header rule and the HAR stays JSON",
+      lambda: body["note"] == "missing token: [REDACTED]" and json.loads(json.dumps(redacted, indent=2)) == redacted)
+callback, body_entry = redacted["log"]["entries"][2], redacted["log"]["entries"][3]
+# the URL rule of redact-log.sh takes the value up to the next &, space, or quote, so the # fragment goes with it
+check("R97: access_token in Referer and Location values, also after #, is [REDACTED]",
+      lambda: pair(callback["request"]["headers"], "Referer") == "http://example.invalid/app?access_token=[REDACTED]"
+      and pair(callback["response"]["headers"], "Location") == "http://example.invalid/cb?code=1&access_token=[REDACTED]")
+check("R97: a Bearer token and a line that starts with access_token= in a text body are [REDACTED]",
+      lambda: callback["response"]["content"]["text"] == "use Bearer [REDACTED] next\naccess_token=[REDACTED]&x=1")
+json_body = json.loads(body_entry["response"]["content"]["text"])
+check("R97: a Bearer token and a token URL parameter inside a JSON body are [REDACTED]",
+      lambda: json_body["auth"] == "Bearer [REDACTED]" and json_body["link"] == "http://example.invalid/?token=[REDACTED]")
+check("R97: a Vault value that is a JSON number becomes its label string", lambda: json_body["pin"] == PIN_LABEL)
 check("redact_evidence does not change its input", lambda: pair_har == pair_before)
 os.makedirs(os.path.join(work_dir, "scan"))
 with open(os.path.join(work_dir, "scan", "http.har"), "w") as handle:
     json.dump(redacted, handle, indent=2)
 har_text = json.dumps(redacted, indent=2)
-check("the redacted HAR holds no made-up value at any escape level, and the scan is clean",
-      lambda: not any(value in har_text for value in PAIR_VALUES + (SECRET, "word-31", "made-up-user"))
-      and scan_bundle(os.path.join(work_dir, "scan"), secrets) == [])
-message = {"order": 2, "password": QUOTED, "note": "token: abc", "inner": json.dumps({"password": QUOTED})}
+check("the redacted HAR holds no made-up value at any escape level, the scan is clean, and the file parses",
+      lambda: not any(value in har_text for value in PAIR_VALUES + B1_VALUES + (SECRET, "word-31", "made-up-user", PIN))
+      and scan_bundle(os.path.join(work_dir, "scan"), secrets) == [] and json.loads(har_text) == redacted)
+message = {"order": 2, "detail": QUOTED, "note": "token: abc", "inner": json.dumps({"detail": QUOTED})}
 tap_out = redact_evidence(decode_tap_line({**tap_line, "data_b64": b64(json.dumps(message).encode())}), secrets, names)
 check("a Vault value with a quote, a backslash, and an ampersand in a JSON Pub/Sub message gets its label",
-      lambda: json.loads(tap_out["data"]) == {**message, "password": QUOTED_LABEL,
-                                              "inner": json.dumps({"password": QUOTED_LABEL})}
+      lambda: json.loads(tap_out["data"]) == {**message, "detail": QUOTED_LABEL, "note": "token: [REDACTED]",
+                                              "inner": json.dumps({"detail": QUOTED_LABEL})}
       and "word-31" not in json.dumps(tap_out) and json.loads(json.dumps(tap_out)) == tap_out)
+attributes_line = {**tap_line, "attributes": {"authorization": "Bearer made-up-attr-21", "api_key": "made-up-attr-22",
+                                              "x-token": "made-up-attr-23", "kind": "made-up"},
+                   "data_b64": b64(b"echo made-up-attr-22 and made-up-attr-23")}
+attributes_out = redact_evidence(decode_tap_line(attributes_line), secrets, names)
+check("R97: Pub/Sub attributes authorization, api_key, and x-token are [REDACTED], and kind stays",
+      lambda: attributes_out["attributes"] == {"authorization": "[REDACTED]", "api_key": "[REDACTED]",
+                                               "x-token": "[REDACTED]", "kind": "made-up"})
+check("R97: an attribute value is also replaced in the message, as a HAR pair value is",
+      lambda: attributes_out["data"] == "echo [REDACTED] and [REDACTED]"
+      and json.loads(json.dumps(attributes_out)) == attributes_out)
+parity = subprocess.run([sys.executable, "-I", f"{stack_dir}/../../tests/fixtures/stack/name_rules_parity.py",
+                         stack_dir, f"{stack_dir}/../redact-log.sh", work_dir], capture_output=True, text=True)
+print(parity.stdout, end="")  # 2 PASS or FAIL lines: the port against redact-log.sh with the host sed
+check("the parity script ran", lambda: parity.returncode == 0)
 check("a Pub/Sub message that is not JSON gets the value redaction",
       lambda: redact_evidence({"data": f"plain {SECRET} text"}, secrets, names)["data"] == f"plain {TOKEN_LABEL} text")
 
@@ -259,7 +298,7 @@ check("the har command prints the decoded and redacted HAR",
       and f"token={TOKEN_LABEL}" in json.loads(har_cli.stdout)["log"]["entries"][0]["response"]["content"]["text"])
 taps_cli = subprocess.run(CLI + ["taps", taps_path, secrets_path], capture_output=True, text=True)
 check("the taps command prints one decoded and redacted line per message",
-      lambda: [json.loads(json.loads(taps_cli.stdout.splitlines()[0])["data"])["token"],
+      lambda: [json.loads(json.loads(taps_cli.stdout.splitlines()[0])["data"])["detail"],
                json.loads(taps_cli.stdout.splitlines()[1])["data"]] == [TOKEN_LABEL, "second"])
 missing = subprocess.run(CLI + ["taps", os.path.join(work_dir, "none.jsonl")], capture_output=True, text=True)
 check("no tap file prints nothing and exits 0", lambda: missing.returncode == 0 and missing.stdout == "")
@@ -293,7 +332,7 @@ while IFS= read -r line; do
     *) echo "$line" ;;
   esac
 done <<< "$check_out"
-assert "the driver ran 44 checks" '[ "$(printf "%s\n" "$check_out" | grep -c "^PASS\|^FAIL")" = 44 ]'
+assert "the driver ran 53 checks" '[ "$(printf "%s\n" "$check_out" | grep -c "^PASS\|^FAIL")" = 53 ]'
 
 echo "== bad calls (no Docker)"
 export HOME="$work_dir/home"

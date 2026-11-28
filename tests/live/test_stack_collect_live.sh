@@ -29,9 +29,11 @@ quoted_label="[vault:secret/worker-a#password]"
 basic_b64="$(printf '%s' "made-up-user:made-up-pass-66" | base64)"
 api_key="made-up-api-key-0x77" session="made-up-session-id-88" set_cookie="made-up-set-cookie-99"
 query_token="made-up-query-token-55"
+pin="987654321012" pin_label="[vault:secret/worker-a#pin]" # a Vault value as a JSON number (ruling R97)
+redirect_token="made-up-at-12" attribute_token="made-up-attr-22" attribute_bearer="made-up-attr-21"
 # every made-up value that no output and no bundle file may hold; word-31 is the tail of $quoted at any escape level
 leak_args=(-e "$secret" -e "$secret_b64" -e "$bearer" -e word-31 -e "$basic_b64" -e "$api_key" -e "$session"
-  -e "$set_cookie" -e "$query_token")
+  -e "$set_cookie" -e "$query_token" -e "$pin" -e "$redirect_token" -e "$attribute_token" -e "$attribute_bearer")
 
 work_dir="$(mktemp -d)"
 work_dir="$(cd "$work_dir" && pwd -P)"
@@ -67,12 +69,12 @@ src="$work_dir/src"
 mkdir -p "$src/example-service" "$src/worker-a"
 printf 'export LOG_LEVEL=info\n' > "$src/example-service/env"
 printf 'export LOG_LEVEL=info\n' > "$src/worker-a/env"
-python3 -I - "$stack_dir" "$secret" "$quoted" > "$src/secrets.list" <<'PY'
+python3 -I - "$stack_dir" "$secret" "$quoted" "$pin" > "$src/secrets.list" <<'PY'
 import sys
 sys.path.insert(0, sys.argv[1])
 from stack_render import secret_forms
 print("".join(f"vault:secret/worker-a#{field}\t{form}\n" for field, value in (("token", sys.argv[2]),
-      ("password", sys.argv[3])) for form in sorted(secret_forms(value))), end="")
+      ("password", sys.argv[3]), ("pin", sys.argv[4])) for form in sorted(secret_forms(value))), end="")
 PY
 docker volume create --driver local --opt type=tmpfs --opt device=tmpfs "${labels[@]}" "$volume" >/dev/null
 docker run -d --name "$holder" "${labels[@]}" -v "$volume:/render:ro" --entrypoint sleep "$tools_image" infinity >/dev/null
@@ -109,10 +111,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         body = b"\x01" * 60 + b"token=" + secret.encode() + b"\x02" * 40 if self.path == "/blob" else b"ok"
         is_json = self.path.startswith("/json")
         if is_json:
-            body = json.dumps({"password": os.environ["MADE_UP_QUOTED"], "note": "missing token: please log in"}).encode()
+            body = json.dumps({"detail": os.environ["MADE_UP_QUOTED"], "note": "missing token: please log in",
+                               "pin": int(os.environ["MADE_UP_PIN"])}).encode()
         self.send_response(200)
         if is_json:
             self.send_header("Set-Cookie", "sid=" + os.environ["MADE_UP_SET_COOKIE"] + "; Path=/")
+            self.send_header("Location", "http://example.invalid/cb?code=1&access_token=" + os.environ["MADE_UP_REDIRECT"])
         self.send_header("Content-Type", "application/json" if is_json else "application/octet-stream")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -127,7 +131,7 @@ PY
   printf '%s\n' 'services:' "  ${app%%-*}-api:" "    build: \${WSTACK_TREE_$(echo "$app" | tr 'a-z-' 'A-Z_')}" \
     "    labels: { wstack.app: $app }" '    ports: ["8000"]' \
     "    environment: { MADE_UP_SECRET: $secret, MADE_UP_BEARER: $bearer, MADE_UP_QUOTED: '$quoted'," \
-    "      MADE_UP_SET_COOKIE: $set_cookie }" \
+    "      MADE_UP_SET_COOKIE: $set_cookie, MADE_UP_PIN: '$pin', MADE_UP_REDIRECT: $redirect_token }" \
     > "$org_dir/Services/$app/stack/compose.yml"
   printf '%s\n' 'keys:' '  env:' '    LOG_LEVEL: { allow: a level name }' > "$org_dir/Services/$app/stack/stack.yaml"
 done
@@ -186,8 +190,22 @@ checks = {"bearer": value(blob["request"]["headers"], "authorization"),
 checks.update({f"cookie {pair['name']}": pair["value"] for pair in call["request"]["cookies"] + call["response"]["cookies"]})
 kept = [name for name, found in checks.items() if found != "[REDACTED]"]
 url_ok = "token=[REDACTED]&page=2" in call["request"]["url"] and value(call["request"]["queryString"], "page") == "2"
-print("ok" if not kept and url_ok and len(checks) == 8 else f"kept: {kept or 'url or count'}")
+# R97: the Location value outside the pair rules, and a Vault value that the body holds as a JSON number
+location_ok = value(call["response"]["headers"], "location").endswith("&access_token=[REDACTED]")
+pin_ok = json.loads(call["response"]["content"]["text"])["pin"] == "[vault:secret/worker-a#pin]"
+all_ok = not kept and url_ok and location_ok and pin_ok and len(checks) == 8
+print("ok" if all_ok else f"kept: {kept}, url {url_ok}, location {location_ok}, pin {pin_ok}, count {len(checks)}")
 PY
+}
+pubsub_attributes() {  # the attributes of the second message
+  python3 -c 'import json, sys
+print(json.dumps([json.loads(line) for line in open(sys.argv[1])][1]["attributes"], sort_keys=True))' \
+    "$bundle/pubsub.jsonl"
+}
+parity_in_tools_image() {  # ruling R97: the Python name rules against redact-log.sh with GNU sed, the sed of the step
+  docker run --rm "${labels[@]}" --network none --read-only --tmpfs /tmp -v "$repo_root/scripts:/scripts:ro" \
+    -v "$repo_root/tests/fixtures/stack:/fixtures:ro" "$tools_image" \
+    python -I /fixtures/name_rules_parity.py /scripts/stack /scripts/redact-log.sh /tmp
 }
 bundle_files=(logs/example-service.log logs/worker-a.log logs/orders.round_trip/worker-a.log
   logs/orders.round_trip/example-service.log logs/orders.late_check/worker-a.log http.har pubsub.jsonl storage.json
@@ -218,8 +236,11 @@ for _ in $(seq 1 40); do
 done
 # message 2 is JSON that holds $quoted JSON-escaped, so the tap line would hold it escaped twice (ruling R95)
 messages_json="$(python3 -c 'import base64, json, sys
-data = [json.dumps({"order": 1, "token": sys.argv[1]}), json.dumps({"order": 2, "password": sys.argv[2], "note": "token: abc"})]
-print(json.dumps({"messages": [{"data": base64.b64encode(text.encode()).decode()} for text in data]}))' "$secret" "$quoted")"
+data = [json.dumps({"order": 1, "detail": sys.argv[1]}), json.dumps({"order": 2, "detail": sys.argv[2], "note": "token: abc"})]
+attributes = [{}, {"authorization": "Bearer " + sys.argv[3], "api_key": sys.argv[4], "kind": "made-up"}]
+print(json.dumps({"messages": [{"data": base64.b64encode(text.encode()).decode(), **({"attributes": extra} if extra else {})}
+                               for text, extra in zip(data, attributes)]}))' \
+  "$secret" "$quoted" "$attribute_bearer" "$attribute_token")"
 curl -s -X POST "$pubsub/topics/orders-created:publish" -H 'Content-Type: application/json' \
   -d "$messages_json" >/dev/null
 curl -s -X POST "$gcs/storage/v1/b?project=wstack-local" -H 'Content-Type: application/json' \
@@ -277,8 +298,13 @@ assert "the late window leaves out the start line" '! grep -q MADE-UP-START-LINE
 assert "http.har: the decoded body shows the label" \
   'grep -qF "token=$label" "$bundle/http.har" && ! grep -q "\"encoding\": \"base64\"" "$bundle/http.har"'
 assert "http.har and every pubsub.jsonl line parse as JSON" 'json_files_parse'
-assert "http.har: Bearer, Basic, API-key, Cookie, Set-Cookie, every cookie, and the token query pair are [REDACTED]" \
+assert "http.har: Bearer, Basic, API-key, Cookie, Set-Cookie, every cookie, the token query, and Location are redacted" \
   '[ "$(har_pair_check)" = ok ]'
+assert "pubsub.jsonl: the attributes authorization and api_key are [REDACTED], and kind stays" \
+  '[ "$(pubsub_attributes)" = "{\"api_key\": \"[REDACTED]\", \"authorization\": \"[REDACTED]\", \"kind\": \"made-up\"}" ]'
+parity_out="$(parity_in_tools_image 2>&1)" || true
+assert "the Python name rules match redact-log.sh with GNU sed in the tools image" \
+  '[ "$(grep -c "^PASS" <<< "$parity_out")" = 2 ] && ! grep -q "^FAIL" <<< "$parity_out"'
 assert "the quoted Vault value has its label in the JSON body and in the JSON Pub/Sub message" \
   'grep -qF "$quoted_label" "$bundle/http.har" && grep -qF "$quoted_label" "$bundle/pubsub.jsonl"'
 assert "pubsub.jsonl: the decoded message shows the label" \
