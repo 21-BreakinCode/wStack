@@ -10,7 +10,8 @@
 # Each run starts with a fresh gh/ folder. Every gh copy gets a per-index prefix (01-, 02-, ...)
 # so two inputs never share an output path. '#' in a name becomes '_' (gh reads '#' as alt text).
 # Exit codes: 0 PR created (attachments may have failed), 1 bad input, 2 usage,
-# 3 PR not created (gh failed without printing a URL; no retry, to avoid a duplicate PR).
+# 3 PR not created (gh failed without printing a URL; no retry, to avoid a duplicate PR),
+# 4 held: quiet mode is on, so nothing was created.
 set -euo pipefail
 
 usage() { echo "usage: pr-attach.sh --task-id <id> --title <t> --body-file <f> --max-mb <n> [--base <b>] [--allow-ghes] <files...>" >&2; exit 2; }
@@ -47,6 +48,14 @@ if [ -d "$gh_dir" ]; then  # each run deletes gh/, so an input inside it would b
       "$gh_dir_real"/*) echo "pr-attach: input is inside the gh/ folder, which each run deletes: $evidence_file. Pass the top-level evidence files." >&2; exit 1 ;;
     esac
   done
+fi
+
+source "$script_dir/lib/modes.sh"
+if quiet_on; then
+  bash "$script_dir/risk-record.sh" --source quiet --cwd "$PWD" --command "pr-attach.sh --task-id $task_id --title $title" \
+    --category "pull request" --reason "quiet mode holds the pull request" --task "$task_id" >/dev/null || true
+  echo "held: quiet mode"
+  exit 4
 fi
 
 create_args=(--title "$title" --body-file "$body_file")

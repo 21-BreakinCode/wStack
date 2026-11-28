@@ -6,6 +6,7 @@ upload="$repo_root/scripts/evidence-upload.sh"
 delete="$repo_root/scripts/evidence-delete.sh"
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
+export HOME="$work_dir/home"; mkdir -p "$HOME/.wstack"
 export PATH="$repo_root/tests/fixtures/bin:$PATH"
 export FAKE_LOG="$work_dir/cf.log"
 task_id="2000-01-02-demo"
@@ -31,6 +32,20 @@ fresh_log
 out="$(up --dry-run)"
 assert "upload dry-run logs no call" '[ ! -s "$FAKE_LOG" ]'
 assert "upload dry-run prints cf command" '[[ "$out" == *"cf r2 objects put evidence/$task_id/a.webp"* ]]'
+
+fresh_log
+touch "$HOME/.wstack/quiet"
+quiet_status=0
+out="$(up)" || quiet_status=$?
+assert "quiet: exit 0" '[ "$quiet_status" = 0 ]'
+assert "quiet: no cf call" '[ ! -s "$FAKE_LOG" ]'
+assert "quiet: local only line" '[[ "$out" == *"local only: $evidence_dir"* ]]'
+assert "quiet: says nothing was uploaded" '[[ "$out" == *"quiet mode: nothing was uploaded."* ]]'
+assert "quiet: one quiet entry, category r2 upload" '[ "$(jq -r "[.[] | select(.source == \"quiet\" and .category == \"r2 upload\")] | length" "$HOME/.wstack/risk-contract.json")" = 1 ]'
+bad_status=0
+bash "$upload" --task-id bad --dir "$evidence_dir" >/dev/null 2>&1 || bad_status=$?
+assert "quiet: bad input still exits 1" '[ "$bad_status" = 1 ]'
+rm -f "$HOME/.wstack/quiet" "$HOME/.wstack/risk-contract.json"
 
 fresh_log
 out="$(bash "$upload" --task-id "$task_id" --dir "$evidence_dir" --bucket "" --domain ev.example.com --repo o/r --local-only-repos "")"

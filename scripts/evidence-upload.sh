@@ -30,6 +30,15 @@ for path in "$dir"/*; do
   bash "$(dirname "${BASH_SOURCE[0]}")/redact-log.sh" "$path" "$path"
 done
 
+source "$(dirname "${BASH_SOURCE[0]}")/lib/modes.sh"
+if quiet_on; then
+  bash "$(dirname "${BASH_SOURCE[0]}")/risk-record.sh" --source quiet --cwd "$PWD" --command "evidence-upload.sh --task-id $task_id" \
+    --category "r2 upload" --reason "quiet mode holds the evidence upload" --task "$task_id" >/dev/null || true
+  echo "local only: $dir"
+  echo "quiet mode: nothing was uploaded."
+  exit 0
+fi
+
 if [ -z "$bucket" ]; then
   echo "local only: $dir"
   echo "r2_bucket is empty, so nothing was uploaded."

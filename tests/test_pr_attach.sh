@@ -5,6 +5,7 @@ source "$repo_root/tests/_assert.sh"
 script="$repo_root/scripts/pr-attach.sh"
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
+export HOME="$work_dir/home"; mkdir -p "$HOME/.wstack"
 export PATH="$repo_root/tests/fixtures/bin:$PATH"
 export WSTACK_EVIDENCE_ROOT="$work_dir/evidence"
 export FAKE_LOG="$work_dir/gh.log"
@@ -112,4 +113,16 @@ for bad_id in "" ".." "a/b" "2026-01-01-a b" "../2026-01-01-x"; do
   assert "bad task id '$bad_id' exits $expected" '[ "$status" -eq "$expected" ]'
   assert "bad task id '$bad_id' runs no gh and keeps files" '[ ! -s "$FAKE_LOG" ] && [ -d "$WSTACK_EVIDENCE_ROOT/keep" ]'
 done
+: > "$FAKE_LOG"
+touch "$HOME/.wstack/quiet"
+quiet_status=0
+out="$(run)" || quiet_status=$?
+assert "quiet: exit 4" '[ "$quiet_status" -eq 4 ]'
+assert "quiet: held line" '[[ "$out" == *"held: quiet mode"* ]]'
+assert "quiet: no gh call" '[ ! -s "$FAKE_LOG" ]'
+assert "quiet: one quiet entry, category pull request" '[ "$(jq -r "[.[] | select(.source == \"quiet\" and .category == \"pull request\")] | length" "$HOME/.wstack/risk-contract.json")" = 1 ]'
+bad_status=0
+bash "$script" --task-id bad --title T --body-file "$work_dir/body.md" --max-mb 5 >/dev/null 2>&1 || bad_status=$?
+assert "quiet: bad input still exits 1" '[ "$bad_status" -eq 1 ]'
+rm -f "$HOME/.wstack/quiet" "$HOME/.wstack/risk-contract.json"
 finish
