@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$repo_root/tests/_assert.sh"
+stack_dir="$repo_root/scripts/stack"
+work_dir="$(mktemp -d)"
+trap 'rm -rf "$work_dir"' EXIT
+
+# markers_of <value> [vault]: prints the markers as JSON. Imports stack_gate isolated from the cwd.
+markers_of() {
+  python3 -I -c 'import json, sys; sys.path.insert(0, sys.argv[1]); from stack_gate import markers_for
+print(json.dumps(markers_for(sys.argv[2], len(sys.argv) > 3)))' "$stack_dir" "$@"
+}
+has_marker() { markers_of "$1" | python3 -c 'import json, sys; sys.exit(0 if sys.argv[1] in json.load(sys.stdin) else 1)' "$2"; }
+
+echo "== markers_for"
+assert "url" 'has_marker "https://x.example/a" url'
+assert "bucket" 'has_marker "gs://b" bucket'
+assert "topic" 'has_marker "projects/p/topics/t" topic'
+assert "subscription" 'has_marker "projects/p/subscriptions/s" subscription'
+assert "project" 'has_marker "projects/my-proj-1" project'
+assert "channel name" 'has_marker "#alerts" channel'
+assert "channel id" 'has_marker "C0123ABCD45" channel'
+assert "email" 'has_marker "dev@acme.example" email'
+assert "host with port" 'has_marker "db.acme.example:5432" host'
+assert "host fqdn" 'has_marker "api.acme.example" host'
+assert "vault flag" 'markers_of "x" vault | grep -q "\"vault\""'
+for plain in 30 hello true False /etc/app/config.yaml config.yaml 1.5; do
+  assert "no marker: $plain" '[ "$(markers_of "$plain")" = "[]" ]'
+done
+
+echo "== classify"
+keys_json='{"files": {"example-config/config.yaml": {
+  "storage.bucket_name": {"source": "vault", "ref": "secret/a#b", "markers": ["vault", "bucket"]},
+  "a.b.timeout": {"source": "literal", "ref": null, "markers": []}}},
+ "env": {"STORAGE_HOST": {"source": "literal", "ref": null, "markers": ["host"]}}}'
+full_yaml='{"example-config/config.yaml": {"storage.bucket_name": {"swap": "local"}, "*.timeout": {"allow": "a number"}},
+ "env": {"STORAGE_HOST": {"allow_real": "shared"}}}'
+classify() {
+  python3 -I -c 'import json, sys; sys.path.insert(0, sys.argv[1]); from stack_gate import classify
+print(json.dumps(classify(json.loads(sys.argv[2]), json.loads(sys.argv[3])), sort_keys=True))' "$stack_dir" "$1" "$2"
+}
+field() { python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin)[sys.argv[1]]))' "$1"; }
+full_result="$(classify "$keys_json" "$full_yaml")"
+assert "full yaml: all four empty" '[ "$full_result" = "{\"malformed\": [], \"needs_real\": [], \"stale_entries\": [], \"unclassified\": []}" ]'
+missing_yaml='{"example-config/config.yaml": {"storage.bucket_name": {"swap": "local"}}, "env": {"STORAGE_HOST": {"allow_real": "shared"}}}'
+assert "removed entry is unclassified" '[ "$(classify "$keys_json" "$missing_yaml" | field unclassified)" = "[\"example-config/config.yaml: a.b.timeout\"]" ]'
+allow_yaml='{"example-config/config.yaml": {"storage.bucket_name": {"allow": "why"}, "*.timeout": {"allow": "n"}}, "env": {"STORAGE_HOST": {"swap": "x"}}}'
+assert "marked key under allow needs real" '[ "$(classify "$keys_json" "$allow_yaml" | field needs_real)" = "[\"example-config/config.yaml: storage.bucket_name\"]" ]'
+stale_yaml='{"example-config/config.yaml": {"storage.bucket_name": {"swap": "l"}, "*.timeout": {"allow": "n"}, "gone.key": {"swap": "l"}}, "other/file": {"x": {"swap": "l"}}, "env": {"STORAGE_HOST": {"swap": "x"}}}'
+assert "unmatched entries are stale" '[ "$(classify "$keys_json" "$stale_yaml" | field stale_entries)" = "[\"example-config/config.yaml: gone.key\", \"other/file: x\"]" ]'
+assert "glob *.timeout matches a.b.timeout" '[ "$(classify "$keys_json" "$full_yaml" | field unclassified)" = "[]" ]'
+env_only_yaml='{"example-config/config.yaml": {"storage.bucket_name": {"swap": "l"}, "*.timeout": {"allow": "n"}, "STORAGE_HOST": {"swap": "x"}}}'
+assert "env key matches only env entries" '[ "$(classify "$keys_json" "$env_only_yaml" | field unclassified)" = "[\"env: STORAGE_HOST\"]" ]'
+bad_yaml='{"example-config/config.yaml": {"storage.bucket_name": {"swap": "l"}, "*.timeout": {"allow": ""}}, "env": {"STORAGE_HOST": {"swap": "x", "allow": "y"}}}'
+bad_result="$(classify "$keys_json" "$bad_yaml")"
+assert "empty reason and two verbs are malformed" '[ "$(echo "$bad_result" | field malformed)" = "[\"example-config/config.yaml: *.timeout\", \"env: STORAGE_HOST\"]" ]'
+assert "malformed match is not also unclassified" '[ "$(echo "$bad_result" | field unclassified)" = "[]" ]'
+assert "non-dict entry is malformed" '[ "$(classify "$keys_json" "{\"env\": {\"STORAGE_HOST\": \"swap\"}}" | field malformed)" = "[\"env: STORAGE_HOST\"]" ]'
+
+echo "== CLI"
+printf '{"app-x": %s}' "$keys_json" > "$work_dir/keys.json"
+printf '%s' "$full_yaml" > "$work_dir/full.json"
+printf '%s' "$missing_yaml" > "$work_dir/missing.json"
+gate_cli() { python3 -I "$stack_dir/stack_gate.py" "$@"; }
+exit_of() { set +e; "$@" >/dev/null 2>&1; local code=$?; set -e; echo "$code"; }
+assert "cli exit 0 when clean" '[ "$(exit_of gate_cli classify "$work_dir/keys.json" "$work_dir/full.json" app-x)" = 0 ]'
+assert "cli prints json" '[ "$(gate_cli classify "$work_dir/keys.json" "$work_dir/full.json" app-x | field unclassified)" = "[]" ]'
+assert "cli exit 1 on unclassified" '[ "$(exit_of gate_cli classify "$work_dir/keys.json" "$work_dir/missing.json" app-x)" = 1 ]'
+assert "cli exit 2 on unknown app" '[ "$(exit_of gate_cli classify "$work_dir/keys.json" "$work_dir/full.json" nope)" = 2 ]'
+assert "cli exit 2 on missing file" '[ "$(exit_of gate_cli classify "$work_dir/none.json" "$work_dir/full.json" app-x)" = 2 ]'
+assert "cli exit 2 on bad usage" '[ "$(exit_of gate_cli classify)" = 2 ]'
+finish
