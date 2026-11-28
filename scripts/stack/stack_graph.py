@@ -39,6 +39,11 @@ def walk(root: str, contracts: dict, depth: int) -> dict:
                     services.add(neighbour)
                     next_frontier.append(neighbour)
         frontier = next_frontier
+    # Services in the last ring were never expanded: keep their edges between in-stack services.
+    for service in services:
+        for callee in _called_apps(contracts.get(service, {})):
+            if callee in services:
+                edges.add((service, callee))
     return {
         "services": [root] + sorted(services - {root}),
         "edges": [list(edge) for edge in sorted(edges)],

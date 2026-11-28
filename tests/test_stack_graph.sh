@@ -40,5 +40,18 @@ unknown="$(python3 "$graph_py" worker-b 1 "$work_dir/unknown.json")"
 assert "unknown app listed" '[ "$(echo "$unknown" | field unknown_apps)" = "[\"ghost-e\"]" ]'
 assert "unknown app not a service" '[ "$(echo "$unknown" | field services)" = "[\"worker-b\", \"example-service\"]" ]'
 
+python3 - "$contracts_json" "$work_dir/neighbors.json" <<'PY'
+import json, sys
+contracts = json.load(open(sys.argv[1]))
+contracts["worker-a"]["sections"]["depends_on"]["items"] += [
+    {"text": "calls worker-b", "refs": ["x:1"], "app": "worker-b", "mapped_commit": "abcd1234"},
+    {"text": "calls legacy-d", "refs": ["x:2"], "app": "legacy-d", "mapped_commit": "abcd1234"},
+]
+json.dump(contracts, open(sys.argv[2], "w"))
+PY
+neighbors="$(python3 "$graph_py" example-service 1 "$work_dir/neighbors.json")"
+assert "depth 1 keeps edge between two neighbors" 'echo "$neighbors" | field edges | grep -q "\[\"worker-a\", \"worker-b\"\]"'
+assert "depth 1 drops edge to app outside services" '! echo "$neighbors" | field edges | grep -q "legacy-d"'
+
 assert "bad call exits 2" '[ "$(python3 "$graph_py" worker-b >/dev/null 2>&1; echo $?)" = 2 ]'
 finish
