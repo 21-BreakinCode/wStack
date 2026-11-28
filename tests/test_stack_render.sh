@@ -17,7 +17,8 @@ mkdir -p "$env_tree/packages/worker-b"
 printf 'apiVersion: v2\nname: worker-b\nversion: 0.1.0\n' > "$env_tree/packages/worker-b/Chart.yaml"
 printf '%s\n' 'hook: {{ with secret (print "secret/acme/chat") }}{{ .Data.data.webhook }}{{ end }}' \
   > "$env_tree/packages/worker-b/values.yml.tpl"
-printf '%s\n' 'namespace: {{ $.Deploy.Namespace }}' 'encoded: {{ "x" | b64enc }}' 'plain: b64enc' \
+printf '%s\n' 'namespace: {{ $.Deploy.Namespace }}' 'root: {{ .Deploy.Namespace }}' 'encoded: {{ "x" | b64enc }}' \
+  'quoted: {{ "file env plugin" }}' 'plain: b64enc' \
   >> "$env_tree/packages/worker-a/values-development.yml.tpl"
 
 # write_slice <name> <stack.yaml text>
@@ -52,12 +53,14 @@ plan="$work_dir/plan.json"
 prep="$work_dir/prep"
 write_plan "$plan" "$env_tree" worker-a worker-b client-c
 prepare_out="$(python3 "$render_py" prepare "$plan" "$prep")"
-expected_apps="$(printf 'worker-a\tpackages/worker-a\nworker-b\tpackages/worker-b')"
+expected_apps="$(printf 'worker-a\tpackages/worker-a\tpackages/worker-a/values-development.yml.tpl\nworker-b\tpackages/worker-b\tpackages/worker-b/values.yml.tpl')"
 assert "prepare prints the env repo tree" '[ "$prepare_out" = "$env_tree" ]'
-assert "apps.tsv lists each app with an env_source, with its chart" '[ "$(cat "$prep/apps.tsv")" = "$expected_apps" ]'
+assert "apps.tsv lists each app with an env_source, with its chart and values template" '[ "$(cat "$prep/apps.tsv")" = "$expected_apps" ]'
 assert "function map renames inside actions" 'grep -qF "{{ \"x\" | sprig_b64enc }}" "$prep/worker-a/values.tpl"'
 assert "function map leaves plain text" 'grep -qx "plain: b64enc" "$prep/worker-a/values.tpl"'
 assert "render.data replaces a \$-rooted field by its last name" 'grep -qx "namespace: {{ \"acme-dev\" }}" "$prep/worker-a/values.tpl"'
+assert "render.data replaces a root .X.Y field outside a with block" 'grep -qx "root: {{ \"acme-dev\" }}" "$prep/worker-a/values.tpl"'
+assert "a function name inside a string literal is allowed" 'grep -qx "quoted: {{ \"file env plugin\" }}" "$prep/worker-a/values.tpl"'
 assert "secret reads stay in the template" 'grep -qF "{{ .Data.data.bucket }}" "$prep/worker-a/values.tpl"'
 assert "render.values become a nested override file" \
   '[ "$(python3 -c "import json,sys; print(json.dumps(json.load(open(sys.argv[1])), sort_keys=True))" "$prep/worker-a/overrides.json")" = "{\"image\": {\"pullPolicy\": \"Never\", \"tag\": \"wstack-local\"}}" ]'
@@ -88,7 +91,31 @@ bad_stack="${worker_a_stack/packages\/worker-a$'\n'/../outside$'\n'}"
 prepare_fails "chart outside the env repo tree" "worker-a: chart is outside the env repo tree: ../outside" "$env_tree"
 printf '%s\n' 'x: {{ with secret "secret/acme/raw" }}{{ .Data.data.k }}{{ end }}' > "$env_tree/packages/worker-a/raw.tpl"
 bad_stack="${worker_a_stack/values-development.yml.tpl/raw.tpl}"
-prepare_fails "a secret read that the static scan cannot see" "worker-a: unsupported secret read in packages/worker-a/raw.tpl" "$env_tree"
+prepare_fails "a secret read that the static scan cannot see" "worker-a: packages/worker-a/raw.tpl:1: unsupported secret read" "$env_tree"
+# bad_template <label> <expected problem> <template lines>...: the problem is on the last line of bad.tpl
+bad_template() {
+  local label="$1" problem="$2"
+  shift 2
+  printf '%s\n' 'a: 1' "$@" > "$env_tree/packages/worker-a/bad.tpl"
+  bad_stack="${worker_a_stack/values-development.yml.tpl/bad.tpl}"
+  prepare_fails "$label" "worker-a: packages/worker-a/bad.tpl:$(($# + 1)): $problem" "$env_tree"
+}
+bad_template "function file is refused" "function file is not allowed" 'token: {{ file "/vault-token" }}'
+bad_template "function plugin is refused" "function plugin is not allowed" 'x: {{ plugin "/bin/sh" "-c" "id" }}'
+bad_template "function writeToFile is refused" "function writeToFile is not allowed" 'x: {{ writeToFile "/tmp/x" "" "" "0644" }}'
+bad_template "function executeTemplate is refused" "function executeTemplate is not allowed" 'x: {{ executeTemplate "y" }}'
+bad_template "function env is refused" "function env is not allowed" 'x: {{ env "HOME" }}'
+bad_template "a \$.X.Y chain without render.data names its line" 'no render.data for $.Deploy.Cluster' \
+  'ns: {{ $.Deploy.Namespace }}' 'cluster: {{ $.Deploy.Cluster }}'
+bad_template "a root .X.Y chain without render.data names its line" 'no render.data for .Deploy.Region' \
+  'region: {{ .Deploy.Region }}'
+bad_template "a \$.X.Y chain inside a with secret block is root data too" 'no render.data for $.Deploy.Zone' \
+  'x: {{ with secret (print "secret/acme/chat") }}{{ .Data.data.token }}{{ $.Deploy.Zone }}{{ end }}'
+printf '%s\n' 'x: {{ readIt "/vault-token" }}' > "$env_tree/packages/worker-a/bad.tpl"
+bad_stack="${worker_a_stack/values-development.yml.tpl/bad.tpl}"
+bad_stack="${bad_stack/b64enc: sprig_b64enc/readIt: file}"
+prepare_fails "a function that render.functions renames to file is refused" \
+  "worker-a: packages/worker-a/bad.tpl:1: function file is not allowed" "$env_tree"
 bad_stack='gaps: {}'
 prepare_fails "nothing to render" "no service in the plan has an env_source" "$env_tree"
 write_slice worker-a "$worker_a_stack"
@@ -206,4 +233,26 @@ bad_call "a stack id with a slash" "bad stack id" "" ../worker-a
 bad_call "no plan" "no plan.json for stack worker-a-1111bbbb" "" worker-a-1111bbbb
 bad_call "a real render without VAULT_ADDR" "VAULT_ADDR is not set" "" worker-a-0000aaaa
 bad_call "a real render without a token file" ".vault-token is missing or empty" "http://127.0.0.1:1" worker-a-0000aaaa
+
+echo "== a Docker setup failure prints one fixed line and exits 1"
+fake_bin="$work_dir/fake-bin"
+mkdir -p "$fake_bin"
+cat > "$fake_bin/docker" <<'SH'
+#!/usr/bin/env bash
+# A fake docker: it logs each call and fails volume create with a message of its own.
+echo "$*" >> "$FAKE_DOCKER_LOG"
+case "$1 ${2:-}" in
+  "volume create") echo "fake-docker-message" >&2; exit 1 ;;
+  "volume inspect") exit 1 ;;
+esac
+SH
+chmod +x "$fake_bin/docker"
+write_plan "$fake_home/.wstack/stacks/worker-a-0000aaaa/plan.json" "$env_tree" worker-a
+docker_log="$work_dir/fake-docker.log"
+docker_status=0
+docker_out="$(PATH="$fake_bin:$PATH" FAKE_DOCKER_LOG="$docker_log" HOME="$fake_home" \
+  bash "$repo_root/scripts/stack-render.sh" worker-a-0000aaaa --static 2>&1)" || docker_status=$?
+assert "a failed volume create exits 1" '[ "$docker_status" = 1 ]'
+assert "a failed volume create prints only the docker error line" '[ "$docker_out" = "stack-render: docker error: volume create" ]'
+assert "the trap cleanup runs after the failed volume create" 'grep -q "^ps -aq --filter label=wstack.render-run=" "$docker_log"'
 finish

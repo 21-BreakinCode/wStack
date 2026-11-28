@@ -144,20 +144,35 @@ render
 assert "the chart error exits 1 with helm error" '[ "$status" = 1 ] && [[ "$out" == *"helm error"* ]]'
 assert "the chart error output does not hold the value" '[[ "$out" != *"$secret_bucket"* ]]'
 assert "the chart error leaves no volume" '! volume_exists'
-rm "$env_tree/packages/worker-a/templates/fail.yaml"
-
-echo "== <no value>"
-printf '%s\n' 'namespace: {{ $.Deploy.Namespace }}' >> "$values_tpl"
-render
-assert "a <no value> line exits 1 with template error" '[ "$status" = 1 ] && [[ "$out" == *"template error"* ]]'
-assert "a <no value> line leaves no volume" '! volume_exists'
 render --static
-assert "a static <no value> line exits 1 with template error" '[ "$status" = 1 ] && [[ "$out" == *"template error"* ]]'
+assert "a failed static render exits 1 with helm error" '[ "$status" = 1 ] && [[ "$out" == *"helm error"* ]]'
 assert "a failed static render leaves no keys-static.json" '[ ! -e "$state_dir/keys-static.json" ]'
 assert "a failed static render leaves no volume, network, or container" '[ -z "$(static_leftovers)" ]'
+rm "$env_tree/packages/worker-a/templates/fail.yaml"
+
+echo "== a missing render.data entry"
+values_path="packages/worker-a/values-development.yml.tpl"
+data_line="$(( $(wc -l < "$values_tpl") + 1 ))"
+printf '%s\n' 'namespace: {{ $.Deploy.Namespace }}' >> "$values_tpl"
+render
+assert "a missing render.data entry exits 2 and names the template line" \
+  '[ "$status" = 2 ] && [[ "$out" == *"worker-a: $values_path:$data_line: no render.data for \$.Deploy.Namespace"* ]]'
+render --static
+assert "a static render names the same template line" \
+  '[ "$status" = 2 ] && [[ "$out" == *"worker-a: $values_path:$data_line: no render.data for \$.Deploy.Namespace"* ]]'
 yq -i '.render.data.namespace = "acme-dev"' "$slice_dir/stack.yaml"
 render
 assert "render.data fills the template data" '[ "$status" = 0 ]'
+cp "$work_dir/values.orig" "$values_tpl"
+
+echo "== <no value> backstop"
+# the dev Vault has no field nofield, so only the real render gives <no value>
+printf '%s\n' 'extra:' '  {{- with secret (print "secret/acme/chat") }}' '  missing: {{ .Data.data.nofield }}' '  {{- end }}' \
+  >> "$values_tpl"
+render
+assert "a <no value> line exits 1 with template error and names the template file" \
+  '[ "$status" = 1 ] && [[ "$out" == *"worker-a: template error in $values_path"* ]]'
+assert "a <no value> line leaves no volume" '! volume_exists'
 cp "$work_dir/values.orig" "$values_tpl"
 
 echo "== leak check"

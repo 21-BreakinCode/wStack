@@ -17,14 +17,18 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stack_gate import markers_for  # noqa: E402
 from stack_plan import _yaml_json  # noqa: E402
 from stack_state import load_json, write_json_atomic  # noqa: E402
-from stack_tpl import (ACTION, VAULT_MARKER_PREFIX, WITH_SECRET, apply_render_map,  # noqa: E402
-                       flatten_manifests, static_values)
+from stack_tpl import (ACTION, BLOCK_KEYWORDS, VAULT_MARKER_PREFIX, WITH_SECRET,  # noqa: E402
+                       apply_render_map, flatten_manifests, static_values)
 
 USAGE = """usage: stack_render.py prepare <plan.json> <work dir>
        stack_render.py write <work dir> <render dir> <keys file>"""
 MIN_SECRET_LENGTH = 8  # a shorter value cannot be redacted safely by value
-ROOT_FIELD_CHAIN = re.compile(r"\$((?:\.[A-Za-z_]\w*)+)")
+STRING_LITERAL = re.compile(r'"(?:[^"\\\n]|\\.)*"|`[^`]*`')
+# $.X.Y, or .X.Y on the dot itself: not on a variable ($x.Y) or a call result ((f).Y)
+DATA_CHAIN = re.compile(r"(?<![\w$)\]])(\$?)((?:\.[A-Za-z_]\w*)+)")
 SECRET_CALL = re.compile(r"(?<![\w.$])secret\b")
+# consul-template functions that read files or env, write files, or run commands: the token file is mounted
+FORBIDDEN_FUNCTION = re.compile(r"(?<![\w.$])(file|plugin|writeToFile|executeTemplate|env)(?!\w)")
 SAFE_NAME = re.compile(r"[-._A-Za-z0-9]+")
 ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 PLACEHOLDER_FIELD = "placeholder"
@@ -35,18 +39,67 @@ class BadCall(Exception):
     """A plan or slice problem. The caller exits 2."""
 
 
+def _action_code(action: re.Match) -> str:
+    """The action body with each string literal blanked to spaces, so offsets and line numbers stay."""
+    return STRING_LITERAL.sub(lambda literal: " " * len(literal.group(0)), action.group("body"))
+
+
+def _line_of(tpl_text: str, offset: int) -> int:
+    return tpl_text.count("\n", 0, offset) + 1
+
+
+def _data_chains(tpl_text: str):
+    """Yield (offset, chain match) for each deploy-tool data chain: $.X.Y anywhere, and .X.Y where the dot is
+    the root data (not inside with, range, define, or block). Comments and string literals are skipped."""
+    open_blocks: list = []
+    for action in ACTION.finditer(tpl_text):
+        code = _action_code(action)
+        first_word = (code.split() or [""])[0]
+        if first_word.startswith("/*"):
+            continue
+        if first_word == "end":
+            open_blocks = open_blocks[:-1]
+            continue
+        dot_is_root = all(block == "if" for block in open_blocks)
+        for chain in DATA_CHAIN.finditer(code):
+            if chain.group(1) or dot_is_root:
+                yield action.start("body") + chain.start(), chain
+        if first_word in BLOCK_KEYWORDS:
+            open_blocks = open_blocks + [first_word]
+
+
 def apply_render_data(tpl_text: str, data: dict) -> str:
-    """Inside actions, replace each $-rooted field chain (such as $.Tool.Namespace) whose last field names a
+    """Replace each data chain (see _data_chains), such as $.Tool.Namespace, whose last field names a
     render.data key, in any case, by that value as a string literal."""
-    if not data:
-        return tpl_text
-    values_by_name = {str(name).lower(): str(value) for name, value in data.items()}
+    values_by_name = {str(name).lower(): str(value) for name, value in (data or {}).items()}
+    text = tpl_text
+    for offset, chain in reversed(list(_data_chains(tpl_text))):
+        last_field = chain.group(2).rsplit(".", 1)[-1].lower()
+        if last_field in values_by_name:
+            text = text[:offset] + json.dumps(values_by_name[last_field]) + text[offset + len(chain.group(0)):]
+    return text
 
-    def replace_chain(chain: re.Match) -> str:
-        last_field = chain.group(1).rsplit(".", 1)[-1].lower()
-        return json.dumps(values_by_name[last_field]) if last_field in values_by_name else chain.group(0)
 
-    return ACTION.sub(lambda action: ROOT_FIELD_CHAIN.sub(replace_chain, action.group(0)), tpl_text)
+def _template_problem(tpl_text: str):
+    """Return (line, problem) for the first refused action of a values template, after the function and data
+    maps, else None. Refused: a function that reads files or env, writes files, or runs commands; a secret read
+    that the static scan cannot see; and a data chain that render.data does not fill. The problem text comes
+    from the template, never from Vault."""
+    for action in ACTION.finditer(tpl_text):
+        code = _action_code(action)
+        if code.lstrip().startswith("/*"):
+            continue
+        function = FORBIDDEN_FUNCTION.search(code)
+        if function:
+            return _line_of(tpl_text, action.start("body") + function.start()), \
+                f"function {function.group(1)} is not allowed"
+        secret = SECRET_CALL.search(code)
+        if secret and not WITH_SECRET.fullmatch(action.group("body").strip()):
+            return _line_of(tpl_text, action.start("body") + secret.start()), \
+                'unsupported secret read: the static scan reads only {{ with secret (print "<path>") }}'
+    for offset, chain in _data_chains(tpl_text):
+        return _line_of(tpl_text, offset), f"no render.data for {chain.group(0)}"
+    return None
 
 
 def nested_values(dotted_values: dict) -> dict:
@@ -85,7 +138,7 @@ def _inside(tree: str, relative: str):
 
 
 def _checked_source(app: str, stack_yaml: dict, env_tree: str):
-    """Return (chart, values template text, render parts) of one slice, or raise BadCall."""
+    """Return (chart, values template path, values template text, render parts) of one slice, or raise BadCall."""
     env_source, render = stack_yaml.get("env_source"), stack_yaml.get("render") or {}
     if not isinstance(env_source, dict) or not isinstance(render, dict):
         raise BadCall(f"{app}: stack.yaml env_source and render must be maps")
@@ -104,11 +157,7 @@ def _checked_source(app: str, stack_yaml: dict, env_tree: str):
         raise BadCall(f"{app}: values template missing: {values} in {env_tree}")
     with open(values_path, encoding="utf-8") as handle:
         tpl_text = handle.read()
-    bodies = [action.group("body").strip() for action in ACTION.finditer(tpl_text)]
-    if any(SECRET_CALL.search(body) and not WITH_SECRET.fullmatch(body) for body in bodies):
-        raise BadCall(f"{app}: unsupported secret read in {values}: the static scan reads only"
-                      ' {{ with secret (print "<path>") }}')
-    return chart, tpl_text, parts
+    return chart, values, tpl_text, parts
 
 
 def _write_text(path: str, text: str) -> None:
@@ -135,8 +184,8 @@ def _env_sources(plan: dict) -> dict:
 
 
 def prepare(plan_path: str, work_dir: str) -> str:
-    """Write <work>/apps.tsv, <work>/seed.sh, and per app values.tpl, overrides.json, and value-list.tpl.
-    Return the env repo tree."""
+    """Write <work>/apps.tsv (<app> <chart> <values template>), <work>/seed.sh, and per app values.tpl,
+    overrides.json, and value-list.tpl. Return the env repo tree."""
     plan = load_json(plan_path, None)
     if not isinstance(plan, dict):
         raise BadCall(f"cannot read plan {plan_path}")
@@ -147,18 +196,22 @@ def prepare(plan_path: str, work_dir: str) -> str:
     fields_by_path: dict = {}
     app_rows = []
     for app, stack_yaml in sources.items():
-        chart, tpl_text, render = _checked_source(app, stack_yaml, env_tree)
+        chart, values, tpl_text, render = _checked_source(app, stack_yaml, env_tree)
+        # the maps keep every newline, so a line number names the line of the env repo template
+        resolved = apply_render_data(apply_render_map(tpl_text, render["functions"]), render["data"])
+        problem = _template_problem(resolved)
+        if problem:
+            raise BadCall(f"{app}: {values}:{problem[0]}: {problem[1]}")
         vault_paths = static_values(tpl_text)[1]
         for path, fields in vault_paths:
             merged = fields_by_path.setdefault(path, [])
             merged.extend(field for field in fields if field not in merged)
         app_dir = os.path.join(work_dir, app)
         os.makedirs(app_dir, exist_ok=True)
-        renamed = apply_render_map(tpl_text, render["functions"])
-        _write_text(os.path.join(app_dir, "values.tpl"), apply_render_data(renamed, render["data"]))
+        _write_text(os.path.join(app_dir, "values.tpl"), resolved)
         _write_text(os.path.join(app_dir, "overrides.json"), json.dumps(nested_values(render["values"])))
         _write_text(os.path.join(app_dir, "value-list.tpl"), value_list_template([path for path, _ in vault_paths]))
-        app_rows.append(f"{app}\t{chart}\n")
+        app_rows.append(f"{app}\t{chart}\t{values}\n")
     _write_text(os.path.join(work_dir, "apps.tsv"), "".join(app_rows))
     _write_text(os.path.join(work_dir, "seed.sh"), seed_script(fields_by_path))
     return env_tree

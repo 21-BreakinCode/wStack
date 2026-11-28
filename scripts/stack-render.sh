@@ -58,7 +58,7 @@ work_dir="$(mktemp -d)"
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-label_pattern='[A-Za-z0-9._-]+: (permission denied|secret missing|vault unreachable|template error|helm error|yq error|unknown error)'
+label_pattern='[A-Za-z0-9._-]+: (permission denied|secret missing|vault unreachable|template error( in [A-Za-z0-9._/-]+)?|helm error|yq error|unknown error)'
 # render_failed <exit code> <step output>: prints the step's label line only if it is a fixed label
 render_failed() {
   local label="unknown error" last_line
@@ -83,19 +83,27 @@ local_image() {
   echo "$tag"
 }
 pinned_image() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$stack_dir/images.json" "$1"; }
+# docker_step <step name> <docker arguments>: a setup call. Only a fixed line prints, and the trap cleans up.
+docker_step() {
+  local step="$1"
+  shift
+  docker "$@" >/dev/null 2>&1 || { echo "stack-render: docker error: $step"; exit 1; }
+}
 
 start_volume() {
-  docker volume create --driver local --opt type=tmpfs --opt device=tmpfs --label "$stack_label" "$volume" >/dev/null
+  docker_step "volume create" volume create --driver local --opt type=tmpfs --opt device=tmpfs --label "$stack_label" "$volume"
   volume_created=yes
   # the files of a tmpfs volume are gone when the last container that mounts it stops (spike S-a)
-  docker run -d --name "$holder" "${holder_labels[@]}" -v "$volume:/render:ro" --entrypoint sleep "$tools_image" infinity >/dev/null
+  docker_step "holder start" run -d --name "$holder" "${holder_labels[@]}" -v "$volume:/render:ro" \
+    --entrypoint sleep "$tools_image" infinity
 }
 
 start_static_vault() {
-  docker network create --internal --label "$stack_label" "$network" >/dev/null
+  docker_step "network create" network create --internal --label "$stack_label" "$network"
   network_created=yes
-  docker run -d --name "$vault_name" --label "$stack_label" --label "$run_label" --network "$network" --cap-add IPC_LOCK \
-    -e "VAULT_DEV_ROOT_TOKEN_ID=$dev_root_token" -e "VAULT_DEV_LISTEN_ADDRESS=0.0.0.0:8200" "$vault_image" server -dev >/dev/null
+  docker_step "dev Vault start" run -d --name "$vault_name" --label "$stack_label" --label "$run_label" \
+    --network "$network" --cap-add IPC_LOCK -e "VAULT_DEV_ROOT_TOKEN_ID=$dev_root_token" \
+    -e "VAULT_DEV_LISTEN_ADDRESS=0.0.0.0:8200" "$vault_image" server -dev
   in_container --network "$network" -v "$volume:/render" -v "$work_dir:/in:ro" \
     -e "VAULT_ADDR=http://$vault_name:8200" -e "VAULT_TOKEN=$dev_root_token" --entrypoint sh "$vault_image" -c '
       set -e
