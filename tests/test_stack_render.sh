@@ -164,12 +164,23 @@ bad_template "range .Data.data is refused" "$only_kv2" \
   'x: {{ with secret (print "secret/acme/one") }}{{ range .Data.data }}{{ . }}{{ end }}{{ end }}'
 bad_template ".Data alone is refused" "$only_kv2" \
   'x: {{ with secret (print "secret/acme/one") }}{{ .Data }}{{ end }}'
-bad_template ".Data.data alone is refused" "$only_kv2" \
-  'x: {{ with secret (print "secret/acme/one") }}{{ .Data.data | toJSON }}{{ end }}'
 bad_template "a field below .Data.data.<field> is refused" "$only_kv2" \
   'x: {{ with secret (print "secret/acme/one") }}{{ .Data.data.cfg.password }}{{ end }}'
 bad_template "\$.Data is refused" "$only_kv2" \
   'x: {{ with secret (print "secret/acme/one") }}{{ $.Data.data.x }}{{ end }}'
+# whole_map_passes <label> <template line>: prepare exits 0 when worker-a also maps toJson to sprig_toJson
+whole_map_passes() {
+  local status=0 good_stack="${worker_a_stack/values-development.yml.tpl/whole.tpl}"
+  printf '%s\n' "$2" > "$env_tree/packages/worker-a/whole.tpl"
+  write_slice worker-a "${good_stack/b64enc: sprig_b64enc/b64enc: sprig_b64enc, toJson: sprig_toJson}"
+  write_plan "$work_dir/whole-plan.json" "$env_tree" worker-a
+  python3 "$render_py" prepare "$work_dir/whole-plan.json" "$work_dir/whole-prep-$RANDOM" >/dev/null 2>&1 || status=$?
+  assert "$1" '[ "$status" = 0 ]'
+}
+whole_map_passes "a whole-map read .Data.data | toJson passes" \
+  'x: {{ with secret (print "secret/acme/one") }}{{ .Data.data | toJson }}{{ end }}'
+whole_map_passes "a whole-map read .Data.data | toJson | b64enc passes" \
+  'x: {{ with secret (print "secret/acme/one") }}{{ .Data.data | toJson | b64enc }}{{ end }}'
 # rename_fails <target>: render.functions maps readIt to <target>
 rename_fails() {
   printf '%s\n' 'x: {{ with readIt (print "secret/acme/one") }}{{ .Data.data.x }}{{ end }}' > "$env_tree/packages/worker-a/bad.tpl"
@@ -254,7 +265,8 @@ assert "secrets.list holds the JSON-escaped form" \
   'grep -qxF "$(printf "%s\t%s" "vault:secret/acme/chat#cert" "${cert_line_one}\\n${cert_line_two}\\n")" "$render_dir/secrets.list"'
 assert "secrets.list holds each line of a multi-line value" \
   'grep -qxF "$(printf "%s\t%s" "vault:secret/acme/chat#cert" "$cert_line_two")" "$render_dir/secrets.list"'
-assert "secrets.list leaves out a value under 8 characters" '! grep -q "p-1" "$render_dir/secrets.list"'
+assert "secrets.list leaves out a value under 8 characters as a form of its own" \
+  '! cut -f2 "$render_dir/secrets.list" | grep -qx "p-1"'
 assert "secrets.list holds a leaf of a JSON object field" \
   'grep -qxF "$(printf "%s\t%s" "vault:secret/acme/chat#cfg" "$object_leaf")" "$render_dir/secrets.list"'
 assert "secrets.list holds a leaf of a string field that holds JSON" \
@@ -265,6 +277,14 @@ assert "secrets.list holds the compact JSON form of an object field, keys sorted
 indented_b64="$(printf '{\n  "db": {\n    "password": "%s"\n  },\n  "port": 5432\n}' "$object_leaf" | base64 | tr -d '\n')"
 assert "secrets.list holds the base64 form of the indented JSON form of an object field" \
   'grep -qxF "$(printf "%s\t%s" "vault:secret/acme/chat#cfg" "$indented_b64")" "$render_dir/secrets.list"'
+whole_map_ref="vault:secret/acme/worker-a/storage#*"
+whole_map_text="$(printf '{"bucket":"%s","project":"p-1"}' "$bucket_value")"
+assert "secrets.list holds the compact JSON form of a whole data map under <path>#*" \
+  'grep -qxF "$(printf "%s\t%s" "$whole_map_ref" "$whole_map_text")" "$render_dir/secrets.list"'
+assert "secrets.list holds the base64 form of the compact whole data map" \
+  'grep -qxF "$(printf "%s\t%s" "$whole_map_ref" "$(printf %s "$whole_map_text" | base64 | tr -d "\n")")" "$render_dir/secrets.list"'
+assert "a whole data map does not list a field value again under <path>#*" \
+  '! grep -qxF "$(printf "%s\t%s" "$whole_map_ref" "$bucket_value")" "$render_dir/secrets.list"'
 assert "the work folder is removed" '[ ! -e "$render_dir/.work" ]'
 
 echo "== write refuses names that would leave the folder or run in the env file"

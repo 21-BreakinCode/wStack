@@ -32,7 +32,7 @@ DATA_CHAIN = re.compile(r"(?<![\w$)\]])(\$?)((?:\.[A-Za-z_]\w*)+)")
 SECRET_CALL = re.compile(r"(?<![\w.$])secret\b")
 # the bare dot, .X.Y, or $.X.Y; not a field of a variable ($x.Y) or a number (1.5)
 DOT_REF = re.compile(r"(?<![\w$])(\$?)\.(\w+(?:\.\w+)*)?")
-KV2_FIELD = re.compile(r"Data\.data\.\w+")  # the only read of a secret that the value list holds
+KV2_FIELD = re.compile(r"Data\.data(?:\.\w+)?")  # the only reads of a secret that the value list holds
 LEADING_WORD = re.compile(r"\s*(\w+)")
 REFUSED_MOUNTS = {"auth", "sys", "identity", "cubbyhole"}  # tokens, policies, and identities, never configuration
 # Go encoding/json (toJSON, toJSONPretty) writes these as \u escapes
@@ -113,8 +113,8 @@ def _data_chains(tpl_text: str, actions: list):
 
 def _secret_data_refs(tpl_text: str, actions: list):
     """Yield the offset of each refused dot reference in the lexed actions: a .Data or $.Data reference other
-    than .Data.data.<field> anywhere, and inside a with secret block any dot reference other than that. The
-    value list reads only .Data.data, so any other read of a secret would miss secrets.list. Comments and
+    than .Data.data or .Data.data.<field> anywhere, and inside a with secret block any dot reference other than
+    those. The value list reads only .Data.data, so any other read of a secret would miss secrets.list. Comments and
     string literals are skipped."""
     open_blocks: list = []
     for body_start, body_end, _closed in actions:
@@ -327,10 +327,14 @@ def _json_texts(value) -> list:
 
 
 def _vault_values(value_list: dict) -> list:
-    """(ref, text) for each field of each Vault path in the value list: the value text, then its JSON texts."""
-    return [(f"{VAULT_MARKER_PREFIX}{path}#{field}", text)
-            for path, data in sorted(value_list.items()) for field, value in sorted((data or {}).items())
-            for text in [_text(value)] + _json_texts(value)]
+    """(ref, text) for each field of each Vault path in the value list: the value text, then its JSON texts.
+    Then, under <path>#*, each JSON text of the whole data map that no field gave, for a .Data.data read."""
+    field_values = [(f"{VAULT_MARKER_PREFIX}{path}#{field}", text)
+                    for path, data in sorted(value_list.items()) for field, value in sorted((data or {}).items())
+                    for text in [_text(value)] + _json_texts(value)]
+    field_texts = {text for _ref, text in field_values}
+    return field_values + [(f"{VAULT_MARKER_PREFIX}{path}#*", text) for path, data in sorted(value_list.items())
+                           for text in _json_texts(data or {}) if text not in field_texts]
 
 
 def _vault_ref(text: str, vault_values: list):
