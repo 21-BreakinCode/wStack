@@ -212,7 +212,7 @@ tree_approval_reason() {  # <segment>
   printf '%s\n' "$reason_text"
 }
 
-# Rule 2 (spec section 8, rulings R33 and R34): the reason for a substitution table approval. Reads the table file only.
+# Rule 2 (spec section 8, rulings R33 and R58): the reason for a substitution table approval. Reads the table file only.
 subs_approval_reason() {  # <segment>
   local word stack_id sha table_file table_text digest line rows=0 seen_script=0
   local -a words=() args=()
@@ -221,13 +221,16 @@ subs_approval_reason() {  # <segment>
   for word in ${words[@]+"${words[@]}"}; do
     if [ "$seen_script" = 1 ]; then args+=("$word"); elif [ "${word##*/}" = "stack-confirm-subs.sh" ]; then seen_script=1; fi
   done
+  # The plain form: one call in command position with at most two literal words after it, so the guard reads
+  # the words that the script gets. Any other form gets a reason that names no precondition.
+  if [ "$seen_script" = 0 ] || [ "${#args[@]}" -gt 2 ] || [[ ! "$1" =~ $subs_script_call ]] \
+    || [[ "$1" == *stack-confirm-subs.sh*stack-confirm-subs.sh* || "${args[*]-}" == *[\$\`]* ]]; then
+    echo "wStack: a substitution approval in a form the guard cannot read. Run stack-confirm-subs.sh <id> <sha> as a plain command"
+    return 0
+  fi
   stack_id="${args[0]-}" sha="${args[1]-}"
   table_file="$HOME/.wstack/stacks/$stack_id/substitutions.md"
-  # Rows show only for one plain call in command position, so the words read here are the words the script gets.
-  if [ "${#args[@]}" != 2 ] || [[ ! "$1" =~ $subs_script_call || "$1" == *stack-confirm-subs.sh*stack-confirm-subs.sh* ]] \
-    || [[ ! "$stack_id" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || [ ! -f "$table_file" ]; then
-    echo "$mismatch"; return 0
-  fi
+  if [[ ! "$stack_id" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || [ ! -f "$table_file" ]; then echo "$mismatch"; return 0; fi
   # One read for the hash and the rows. The x keeps the trailing new lines that $( ) drops.
   table_text="$(cat "$table_file" && printf x)" || { echo "$mismatch"; return 0; }
   table_text="${table_text%x}"
@@ -258,11 +261,17 @@ script_call_start="^[[:space:]]*${command_prefix}${optional_quote}([^[:space:]]*
 approval_script_call="${script_call_start}(tree|subs)\.sh${optional_quote}([[:space:]]|$)"
 subs_script_call="${script_call_start}subs\.sh${optional_quote}([[:space:]]|$)"
 # Rule 2 triggers on the name anywhere, so every segment that rule 5 exempts as a subs call asks (ruling R32).
-stack_reasons="" subs_reasons=""
+stack_reasons="" subs_calls=0 subs_segment="" subs_reasons=""
 while IFS= read -r segment; do
   [[ "$segment" =~ ${start}[^[:space:]]*stack-confirm-tree\.sh${optional_quote}([[:space:]]|$) ]] && stack_reasons+="$(tree_approval_reason "$segment")"$'\n'
-  [[ "$segment" =~ ${start}[^[:space:]]*stack-confirm-subs\.sh${optional_quote}([[:space:]]|$) ]] && subs_reasons+="$(subs_approval_reason "$segment")"$'\n'
+  [[ "$segment" =~ ${start}[^[:space:]]*stack-confirm-subs\.sh${optional_quote}([[:space:]]|$) ]] && subs_calls=$((subs_calls + 1)) && subs_segment="$segment"
 done <<< "$separated"
+# Ruling R57: a second table would start past the 9 lines that the prompt shows, so more calls show no rows.
+if [ "$subs_calls" -gt 1 ]; then
+  subs_reasons="wStack: one substitution approval per command (this command has $subs_calls)"$'\n'
+elif [ "$subs_calls" = 1 ]; then
+  subs_reasons="$(subs_approval_reason "$subs_segment")"$'\n'
+fi
 # Rule 5: a command that names the record folder outside the approval scripts.
 # Rule 6 (spec section 12, ruling R15): raw Docker output while a stack is up. Global flags count, as for cf.
 docker_word="${cf_flags}${space}${optional_quote}"

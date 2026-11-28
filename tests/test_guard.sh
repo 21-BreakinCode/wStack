@@ -316,23 +316,33 @@ for spelling in "X=1 stack-confirm-subs.sh" "env stack-confirm-subs.sh" "command
   cmd="$spelling x ~/.wstack/stacks/x/confirmed/subs-1"
   assert "rule 2: $cmd: exempt from rule 5, asked by rule 2" '[ "$(guard_reason "$cmd")" = "$mismatch_reason" ]'
 done
-for cmd in "bash -c 'stack-confirm-subs.sh $stack_id $subs_sha'" "sh -c \"stack-confirm-subs.sh $stack_id $subs_sha\"" \
-  "bash -c 'stack-confirm-subs.sh x ~/.wstack/stacks/x/confirmed/subs-1'" \
-  "X=/p/stack-confirm-subs.sh cp f ~/.wstack/stacks/x/confirmed/subs-1"; do
-  assert "rule 2: $cmd: asks with the mismatch reason" '[ "$(guard_reason "$cmd")" = "$mismatch_reason" ]'
-done
-# R34: every other case asks with the mismatch reason.
+# R58: a plain call with a failed precondition asks with the mismatch reason.
 for cmd in "bash scripts/stack-confirm-subs.sh $stack_id $(printf '%064d' 0)" \
   "bash scripts/stack-confirm-subs.sh $stack_id $(printf '%s' "$subs_sha" | tr a-f A-F)" \
   "bash scripts/stack-confirm-subs.sh no-such-stack $subs_sha" \
   "bash scripts/stack-confirm-subs.sh $stack_id/. $subs_sha" \
-  "bash scripts/stack-confirm-subs.sh $stack_id" "bash scripts/stack-confirm-subs.sh" \
-  "bash scripts/stack-confirm-subs.sh $stack_id $subs_sha extra" \
-  "bash -c 'stack-confirm-subs.sh x y' /p/stack-confirm-subs.sh $stack_id $subs_sha" \
-  "bash -c '\"\$0\" \"\$X\" \"\$Y\"' /p/stack-confirm-subs.sh $stack_id $subs_sha" \
-  "bash scripts/stack-confirm-subs.sh \$ID $subs_sha"; do
+  "bash scripts/stack-confirm-subs.sh $stack_id" "bash scripts/stack-confirm-subs.sh"; do
   assert "rule 2: $cmd: asks with the mismatch reason" '[ "$(decide "$cmd")" = "ask" ] && [ "$(guard_reason "$cmd")" = "$mismatch_reason" ]'
 done
+# R58: a call that the guard cannot read as the plain form asks with the cannot-read reason, even when the hash matches.
+cannot_read_reason="wStack: a substitution approval in a form the guard cannot read. Run stack-confirm-subs.sh <id> <sha> as a plain command"
+for cmd in "$subs_call 2>&1" "$subs_call 2>/dev/null" "$subs_call # note" "nice -n 5 $subs_call" \
+  "echo $stack_id $subs_sha | xargs bash scripts/stack-confirm-subs.sh" \
+  "bash -c 'stack-confirm-subs.sh $stack_id $subs_sha'" "sh -c \"stack-confirm-subs.sh $stack_id $subs_sha\"" \
+  "bash -c 'stack-confirm-subs.sh x ~/.wstack/stacks/x/confirmed/subs-1'" \
+  "X=/p/stack-confirm-subs.sh cp f ~/.wstack/stacks/x/confirmed/subs-1" \
+  "$subs_call extra" \
+  "bash -c 'stack-confirm-subs.sh x y' /p/stack-confirm-subs.sh $stack_id $subs_sha" \
+  "bash -c '\"\$0\" \"\$X\" \"\$Y\"' /p/stack-confirm-subs.sh $stack_id $subs_sha" \
+  "bash scripts/stack-confirm-subs.sh \$ID $subs_sha" "bash scripts/stack-confirm-subs.sh $stack_id \`cat\`" \
+  "bash 'scripts/stack-confirm-subs.sh $stack_id $subs_sha"; do
+  assert "rule 2: $cmd: asks with the cannot-read reason" '[ "$(decide "$cmd")" = "ask" ] && [ "$(guard_reason "$cmd")" = "$cannot_read_reason" ]'
+done
+# R57: two or more calls in one command show no table rows.
+cmd="$subs_call; bash scripts/stack-confirm-subs.sh worker-a-1a2b3c4d $(printf '%064d' 0)"
+assert "rule 2: two calls in one command" '[ "$(guard_reason "$cmd")" = "wStack: one substitution approval per command (this command has 2)" ]'
+cmd="$subs_call && $subs_call 2>&1 | xargs bash scripts/stack-confirm-subs.sh"
+assert "rule 2: plain and other calls all count" '[ "$(guard_reason "$cmd")" = "wStack: one substitution approval per command (this command has 3)" ]'
 old_subs_call="$subs_call"
 write_subs_table 12 ", changed"
 assert "rule 2: a changed file gives the mismatch reason" '[ "$(guard_reason "$old_subs_call")" = "$mismatch_reason" ]'
