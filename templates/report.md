@@ -2,6 +2,7 @@
 task_id: {{task_id}}
 delivered_at:
 targets: []
+held: []
 approval_needed: false
 approved_at:
 ---

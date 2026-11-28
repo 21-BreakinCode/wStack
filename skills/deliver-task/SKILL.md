@@ -42,6 +42,10 @@ A remaining target is a target in the spec's `## Deliver targets`, by its Target
 
 Run all remaining targets that need no approval first. Then handle the ones that need approval.
 
+In quiet mode, a target that other people can see is held. Do not ship it. Record each one with `bash "$scripts/risk-record.sh" --source quiet ...`, and append its Target name to the `held` list of `report.md`. After the last target, set `status` to `waiting-user`, append one stop item with `"stage":"deliver"` and the reason `quiet mode held: <targets>`, and stop. The user turns quiet mode off and resumes the task. Deliver then ships the held targets the normal way.
+
+`pr-attach.sh` exit 4 means held. Treat it as the pull request target held in quiet mode.
+
 ## Ship a target that needs no approval
 
 ### Pull request
@@ -137,6 +141,7 @@ The contract text does not change here. It changes after the merge, as "Pending 
 
 If no remaining target needs approval, go to "Finish".
 
+0. In away mode, dispatch the `wstack:risk-judge` agent for each of these targets, with the target's command, `workspace_cwd`, and the task id. A `proceed` line stands in for the user's yes. Ship that target as "After the user answers" does for a yes, and name the judgment in the report. A `hold` or `stop` line is a stop for the user: go on with steps 1 to 5 for that target.
 1. Write the short report in your reply: each remaining target that needs approval, what it does, and how to undo it, or that it cannot be undone. For a merge, name the pull request and say that other people can see a merge before a revert. If `r2_bucket` is set and the repository is not in the local-only list, also say that a yes to the merge deletes `evidence/<task_id>/` in `<r2_bucket>` after the merge.
 2. Run `bash "$scripts/frontmatter-set.sh" "$task_dir/report.md" approval_needed true`.
 3. Write a `stop` line in `run-log.md`. Append one stop item for each of these targets, with `"stage":"deliver"`, its `"target"`, and the reason `<target> needs approval`, as "Stop items" in the start-task skill says.

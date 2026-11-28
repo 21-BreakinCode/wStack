@@ -461,6 +461,10 @@ File: `agents/contract-reader.md`. Dispatched by the gate (section 7.2) and by t
 
 File: `agents/contract-historian.md`. It answers "why is X like this?" from `decisions/`, the team ADRs that the contract lists in `team_docs`, the git log, and the linked task folders. It is read only. If no record gives the reason, it says so.
 
+### 8.6 Risk judge agent
+
+`wstack:risk-judge` judges one step in away mode: undo, reach, undo steps, and a reason. It runs read-only commands only. It writes its judgment only with `risk-record.sh --source judge`. The Execute and Deliver stages dispatch it instead of a stop.
+
 ## 9. Work types (confirmed)
 
 The list is not complete. The worker agent picks the closest type. If no type fits, it uses the closest type and says so in `spec.md`.
@@ -701,6 +705,14 @@ The agent asks the user before these actions, and never otherwise:
 A contract write needs no new approval. The approved spec covers the gate's contract update, and the write after a merge. A `contract` task covers `write the contract files` as a deliver target. Every write takes the lock folder `<contract>.lock`. A busy lock stops the task, and the agent never writes without the lock.
 
 The user approves in the Claude Code session, in the terminal or in the Claude app. The review page "copy reply" text is one way to give that answer.
+
+## 14.1 Away and quiet modes
+
+Away mode lets Claude keep working while the user is away. A risky step goes through only with a fresh `proceed` judgment from the `wstack:risk-judge` agent (section 8). Quiet mode holds every step that other people can see. `/wstack:mode` shows and changes both. The design is `docs/superpowers/specs/2026-11-29-away-and-quiet-modes-design.md`.
+
+The kill switch is the file `~/.wstack/guard-off`. Remove it with `rm ~/.wstack/guard-off` to turn the guard back on.
+
+The quiet mode limits: the guard reads one command text, not files or shell state. It does not catch a file that is written and then run, a group on other lines that is piped into a shell, or `exec > >(bash)`.
 
 ## 15. Security and privacy
 

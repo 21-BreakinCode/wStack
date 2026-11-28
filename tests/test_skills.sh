@@ -3,7 +3,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 
-expected_skills="board build-review-page build-stack capture-evidence create-handover deliver-task draw-contract init-org init-service open-contract pause-work resume-work run-retro run-stack start-task wrap-up-handovers"
+expected_skills="board build-review-page build-stack capture-evidence create-handover deliver-task draw-contract init-org init-service mode open-contract pause-work resume-work run-retro run-stack start-task wrap-up-handovers"
 actual_skills="$(ls "$repo_root/skills" | sort | tr '\n' ' ' | sed 's/ $//')"
 assert "skill folders" '[ "$actual_skills" = "$expected_skills" ]'
 
@@ -24,7 +24,7 @@ old_status=0
 old_hits="$(git -C "$repo_root" grep -lE "$old_names" -- . ':!CHANGELOG.md' ':!docs/decisions.md' ':!docs/superpowers' ':!tests/test_skills.sh')" || old_status=$?
 assert "old-name search ran" '[ "$old_status" -le 1 ]'
 assert "no old skill names in current files" '[ -z "$old_hits" ]'
-for skill in board build-stack create-handover init-org init-service pause-work resume-work run-retro run-stack start-task wrap-up-handovers; do
+for skill in board build-stack create-handover init-org init-service mode pause-work resume-work run-retro run-stack start-task wrap-up-handovers; do
   assert "$skill is user-invoked" 'grep -qx "disable-model-invocation: true" "$repo_root/skills/$skill/SKILL.md"'
 done
 for skill in build-review-page capture-evidence deliver-task; do
@@ -160,4 +160,12 @@ assert "confirmation.md renders the spec page outside the vault" 'grep -qF "\$HO
 assert "build-review-page skill passes --page under ~/.wstack/pages" 'grep -qF -- "--page \"\$HOME/.wstack/pages/<task_id>/review.html\"" "$repo_root/skills/build-review-page/SKILL.md" && ! grep -qF "\$task_dir/review.html" "$repo_root/skills/build-review-page/SKILL.md"'
 assert "verify.md names both guard scripts" 'grep -qF "find-test-skips.sh" "$repo_root/skills/start-task/references/verify.md" && grep -qF "find-stale-refs.sh" "$repo_root/skills/start-task/references/verify.md"'
 assert "confirmation.md fills Moves and renames" 'grep -qF "## Moves and renames" "$repo_root/skills/start-task/references/confirmation.md"'
+mode_skill="$repo_root/skills/mode/SKILL.md"
+assert "mode skill runs wstack-mode.sh and names every subcommand" 'grep -qF "scripts/wstack-mode.sh" "$mode_skill" && grep -qF "away on|off" "$mode_skill" && grep -qF "quiet on|off" "$mode_skill" && grep -qF "personal add" "$mode_skill" && grep -qF "status" "$mode_skill" && grep -qF "report" "$mode_skill"'
+assert "mode skill: only the user turns on away, turns off quiet, or adds a personal repo" 'grep -qF "own request in the current turn" "$mode_skill"'
+assert "execute: away mode sends a non-undoable step to the risk judge" 'grep -qF "wstack:risk-judge" "$repo_root/skills/start-task/references/execute.md"'
+deliver_skill="$repo_root/skills/deliver-task/SKILL.md"
+assert "deliver: away mode uses the judge, quiet mode holds and lists held targets" 'grep -qF "wstack:risk-judge" "$deliver_skill" && grep -qF "quiet mode held: <targets>" "$deliver_skill" && grep -qF "held: []" "$repo_root/templates/report.md"'
+assert "deliver: pr-attach exit 4 means held" 'grep -qF "Exit 4" "$deliver_skill"'
+assert "CLAUDE.md lists mode as user-invoked" 'grep -F "disable-model-invocation" "$repo_root/CLAUDE.md" | grep -qF "\`mode\`"'
 finish
