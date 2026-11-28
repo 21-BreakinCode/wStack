@@ -549,6 +549,14 @@ for cmd in $'eval `cat <<\'EOF\'\ngit push origin wstack/x\nEOF\n`' $'`cat <<\'E
   $'cat <<\'EOF\' |\ngit push origin wstack/x\nEOF\nbash'; do
   check_held "a git push" "$cmd"
 done
+# Ruling RF2h: a body is dropped only when its line is plain: no pipe, no process substitution, a file after each redirect.
+for cmd in $'cat <<\'EOF\' > >(bash)\ngit push origin wstack/x\nEOF' $'tee <<\'EOF\' >(bash)\ngit push origin wstack/x\nEOF' \
+  $'cat <<\'EOF\' >(sh) > f\ngit push origin wstack/x\nEOF' \
+  $'while read -r line; do eval "$line"; done < <(cat <<\'EOF\'\ngit push origin wstack/x\nEOF\n)'; do
+  check_held "a git push" "$cmd"
+done
+check pass $'cat <<\'EOF\' > f\ngit push origin wstack/x\nEOF'
+check pass $'cat <<\'EOF\' >> f\ngit push origin wstack/x\nEOF'
 check pass $'cat > f <<\'EOF\'\nRun git push later.\nEOF'
 check pass $'tee notes.md <<\'EOF\'\ngit push origin wstack/x\nEOF'
 check pass 'curl -X POST localhost:3000/x -o out.json'

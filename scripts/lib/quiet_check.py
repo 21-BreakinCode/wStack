@@ -138,16 +138,16 @@ class _Scan:
         self.out.append(match.group(0))
 
     def end_of_heredoc_line(self, i: int) -> int:
-        """Drops the bodies when each one is data and the line pipes into no shell. Else they are read as commands."""
+        """Drops the bodies when each one is data and the line is plain (ruling RF2h): it has no pipe, no process
+        substitution, and a file word after each redirection. Else the bodies are read as commands."""
         try:
             tokens = list(_tokens("".join(self.out[self.line_start:])))
-            pipes = [index for index, token in enumerate(tokens) if "|" in token and set(token) <= SEPARATOR_CHARS]
-            # A pipe at the end of the line goes on after the bodies, so its shell word can come after them.
-            piped = bool(pipes) and (pipes[-1] == len(tokens) - 1
-                                     or any(_basename(word) in RUNNERS for word in tokens[pipes[0]:]))
-        except ValueError:  # a line that shlex cannot read: read its bodies as commands
-            piped = True
-        data = not piped and all(pending[3] for pending in self.pending)
+        except ValueError:
+            tokens = ["|"]  # a line that shlex cannot read is not plain
+        operators = [(token, after) for token, after in zip(tokens, tokens[1:] + [""]) if set(token) <= SEPARATOR_CHARS]
+        plain = not any("|" in token or "<(" in token or ">(" in token
+                        or (set(token) & set("<>") and set(after) <= SEPARATOR_CHARS) for token, after in operators)
+        data = plain and all(pending[3] for pending in self.pending)
         self.plain("\n")
         i = _skip_heredoc_bodies(self.text, i + 1, self.pending) if data else i + 1
         self.pending = []
