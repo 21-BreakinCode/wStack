@@ -89,6 +89,20 @@ def _entry_label(group: str, glob: str) -> str:
     return f"{group}: {glob}"
 
 
+def ranked_entries(stack_yaml_keys: dict, key_group: str, path: str) -> list:
+    """(group, glob, entry) of each stack.yaml `keys` entry that matches one key, best first: an exact path beats
+    any glob, a longer glob beats a shorter one, then stack.yaml order. key_group is the file group or env."""
+    def group_matches(group: str) -> bool:
+        if key_group == ENV_GROUP:
+            return group == ENV_GROUP
+        return group != ENV_GROUP and fnmatch.fnmatchcase(key_group, group)
+
+    matches = [(group, glob, entry)
+               for group, entries in (stack_yaml_keys or {}).items() if group_matches(group)
+               for glob, entry in (entries or {}).items() if fnmatch.fnmatchcase(path, glob)]
+    return sorted(matches, key=lambda match: (bool(GLOB_CHARS.search(match[1])), -len(match[1])))  # stable on ties
+
+
 def classify(keys: dict, stack_yaml_keys: dict) -> dict:
     """Check keys.json content for one service against that service's stack.yaml `keys` block."""
     unclassified: list[str] = []
@@ -102,27 +116,15 @@ def classify(keys: dict, stack_yaml_keys: dict) -> dict:
             if _verb_of(entry) is None:
                 malformed.append(_entry_label(group, glob))
 
-    def match_entry(group_pattern_test, path: str):
-        """Exact path beats any glob, a longer glob beats a shorter one, then stack.yaml order."""
-        matches = [(group, glob, entry)
-                   for group, entries in stack_yaml_keys.items() if group_pattern_test(group)
-                   for glob, entry in (entries or {}).items() if fnmatch.fnmatchcase(path, glob)]
-        if not matches:
-            return None
-        used.update((group, glob) for group, glob, _ in matches)
-        best = max(matches, key=lambda match: (not GLOB_CHARS.search(match[1]), len(match[1])))  # max keeps the first on ties
-        return best[2]
-
-    key_groups = [(file_group, paths, lambda group, file_group=file_group: group != ENV_GROUP and fnmatch.fnmatchcase(file_group, group))
-                  for file_group, paths in (keys.get("files") or {}).items()]
-    key_groups.append((ENV_GROUP, keys.get(ENV_GROUP) or {}, lambda group: group == ENV_GROUP))
-    for key_group, paths, group_test in key_groups:
+    key_groups = list((keys.get("files") or {}).items()) + [(ENV_GROUP, keys.get(ENV_GROUP) or {})]
+    for key_group, paths in key_groups:
         for path, info in paths.items():
             label = _entry_label(key_group, path)
-            entry = match_entry(group_test, path)
-            if entry is None:
+            matches = ranked_entries(stack_yaml_keys, key_group, path)
+            used.update((group, glob) for group, glob, _ in matches)
+            if not matches:
                 unclassified.append(label)
-            elif _verb_of(entry) == "allow" and (info or {}).get("markers"):
+            elif _verb_of(matches[0][2]) == "allow" and (info or {}).get("markers"):
                 needs_real.append(label)
 
     stale_entries = [_entry_label(group, glob)
