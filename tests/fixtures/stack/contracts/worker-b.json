@@ -1,0 +1,15 @@
+{
+  "app_name": "worker-b",
+  "sections": {
+    "depends_on": {
+      "items": [
+        {
+          "text": "uses a database",
+          "refs": [
+            "src/main.py:10"
+          ]
+        }
+      ]
+    }
+  }
+}

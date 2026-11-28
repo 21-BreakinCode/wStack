@@ -1,0 +1,23 @@
+{
+  "app_name": "worker-a",
+  "sections": {
+    "depends_on": {
+      "items": [
+        {
+          "text": "calls example-service",
+          "refs": [
+            "src/main.py:10"
+          ],
+          "app": "example-service",
+          "mapped_commit": "abcd1234"
+        },
+        {
+          "text": "uses a queue",
+          "refs": [
+            "src/main.py:10"
+          ]
+        }
+      ]
+    }
+  }
+}
