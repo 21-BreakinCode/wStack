@@ -1,0 +1,45 @@
+x-backend: &backend
+  image: python:3.9-slim@sha256:2d97f6910b16bd338d3060f261f53f144965f755599aab1acda1e13cf1731b1b
+  command: ["python", "-u", "/backend.py"]
+  volumes:
+    - ./backend.py:/backend.py:ro
+
+services:
+  a:
+    <<: *backend
+    environment:
+      NAME: a
+  b:
+    <<: *backend
+    environment:
+      NAME: b
+  c:
+    <<: *backend
+    environment:
+      NAME: c
+
+  recorder:
+    image: mitmproxy/mitmproxy:12.3.1@sha256:2711066c855659b5af8b1dbb84494ed3eff69b42ece439c60b4fe09a2db829d4
+    command:
+      - mitmdump
+      - --mode
+      - reverse:http://a:8000@9001
+      - --mode
+      - reverse:http://b:8000@9002
+      - --mode
+      - reverse:http://c:8000@9003
+      - -s
+      - /addon.py
+      - --set
+      - hardump=/out/http.har
+    stop_grace_period: 30s
+    ports:
+      - "9001:9001"
+      - "9002:9002"
+      - "9003:9003"
+    volumes:
+      - ./addon.py:/addon.py:ro
+      - ./stubs:/stubs:ro
+      - ${CONTROL_DIR}:/control
+      - ${OUT_DIR}:/out
+    depends_on: [a, b, c]

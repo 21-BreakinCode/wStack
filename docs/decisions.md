@@ -83,7 +83,43 @@ Effect on plan:
 - Not proven: the real flow of spec section 9. Each stack gets a Docker-chosen subnet, so two stacks do not collide (spec section 3). `up` starts the infra and reads the resolver IP with `docker inspect`. Then it starts the services with that IP, for example `dns: ${RESOLVER_IP}`. The builder tests this with two stacks side by side.
 - The `template` pattern in the Corefile is a plain regex that is not anchored. It also matches `deny.example.com`. The real deny list needs anchored patterns.
 
-## S2: Playwright CLI basics
+## S-b: Does one mitmproxy process record, stub, and fault-inject on several listeners?
+
+Command: `tests/spikes/stack-recorder/run.sh` (Docker Compose v5.5.0 on OrbStack 29.8.2, project `wstack-spike-recorder`). The compose file has three backends `a`, `b`, and `c`. Each runs a 12-line Python script on `python:3.9-slim` that answers 200 with its name. It also has one mitmproxy container. The control file holds `{"9002": {"status": 503, "count": 1}}`. The script calls ports 9001, 9002, and 9003 twice each, then calls `/stub/orders` on 9001. Then it runs `docker compose stop -t 30 recorder` and reads the HAR. A `/stub/..%2Fx` call goes to 9001 before a recorder restart, so the restart drops it from the HAR. The script runs `docker compose down -v` on exit.
+
+mitmproxy flags (the compose `command`):
+```
+mitmdump --mode reverse:http://a:8000@9001 --mode reverse:http://b:8000@9002 --mode reverse:http://c:8000@9003 -s /addon.py --set hardump=/out/http.har
+```
+
+Output (trimmed):
+```
+codes: 9001=200 9001=200 9002=503 9002=200 9003=200 9003=200
+stub body: {"stub":"orders-sample","total":3}
+traversal status: 400
+fault file after: {"9002": {"status": 503, "count": 0}}
+har entries: 7
+PASS: all criteria met
+```
+
+Result: `recorder-works`.
+- Repeating `--mode reverse:<url>@<port>` gives one listener per backend. All three work in one process.
+- The addon reads the listener port from `flow.client_conn.sockname[1]`. It is the proxy-side port of the client connection. The 503 hit only port 9002, so the value is right.
+- The addon reads `/control/fault.json` on each request. The first call to 9002 got 503. It wrote back `count: 0`. The second call got 200.
+- `--set hardump=/out/http.har` works in 12.3.1. The HAR file appears only after a graceful stop. `docker compose stop -t 30` (SIGTERM) is enough. The HAR holds 7 entries: 6 proxied calls and 1 stub call.
+- A stub answered by the addon (`flow.response` set in the `request` hook) never reaches a backend, and it still gets a HAR entry.
+- The addon serves `/stub/<name>` from `/stubs/<name>.json`. It refuses a name that holds `..` or `/` with 400.
+- The container user cannot write a bind mount that the host user owns, unless the folder is world-writable. The script makes the control and out folders `chmod 777` in a temp folder.
+- A `restart` keeps the old container log, so a wait loop that counts log lines sees old lines.
+
+Pinned images (a later task builds `images.json` from these):
+- `mitmproxy/mitmproxy:12.3.1@sha256:2711066c855659b5af8b1dbb84494ed3eff69b42ece439c60b4fe09a2db829d4`
+- `python:3.9-slim@sha256:2d97f6910b16bd338d3060f261f53f144965f755599aab1acda1e13cf1731b1b`
+
+Effect on plan:
+- The recorder design of the spec holds. One mitmproxy container gives one listener per connection, stubs from files, faults from a control file, and a HAR.
+- The stack must stop the recorder with a grace time before it reads the HAR. A kill loses the file.
+- Not proven: HTTPS, request bodies, and many parallel calls. The fault file has no lock, so two parallel requests to one port race on the count.
 
 Command (every call used the named session `s2`, with PATH set to Node 26.13.1):
 ```
