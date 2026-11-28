@@ -615,11 +615,19 @@ done
 for cmd in 'bash /p/scripts/wstack-mode.sh away off' 'wstack-mode.sh quiet on' 'wstack-mode.sh status' \
   'bash /p/scripts/wstack-mode.sh report --since 2026-11-29T00:00:00Z' 'cat ~/.wstack/risk-contract.json' \
   'bash /p/scripts/risk-record.sh lookup --cwd /w --command "npm test"' \
-  'bash /p/scripts/risk-record.sh lookup --cwd /w --command "rm ~/.wstack/quiet" 2>&1'; do
+  'bash /p/scripts/risk-record.sh lookup --cwd /w --command "rm ~/.wstack/quiet" 2>&1' 'ls ~/.wstack' 'cat ~/.wstack/away'; do
   check pass "$cmd"
 done
+# Rulings RF3e and RF3f: quiet off asks. Any call but away off, quiet on, status, and report asks (review issue 2).
+quiet_off_reason="wStack: only the user turns quiet mode off" mode_call_reason="wStack: the guard cannot read this wstack-mode.sh call, so only the user runs it"
+mode_call_forms=('for m in away quiet; do bash scripts/wstack-mode.sh $m on; done' 'bash scripts/wstack-mode.sh "$(printf away)" on' \
+  "bash scripts/wstack-mode.sh a''way on" "bash -c 'bash scripts/wstack-mode.sh away on' wstack-mode.sh away off")
+for cmd in "${mode_call_forms[@]}"; do run_guard Bash "$cmd"; assert "rule 7: $cmd: asks (RF3f)" '[ "$decision" = ask ] && [ "$reason" = "$mode_call_reason" ]'; done
+run_guard Bash 'bash scripts/wstack-mode.sh quiet off'
+assert "rule 7: quiet off asks (RF3e)" '[ "$decision" = ask ] && [ "$reason" = "$quiet_off_reason" ]'
+# Ruling RF3g adds the last two: the text names .wstack and a mode file name as a word.
 for cmd in 'touch ~/.wstack/away' 'rm -f "$HOME/.wstack/quiet"' 'echo "[]" > ~/.wstack/risk-contract.json' \
-  'touch ~/.wstack/guard-off' 'echo /w/example-service >> ~/.wstack/personal-repos.txt'; do
+  'touch ~/.wstack/guard-off' 'echo /w/example-service >> ~/.wstack/personal-repos.txt' 'cd ~/.wstack && touch away' 'touch "$HOME/.wstack/"away'; do
   run_guard Bash "$cmd"
   assert "rule 7: $cmd: asks with the mode files reason (RF3a)" '[ "$decision" = ask ] && [ "$reason" = "$mode_files_reason" ]'
 done
@@ -688,12 +696,9 @@ away() {  # <tool> <command> [<file_path>] [<cwd>]: run_guard, and keep each dec
 }
 record_judgment() {  # <undo> <reach> <command> [<minutes ago>]: a judge entry for the command in $feature_repo
   python3 - "$repo_root/scripts/lib" "$feature_repo" "$@" <<'EOF'
-import sys
-from datetime import datetime, timedelta, timezone
-sys.path.insert(0, sys.argv[1])
-import risk_contract as rc
-cwd, undo, reach, command = sys.argv[2:6]
-level = rc.level_for(undo, reach)
+import sys; sys.path.insert(0, sys.argv[1])
+from datetime import datetime, timedelta, timezone; import risk_contract as rc
+cwd, undo, reach, command = sys.argv[2:6]; level = rc.level_for(undo, reach)
 when = datetime.now(timezone.utc) - timedelta(minutes=int(sys.argv[6]) if len(sys.argv) > 6 else 0)
 rc.append({"time": when.strftime("%Y-%m-%dT%H:%M:%SZ"), "source": "judge", "cwd": cwd, "command": command,
            "category": "unknown", "undo": undo, "undo_steps": "x", "reach": reach, "level": level,
@@ -753,10 +758,13 @@ before="$(consent_entries)"; away Bash 'docker logs abc'
 assert "away: rule 6 denies with its reason, and no consent entry" '[ "$decision" = deny ] && [ "$reason" = "wStack: a stack is up; use scripts/stack-logs.sh for redacted logs" ] && [ "$(consent_entries)" = "$before" ]'
 rm -rf "$HOME/.wstack/stacks/up-stack"
 # Rule 7 in away mode: deny. A personal repository add also waits in the held list (RF3b).
-for cmd in 'touch ~/.wstack/away' 'rm ~/.wstack/guard-off' 'echo "[]" > ~/.wstack/risk-contract.json'; do
+for cmd in 'touch ~/.wstack/away' 'rm ~/.wstack/guard-off' 'echo "[]" > ~/.wstack/risk-contract.json' 'cd ~/.wstack && touch away'; do
   away Bash "$cmd"
   assert "away: rule 7: $cmd: deny" '[ "$decision" = deny ] && [ "$reason" = "$mode_files_reason" ]'
 done
+for cmd in "${mode_call_forms[@]}"; do away Bash "$cmd"; assert "away: rule 7: $cmd: deny (RF3f)" '[ "$decision" = deny ] && [ "$reason" = "$mode_call_reason" ]'; done
+before="$(consent_entries)"; away Bash 'bash scripts/wstack-mode.sh quiet off'
+assert "away: rule 7: quiet off: deny, and one consent entry (RF3e)" '[ "$decision" = deny ] && [ "$reason" = "$quiet_off_reason. It waits in the held list." ] && [ "$(consent_entries)" = "$((before + 1))" ]'
 away Write "" "$HOME/.wstack/risk-contract.json"
 assert "away: rule 7: Write to the risk contract: deny" '[ "$decision" = deny ] && [ "$reason" = "$mode_files_reason" ]'
 away Bash 'bash /p/scripts/wstack-mode.sh away on'

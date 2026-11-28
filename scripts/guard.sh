@@ -421,31 +421,50 @@ fi
 docker_word="${cf_flags}${space}${optional_quote}"
 raw_docker_command="${start}docker(${docker_word}(container|compose)${optional_quote}|-compose)?${docker_word}(logs|exec|cp|inspect|attach)${optional_quote}([^[:alnum:]_-]|$)"
 compose_run_command="${start}docker(${docker_word}compose${optional_quote}|-compose)${docker_word}run${optional_quote}([^[:alnum:]_-]|$)"
-# Rule 7 (design decision 5, rulings RF3a and RF3b): only the user turns away mode on or adds a personal repository,
-# and the mode files change only through the two mode scripts. "away" with any word but "off" counts as "away on".
+# Rule 7 (design decision 5, rulings RF3a, RF3b, RF3e, and RF3f): wstack-mode.sh with an argument runs unasked only as
+# one of four fixed calls, the whole segment in literal words. Away on, quiet off, and a personal add name their own
+# reason. Any other call is a form the guard cannot read. The mode files change only through the two mode scripts.
 mode_script_call="^[[:space:]]*${command_prefix}${optional_quote}([^[:space:]]*/)?(wstack-mode|risk-record)\.sh${optional_quote}([[:space:]]|$)"
+mode_call="wstack-mode\.sh${optional_quote}[[:space:]]+[^[:space:]]"
+free_mode_call="^[[:space:]]*((bash|sh)[[:space:]]+)?${optional_quote}([^[:space:]]*/)?wstack-mode\.sh${optional_quote}[[:space:]]+(away[[:space:]]+off|quiet[[:space:]]+on|status|report([[:space:]]+--since[[:space:]]+[0-9][0-9TZ:.+-]*)?)[[:space:]]*$"
 mode_word="${optional_quote}[[:space:]]+${optional_quote}"
 away_call="wstack-mode\.sh${mode_word}away${optional_quote}([[:space:]]|$)"
 away_off_call="wstack-mode\.sh${mode_word}away${mode_word}off${optional_quote}([[:space:]]|$)"
+quiet_off_call="wstack-mode\.sh${mode_word}quiet${mode_word}off${optional_quote}([[:space:]]|$)"
 personal_call="wstack-mode\.sh${mode_word}personal${optional_quote}([[:space:]]|$)"
-text_outside_approvals="" text_outside_mode_scripts="" runs_raw_docker=0 mode_reasons="" docker_reason="" personal_add=0
+# The base names count as words only next to .wstack in the text (ruling RF3g): cd ~/.wstack && touch away.
+mode_file_word='(^|[^[:alnum:]_.-])(away|quiet|guard-off|personal-repos\.txt|risk-contract\.json)([^[:alnum:]_.-]|$)'
+text_outside_approvals="" text_outside_mode_scripts="" runs_raw_docker=0 mode_reasons="" docker_reason=""
+held_mode_reasons="" held_mode_categories=""
+add_mode_reason() { [[ "$mode_reasons" == *"$1"* ]] || mode_reasons+="$1"$'\n'; }
+add_held_mode() {  # <reason> <category>: a mode change only the user makes. Away mode holds it (rulings RF3b, RF3e).
+  [[ "$held_mode_reasons" == *"$1"* ]] && return 0
+  held_mode_reasons+="$1"$'\n'
+  held_mode_categories+="${held_mode_categories:+, }$2"
+}
 while IFS= read -r segment; do
   [[ "$segment" =~ $raw_docker_command || "$segment" =~ $compose_run_command ]] && runs_raw_docker=1
   # A backtick runs a command inside the segment, so that segment is never exempt. "$(" is split on "(" above.
   [[ "$segment" =~ $approval_script_call && "$segment" != *'`'* ]] || text_outside_approvals+="$segment"$'\n'
   [[ "$segment" =~ $mode_script_call && "$segment" != *'`'* ]] || text_outside_mode_scripts+="$segment"$'\n'
-  if [[ "$segment" =~ $away_call && ! "$segment" =~ $away_off_call && "$mode_reasons" != *"away mode on"* ]]; then
-    mode_reasons+="wStack: only the user turns away mode on"$'\n'
+  if [[ "$segment" =~ $mode_call && ! "$segment" =~ $free_mode_call ]]; then
+    if [[ "$segment" =~ $quiet_off_call ]]; then add_held_mode "wStack: only the user turns quiet mode off" "quiet mode off"
+    elif [[ "$segment" =~ $personal_call ]]; then add_held_mode "$personal_reason" "a personal repository add"
+    elif [[ "$segment" =~ $away_call && ! "$segment" =~ $away_off_call ]]; then add_mode_reason "wStack: only the user turns away mode on"
+    else add_mode_reason "wStack: the guard cannot read this wstack-mode.sh call, so only the user runs it"
+    fi
   fi
-  [[ "$segment" =~ $personal_call ]] && personal_add=1
 done <<< "$separated"
 if [[ "$text_outside_approvals" == *.wstack/stacks/* && "$text_outside_approvals" == *confirmed* ]]; then
   add_gate "$records_reason" "an approval record change"
 fi
 case "$text_outside_mode_scripts" in
   *.wstack/away*|*.wstack/quiet*|*.wstack/guard-off*|*.wstack/personal-repos.txt*|*risk-contract.json*)
-    mode_reasons+="$mode_files_reason"$'\n' ;;
+    add_mode_reason "$mode_files_reason" ;;
 esac
+if [[ "$text_outside_mode_scripts" == *.wstack* && "$text_outside_mode_scripts" =~ $mode_file_word ]]; then
+  add_mode_reason "$mode_files_reason"
+fi
 if [ "$runs_raw_docker" = 1 ]; then
   while IFS= read -r plan_file; do
     jq -e '.status == "up"' "$plan_file" >/dev/null 2>&1 || continue
@@ -462,16 +481,16 @@ done <<< "$separated"
 
 # Away mode (design "The guard in each mode"): the guard never asks. It allows or denies, then exits.
 away_decision() {
-  local category categories="" consent_lines="" judgment
+  local category categories="" consent_lines="" judgment held_reason
   while IFS= read -r category; do
     [ -n "$category" ] || continue
     consent_lines+="wStack away mode: $category needs the user's own yes. $held_note"$'\n'
     categories+="${categories:+, }$category"
   done <<< "$consent_categories"
-  if [ "$personal_add" = 1 ]; then
-    consent_lines+="$personal_reason. $held_note"$'\n'
-    categories+="${categories:+, }a personal repository add"
-  fi
+  while IFS= read -r held_reason; do
+    [ -z "$held_reason" ] || consent_lines+="$held_reason. $held_note"$'\n'
+  done <<< "$held_mode_reasons"
+  [ -z "$held_mode_categories" ] || categories+="${categories:+, }$held_mode_categories"
   if [ -n "$categories" ]; then hold_for_consent "$command_text" "$categories" "$consent_lines$mode_reasons$docker_reason"; exit 0; fi
   local other_lines="$mode_reasons$docker_reason"
   if [ -n "$other_lines" ]; then emit_json deny "${other_lines%$'\n'}"; exit 0; fi
@@ -488,8 +507,7 @@ away_decision() {
   exit 0
 }
 if away_on; then away_decision; fi
-stack_reasons+="$mode_reasons"
-[ "$personal_add" = 0 ] || stack_reasons+="$personal_reason"$'\n'
+stack_reasons+="$mode_reasons$held_mode_reasons"
 
 if [ -n "$stack_reasons$subs_reasons" ]; then  # stack rules (1, 2, 5, 6, 7) show their own reasons, and any other risk
   [ -z "$reason" ] || stack_reasons+="wStack guard: $reason. This step cannot be undone."$'\n'
