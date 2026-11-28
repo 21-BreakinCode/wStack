@@ -22,8 +22,9 @@ make_repo() {  # <name> <branch> -> repo on <branch> with one commit; main exist
   git -C "$work_dir/$1" commit -q -am second
 }
 common_of() { git -C "$1" rev-parse --path-format=absolute --git-common-dir; }
+detached() { perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' -- "$@"; }  # no controlling terminal, so /dev/tty never opens
 run_hook() {  # <repo> <stdin text> -> exit status; output in $hook_output
-  hook_output="$(cd "$1" && printf '%s\n' "$2" | env -u WSTACK_STACK_CHECK /bin/bash "$hook" origin url 2>&1)" && return 0 || return $?
+  hook_output="$(cd "$1" && printf '%s\n' "$2" | detached env -u WSTACK_STACK_CHECK /bin/bash "$hook" origin url 2>&1)" && return 0 || return $?
 }
 ref_line() { printf 'refs/heads/%s %s refs/heads/%s %s\n' "$2" "$(git -C "$1" rev-parse "$2")" "$2" "$zero_sha"; }
 
@@ -86,8 +87,53 @@ assert "a miss with a terminal and answer n exits 1" '[ "$status" -eq 1 ]'
 # R107: no python3 -> one line that names the bypass, exit 1
 no_python_bin="$work_dir/no-python-bin"; mkdir -p "$no_python_bin"
 for tool in git dirname cat; do ln -s "$(command -v "$tool")" "$no_python_bin/$tool"; done
-status=0; hook_output="$(cd "$work_dir/repo-a" && printf '' | env -u WSTACK_STACK_CHECK PATH="$no_python_bin" /bin/bash "$hook" 2>&1)" || status=$?
-assert "no python3: exit 1 with one line naming the bypass (R107)" '[ "$status" -eq 1 ] && [ "$(wc -l <<< "$hook_output" | tr -d " ")" -eq 1 ] && grep -qF WSTACK_STACK_CHECK=skip <<< "$hook_output"'
+status=0; hook_output="$(cd "$work_dir/repo-a" && printf '%s\n' "$(ref_line "$work_dir/repo-a" feature-a)" | env -u WSTACK_STACK_CHECK PATH="$no_python_bin" /bin/bash "$hook" 2>&1)" || status=$?
+assert "no python3 and a branch line: exit 1 with one line naming the bypass (R107, R124)" '[ "$status" -eq 1 ] && [ "$(wc -l <<< "$hook_output" | tr -d " ")" -eq 1 ] && grep -qF WSTACK_STACK_CHECK=skip <<< "$hook_output"'
+
+# R124: the bypass and non-branch lines pass without python3
+no_python_run() {  # <stdin text> [env assignment] -> exit status
+  printf '%s\n' "$1" | env -u WSTACK_STACK_CHECK ${2:+"$2"} PATH="$no_python_bin" /bin/bash "$hook" >/dev/null 2>&1
+}
+cd "$work_dir/repo-a"
+status=0; no_python_run "$(ref_line "$work_dir/repo-a" feature-a)" WSTACK_STACK_CHECK=skip || status=$?
+assert "no python3: WSTACK_STACK_CHECK=skip passes (R124)" '[ "$status" -eq 0 ]'
+status=0; no_python_run "$tag_line" || status=$?
+assert "no python3: a tag-only push passes (R124)" '[ "$status" -eq 0 ]'
+status=0; no_python_run "$delete_line" || status=$?
+assert "no python3: a delete passes (R124)" '[ "$status" -eq 0 ]'
+cd "$repo_root"
+
+# R123: a push of HEAD, or of a sha to a branch name, is checked as that branch
+head_line="HEAD $(git -C "$work_dir/repo-a" rev-parse feature-a) refs/heads/feature-a $zero_sha"
+git -C "$work_dir/repo-a" checkout -q feature-a
+status=0; run_hook "$work_dir/repo-a" "$head_line" || status=$?
+assert "a HEAD ref on the stack branch is a miss (R123)" '[ "$status" -eq 1 ]'
+sha_line="$(git -C "$work_dir/repo-a" rev-parse feature-a) $(git -C "$work_dir/repo-a" rev-parse feature-a) refs/heads/feature-a $zero_sha"
+status=0; run_hook "$work_dir/repo-a" "$sha_line" || status=$?
+assert "a sha pushed to a stack branch name is a miss (R123)" '[ "$status" -eq 1 ]'
+git init -q --bare -b main "$work_dir/remote.git"
+git -C "$work_dir/repo-a" remote add origin "$work_dir/remote.git"
+mkdir -p "$common_a/hooks"; cp "$hook" "$common_a/hooks/pre-push"
+status=0; (cd "$work_dir/repo-a" && detached git push -q origin HEAD) >/dev/null 2>&1 || status=$?
+assert "a real git push origin HEAD is blocked (R123)" '[ "$status" -ne 0 ] && ! git -C "$work_dir/remote.git" rev-parse -q --verify refs/heads/feature-a >/dev/null'
+rm "$common_a/hooks/pre-push"
+
+# R125: a push of the default branch (origin/HEAD) passes
+git -C "$work_dir/repo-a" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+printf '{"%s": {"example-service-1": "main"}}' "$common_a" > "$stacks/index.json"
+status=0; run_hook "$work_dir/repo-a" "$(ref_line "$work_dir/repo-a" main)" || status=$?
+assert "a push of the default branch passes (R125)" '[ "$status" -eq 0 ]'
+git -C "$work_dir/repo-a" symbolic-ref --delete refs/remotes/origin/HEAD
+status=0; run_hook "$work_dir/repo-a" "$(ref_line "$work_dir/repo-a" main)" || status=$?
+assert "the same push is a miss when origin/HEAD is not set (R125 control)" '[ "$status" -eq 1 ]'
+printf '{"%s": {"example-service-1": "feature-a"}}' "$common_a" > "$stacks/index.json"
+
+# R127: a delete of 64 zeros passes, and a hook error exits 1, not 128
+long_zero_sha="$(printf '%064d' 0)"
+status=0; run_hook "$work_dir/repo-a" "refs/heads/feature-a $long_zero_sha refs/heads/feature-a $(git -C "$work_dir/repo-a" rev-parse feature-a)" || status=$?
+assert "a delete with a 64-zero sha passes (R127)" '[ "$status" -eq 0 ]'
+status=0; run_hook "$work_dir/repo-a" "refs/heads/feature-a 1234567890123456789012345678901234567890 refs/heads/feature-a $zero_sha" || status=$?
+assert "a git error in the hook exits 1 with its own message (R127)" '[ "$status" -eq 1 ] && grep -qF "wstack pre-push:" <<< "$hook_output"'
 
 # --- installer ---
 make_plan() {  # <stack id> then triples: <app> <repo> <branch> (default branch main)
@@ -104,10 +150,10 @@ make_plan() {  # <stack id> then triples: <app> <repo> <branch> (default branch 
 hooks_dir() { echo "$(common_of "$work_dir/$1")/hooks"; }
 
 make_repo repo-pc feature-pc; make_repo repo-none feature-none; make_repo repo-main feature-main
-make_repo repo-odd feature-odd; make_repo repo-detached feature-det; make_repo repo-hp feature-hp
+make_repo repo-odd feature-odd; make_repo repo-detached feature-det; make_repo repo-zzhp feature-hp
 git -C "$work_dir/repo-main" checkout -q main
 git -C "$work_dir/repo-detached" checkout -q --detach
-git -C "$work_dir/repo-hp" config core.hooksPath "$work_dir/elsewhere"
+git -C "$work_dir/repo-zzhp" config core.hooksPath "$work_dir/elsewhere"
 printf '#!/usr/bin/env bash\n# File generated by pre-commit\nexit 0\n' > "$(hooks_dir repo-pc)/pre-push"
 printf '#!/bin/sh\necho custom hook\n' > "$(hooks_dir repo-odd)/pre-push"
 cp "$(hooks_dir repo-pc)/pre-push" "$work_dir/pc-before"; cp "$(hooks_dir repo-odd)/pre-push" "$work_dir/odd-before"
@@ -146,11 +192,11 @@ status=0; output="$(bash "$installer" install stack-legacy 2>&1)" || status=$?
 assert "an existing foreign pre-push.legacy exits 4" '[ "$status" -eq 4 ] && grep -qF "pre-push.legacy" <<< "$output"'
 rm "$(hooks_dir repo-pc)/pre-push.legacy"
 
-make_plan stack-hp worker-a repo-hp feature-hp
+make_plan stack-hp worker-a repo-zzhp feature-hp
 status=0; output="$(bash "$installer" install stack-hp 2>&1)" || status=$?
 assert "core.hooksPath set: exit 4 and print the value (R111)" '[ "$status" -eq 4 ] && grep -qF "$work_dir/elsewhere" <<< "$output"'
 
-make_plan stack-mixed worker-b repo-none feature-none worker-a repo-hp feature-hp
+make_plan stack-mixed worker-b repo-none feature-none worker-a repo-zzhp feature-hp
 status=0; bash "$installer" install stack-mixed >/dev/null 2>&1 || status=$?
 assert "a refusal in one repository changes nothing in the others (R112)" '[ "$status" -eq 4 ] && [ ! -e "$(hooks_dir repo-none)/pre-push" ]'
 
@@ -167,5 +213,22 @@ echo "# edited by hand" >> "$(hooks_dir repo-none)/pre-push"
 status=0; output="$(bash "$installer" uninstall 2>&1)" || status=$?
 assert "uninstall keeps a changed file, prints its path, exits 4 (R110)" \
   '[ "$status" -eq 4 ] && [ -f "$(hooks_dir repo-none)/pre-push" ] && grep -qF "$(hooks_dir repo-none)/pre-push" <<< "$output"'
+
+# R126: a dangling symlink counts as present, and install never writes through it
+make_repo repo-link feature-link
+ln -s "$work_dir/link-target-missing" "$(hooks_dir repo-link)/pre-push"
+make_plan stack-link worker-a repo-link feature-link
+status=0; output="$(bash "$installer" install stack-link 2>&1)" || status=$?
+assert "a dangling pre-push symlink: exit 4, and nothing written through it (R126)" '[ "$status" -eq 4 ] && [ ! -e "$work_dir/link-target-missing" ] && grep -qF "pre-push" <<< "$output"'
+rm "$(hooks_dir repo-link)/pre-push"
+printf '# File generated by pre-commit\n' > "$(hooks_dir repo-link)/pre-push"
+ln -s "$work_dir/legacy-target-missing" "$(hooks_dir repo-link)/pre-push.legacy"
+status=0; bash "$installer" install stack-link >/dev/null 2>&1 || status=$?
+assert "a dangling pre-push.legacy symlink: exit 4, nothing written through it (R126)" '[ "$status" -eq 4 ] && [ ! -e "$work_dir/legacy-target-missing" ]'
+
+# R127: the installer exits 2 when its plan read fails
+mkdir -p "$stacks/stack-bad"; printf 'not json' > "$stacks/stack-bad/plan.json"
+status=0; bash "$installer" install stack-bad >/dev/null 2>&1 || status=$?
+assert "a malformed plan.json makes install exit 2 (R127)" '[ "$status" -eq 2 ]'
 
 finish

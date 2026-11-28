@@ -38,13 +38,13 @@ decide_target() {
     return 4
   fi
   local pre_push="$hooks_dir/pre-push" legacy="$hooks_dir/pre-push.legacy"
-  if [ -f "$pre_push" ] && grep -qF "$hook_marker" "$pre_push"; then echo "have $pre_push"; return 0; fi
-  if [ -f "$legacy" ] && grep -qF "$hook_marker" "$legacy"; then echo "have $legacy"; return 0; fi
-  if [ -e "$legacy" ]; then
+  if [ -f "$pre_push" ] && [ ! -L "$pre_push" ] && grep -qF "$hook_marker" "$pre_push"; then echo "have $pre_push"; return 0; fi
+  if [ -f "$legacy" ] && [ ! -L "$legacy" ] && grep -qF "$hook_marker" "$legacy"; then echo "have $legacy"; return 0; fi
+  if [ -e "$legacy" ] || [ -L "$legacy" ]; then
     echo "refused: $legacy exists and is not a wStack hook" >&2
     return 4
   fi
-  if [ ! -e "$pre_push" ]; then echo "install $pre_push"; return 0; fi
+  if [ ! -e "$pre_push" ] && [ ! -L "$pre_push" ]; then echo "install $pre_push"; return 0; fi
   if grep -qF "$pre_commit_marker" "$pre_push"; then echo "install $legacy"; return 0; fi
   echo "refused: $pre_push is not a wStack or pre-commit hook" >&2
   return 4
@@ -77,10 +77,11 @@ install_hooks() {
     echo "unknown stack id: $stack_id" >&2
     exit 2
   fi
-  local common_dirs=() decisions=() common_dir decision status
+  local common_dirs=() decisions=() common_dir decision status common_dirs_text
+  common_dirs_text="$(eligible_common_dirs "$plan")" || { echo "cannot read $plan" >&2; exit 2; }
   while IFS= read -r common_dir; do
     [ -n "$common_dir" ] && common_dirs+=("$common_dir")
-  done < <(eligible_common_dirs "$plan")
+  done <<< "$common_dirs_text"
   if [ "${#common_dirs[@]}" -eq 0 ]; then
     echo "no repository of $stack_id needs a hook"
     return 0
