@@ -2,6 +2,17 @@
 # Remove secrets from an API log. This script is the security boundary for evidence logs.
 set -euo pipefail
 
+# --check <log>: exit 1 and print the numbers of the lines that redaction would change, never the text.
+if [ "${1:-}" = "--check" ]; then
+  [ $# -eq 2 ] && [ -r "$2" ] && [ ! -d "$2" ] || { echo "usage: redact-log.sh --check <log>" >&2; exit 1; }
+  redacted_copy="$(mktemp)"
+  trap 'rm -f "$redacted_copy"' EXIT
+  bash "$0" "$2" "$redacted_copy"
+  changed_lines="$(awk 'NR == FNR { original[FNR] = $0; next } original[FNR] != $0 { print FNR }' "$2" "$redacted_copy")"
+  [ -z "$changed_lines" ] || { printf '%s\n' "$changed_lines"; exit 1; }
+  exit 0
+fi
+
 [ $# -eq 2 ] || { echo "usage: redact-log.sh <in> <out>" >&2; exit 2; }
 input="$1"; output="$2"
 [ -r "$input" ] && [ ! -d "$input" ] || { echo "input not found: $input" >&2; exit 1; }

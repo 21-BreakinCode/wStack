@@ -95,4 +95,10 @@ short_out="$(cat "$work_dir/short.out")"
 for gone in 123456 482913 "my secret phrase" sk-live-abcdef sid=abcdef; do
   assert "short or tailed secret removed: $gone" '[[ "$short_out" != *"$gone"* ]]'
 done
+printf 'GET /a?page=1\nx-api-key: k9\nok line\n{"token":"zz2"}\n' >"$work_dir/dirty.log"
+assert "--check exits 1 on a secret with a value" '! bash "$script" --check "$work_dir/dirty.log" >/dev/null'
+assert "--check prints the line numbers" '[ "$(bash "$script" --check "$work_dir/dirty.log" || true)" = "$(printf "2\n4")" ]'
+assert "--check never prints the secret" '! bash "$script" --check "$work_dir/dirty.log" 2>&1 | grep -q "k9\|zz2"'
+assert "--check exits 0 on a redacted log" 'bash "$script" --check "$work_dir/out.log" >/dev/null'
+assert "--check on a missing file exits 1" '! bash "$script" --check "$work_dir/nope" 2>/dev/null'
 finish

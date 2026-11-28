@@ -21,4 +21,9 @@ assert "a count that ends in 0 is a skip" 'printf "10 skipped\n" >"$log"; ! bash
 assert "a real skip next to a zero count is found" 'printf "3 passed, 1 skipped, 0 xfailed\n" >"$log"; ! bash "$script" "$log" >"$out" && grep -q "1 skipped" "$out"'
 assert "an unreadable file exits 2" 'printf "SKIP x\n" >"$work/locked.log"; chmod 000 "$work/locked.log"; rc=0; bash "$script" "$work/locked.log" >/dev/null 2>&1 || rc=$?; chmod 600 "$work/locked.log"; [ "$rc" -eq 2 ]'
 assert "a folder exits 2" 'rc=0; bash "$script" "$work" >/dev/null 2>&1 || rc=$?; [ "$rc" -eq 2 ]'
+printf '## Verification plan\n- allowed skip: page cases: no browser in CI\n- check: x\n## Other\n- allowed skip: other cases: not here\n' >"$work/spec.md"
+assert "--spec drops an allowed skip" 'printf "SKIP page cases: x\n" >"$log"; bash "$script" "$log" --spec "$work/spec.md" >"$out" && [ ! -s "$out" ]'
+assert "--spec keeps a skip that is not allowed" 'printf "SKIP page cases: x\nSKIP db cases\n" >"$log"; ! bash "$script" "$log" --spec "$work/spec.md" >"$out" && grep -q "db cases" "$out" && ! grep -q "page cases" "$out"'
+assert "--spec ignores an allowed skip outside the plan" 'printf "SKIP other cases\n" >"$log"; ! bash "$script" "$log" --spec "$work/spec.md" >/dev/null'
+assert "a missing --spec file exits 2" 'printf "SKIP x\n" >"$log"; bash "$script" "$log" --spec "$work/none.md" >/dev/null 2>&1; [ $? -eq 2 ]'
 finish
