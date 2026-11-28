@@ -97,10 +97,10 @@ def _key_entry(value) -> dict:
     return {"source": "vault" if is_vault else "literal", "ref": value if is_vault else None, "markers": []}
 
 
-def _file_keys(content, fallback_key: str) -> dict:
+def _file_keys(content, fallback_key: str, key_entry) -> dict:
     if isinstance(content, (dict, list)) and content:
-        return {path: _key_entry(value) for path, value in _leaf_paths(content, "")}
-    return {fallback_key: _key_entry(content)}
+        return {path: key_entry(value, path) for path, value in _leaf_paths(content, "")}
+    return {fallback_key: key_entry(content, fallback_key)}
 
 
 def _decode_secret_value(encoded) -> str:
@@ -110,10 +110,12 @@ def _decode_secret_value(encoded) -> str:
         return str(encoded)
 
 
-def flatten_manifests(manifests: list[dict]) -> dict:
+def flatten_manifests(manifests: list[dict], key_entry=None) -> dict:
     """Return {"files": ..., "env": ...} for one service, in the keys.json shape.
 
-    ConfigMap data entries must already be parsed (see manifests_to_json.sh)."""
+    ConfigMap data entries must already be parsed (see manifests_to_json.sh). key_entry(value, key path)
+    builds each entry. The default reads the vault marker that the static scan puts in the value."""
+    key_entry = key_entry or (lambda value, key_path: _key_entry(value))
     files: dict = {}
     env: dict = {}
     for manifest in manifests:
@@ -123,15 +125,15 @@ def flatten_manifests(manifests: list[dict]) -> dict:
         name = (manifest.get("metadata") or {}).get("name")
         if kind == "ConfigMap":
             for data_key, content in (manifest.get("data") or {}).items():
-                files[f"{name}/{data_key}"] = _file_keys(content, data_key)
+                files[f"{name}/{data_key}"] = _file_keys(content, data_key, key_entry)
         elif kind == "Secret":
             for secret_key, encoded in (manifest.get("data") or {}).items():
-                files[f"{name}/{secret_key}"] = {secret_key: _key_entry(_decode_secret_value(encoded))}
+                files[f"{name}/{secret_key}"] = {secret_key: key_entry(_decode_secret_value(encoded), secret_key)}
             for secret_key, text in (manifest.get("stringData") or {}).items():
-                files[f"{name}/{secret_key}"] = {secret_key: _key_entry(text)}
+                files[f"{name}/{secret_key}"] = {secret_key: key_entry(text, secret_key)}
         elif kind == "Deployment":
             pod_spec = ((manifest.get("spec") or {}).get("template") or {}).get("spec") or {}
             for container in pod_spec.get("containers") or []:
                 for env_var in container.get("env") or []:
-                    env[env_var["name"]] = _key_entry(env_var.get("value"))
+                    env[env_var["name"]] = key_entry(env_var.get("value"), env_var["name"])
     return {"files": files, "env": env}

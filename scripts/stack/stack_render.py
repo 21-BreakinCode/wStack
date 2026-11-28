@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""Stack render. `prepare` runs on the host: it checks each slice's env_source and writes the inputs of the
+render containers. `write` runs in the tools container: it writes the rendered files, the env file, the secret
+list, and keys.json. Standard library only. Neither command prints or logs a value."""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import re
+import shlex
+import shutil
+import sys
+import urllib.parse
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from stack_gate import markers_for  # noqa: E402
+from stack_plan import _yaml_json  # noqa: E402
+from stack_state import load_json, write_json_atomic  # noqa: E402
+from stack_tpl import (ACTION, VAULT_MARKER_PREFIX, WITH_SECRET, apply_render_map,  # noqa: E402
+                       flatten_manifests, static_values)
+
+USAGE = """usage: stack_render.py prepare <plan.json> <work dir>
+       stack_render.py write <work dir> <render dir> <keys file>"""
+MIN_SECRET_LENGTH = 8  # a shorter value cannot be redacted safely by value
+ROOT_FIELD_CHAIN = re.compile(r"\$((?:\.[A-Za-z_]\w*)+)")
+SECRET_CALL = re.compile(r"(?<![\w.$])secret\b")
+SAFE_NAME = re.compile(r"[-._A-Za-z0-9]+")
+ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+PLACEHOLDER_FIELD = "placeholder"
+RENDER_PARTS = ("functions", "values", "data")
+
+
+class BadCall(Exception):
+    """A plan or slice problem. The caller exits 2."""
+
+
+def apply_render_data(tpl_text: str, data: dict) -> str:
+    """Inside actions, replace each $-rooted field chain (such as $.Tool.Namespace) whose last field names a
+    render.data key, in any case, by that value as a string literal."""
+    if not data:
+        return tpl_text
+    values_by_name = {str(name).lower(): str(value) for name, value in data.items()}
+
+    def replace_chain(chain: re.Match) -> str:
+        last_field = chain.group(1).rsplit(".", 1)[-1].lower()
+        return json.dumps(values_by_name[last_field]) if last_field in values_by_name else chain.group(0)
+
+    return ACTION.sub(lambda action: ROOT_FIELD_CHAIN.sub(replace_chain, action.group(0)), tpl_text)
+
+
+def nested_values(dotted_values: dict) -> dict:
+    """{"image.tag": "x"} -> {"image": {"tag": "x"}}, a helm values file."""
+    nested: dict = {}
+    for dotted_key, value in dotted_values.items():
+        *parents, leaf = str(dotted_key).split(".")
+        node = nested
+        for parent in parents:
+            node = node.setdefault(parent, {})
+        node[leaf] = value
+    return nested
+
+
+def value_list_template(paths: list) -> str:
+    """A consul-template template that writes {path: whole data map} for each path, for the secret list."""
+    entries = [f"{json.dumps(path)}: {{{{ with secret {json.dumps(path)} }}}}{{{{ .Data.data | toJSON }}}}"
+               "{{ else }}null{{ end }}" for path in paths]
+    return "{" + ", ".join(entries) + "}\n"
+
+
+def seed_script(fields_by_path: dict) -> str:
+    """vault kv put lines that seed each field with its own marker, so the static render holds markers."""
+    lines = ["set -e"]
+    for path, fields in fields_by_path.items():
+        pairs = [f"{field}={VAULT_MARKER_PREFIX}{path}#{field}" for field in fields or [PLACEHOLDER_FIELD]]
+        lines.append(" ".join(["vault kv put"] + [shlex.quote(word) for word in [path] + pairs]) + " >/dev/null")
+    return "\n".join(lines) + "\n"
+
+
+def _inside(tree: str, relative: str):
+    """The real path of relative inside tree, or None when it leaves the tree."""
+    real_tree = os.path.realpath(tree)
+    target = os.path.realpath(os.path.join(real_tree, relative))
+    return target if target.startswith(real_tree + os.sep) else None
+
+
+def _checked_source(app: str, stack_yaml: dict, env_tree: str):
+    """Return (chart, values template text, render parts) of one slice, or raise BadCall."""
+    env_source, render = stack_yaml.get("env_source"), stack_yaml.get("render") or {}
+    if not isinstance(env_source, dict) or not isinstance(render, dict):
+        raise BadCall(f"{app}: stack.yaml env_source and render must be maps")
+    parts = {name: render.get(name) or {} for name in RENDER_PARTS}
+    if not all(isinstance(part, dict) for part in parts.values()):
+        raise BadCall(f"{app}: stack.yaml render: functions, values, and data must be maps")
+    chart, values = str(env_source.get("chart") or ""), str(env_source.get("values") or "")
+    chart_dir, values_path = _inside(env_tree, chart), _inside(env_tree, values)
+    if chart and chart_dir is None:
+        raise BadCall(f"{app}: chart is outside the env repo tree: {chart}")
+    if values and values_path is None:
+        raise BadCall(f"{app}: values template is outside the env repo tree: {values}")
+    if not chart or not os.path.isfile(os.path.join(chart_dir, "Chart.yaml")):
+        raise BadCall(f"{app}: chart missing: {chart} in {env_tree}")
+    if not values or not os.path.isfile(values_path):
+        raise BadCall(f"{app}: values template missing: {values} in {env_tree}")
+    with open(values_path, encoding="utf-8") as handle:
+        tpl_text = handle.read()
+    bodies = [action.group("body").strip() for action in ACTION.finditer(tpl_text)]
+    if any(SECRET_CALL.search(body) and not WITH_SECRET.fullmatch(body) for body in bodies):
+        raise BadCall(f"{app}: unsupported secret read in {values}: the static scan reads only"
+                      ' {{ with secret (print "<path>") }}')
+    return chart, tpl_text, parts
+
+
+def _write_text(path: str, text: str) -> None:
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(text)
+
+
+def _env_sources(plan: dict) -> dict:
+    """{app: stack.yaml} for each plan service whose slice has an env_source."""
+    sources = {}
+    for app, service in sorted((plan.get("services") or {}).items()):
+        if not SAFE_NAME.fullmatch(app):
+            raise BadCall(f"bad app name in plan.json: {app}")
+        slice_dir = str((service or {}).get("slice_dir") or "")
+        try:
+            stack_yaml = _yaml_json(os.path.join(slice_dir, "stack.yaml")) if slice_dir else {}
+        except ValueError as error:
+            raise BadCall(f"{app}: {error}") from None
+        if isinstance(stack_yaml, dict) and stack_yaml.get("env_source"):
+            sources[app] = stack_yaml
+    if not sources:
+        raise BadCall("nothing to render: no service in the plan has an env_source")
+    return sources
+
+
+def prepare(plan_path: str, work_dir: str) -> str:
+    """Write <work>/apps.tsv, <work>/seed.sh, and per app values.tpl, overrides.json, and value-list.tpl.
+    Return the env repo tree."""
+    plan = load_json(plan_path, None)
+    if not isinstance(plan, dict):
+        raise BadCall(f"cannot read plan {plan_path}")
+    sources = _env_sources(plan)
+    env_tree = str((plan.get("env_repo") or {}).get("chosen_tree") or "")
+    if not os.path.isdir(env_tree):
+        raise BadCall(f"env repo tree missing: {env_tree or 'plan.json has no chosen env repo tree'}")
+    fields_by_path: dict = {}
+    app_rows = []
+    for app, stack_yaml in sources.items():
+        chart, tpl_text, render = _checked_source(app, stack_yaml, env_tree)
+        vault_paths = static_values(tpl_text)[1]
+        for path, fields in vault_paths:
+            merged = fields_by_path.setdefault(path, [])
+            merged.extend(field for field in fields if field not in merged)
+        app_dir = os.path.join(work_dir, app)
+        os.makedirs(app_dir, exist_ok=True)
+        renamed = apply_render_map(tpl_text, render["functions"])
+        _write_text(os.path.join(app_dir, "values.tpl"), apply_render_data(renamed, render["data"]))
+        _write_text(os.path.join(app_dir, "overrides.json"), json.dumps(nested_values(render["values"])))
+        _write_text(os.path.join(app_dir, "value-list.tpl"), value_list_template([path for path, _ in vault_paths]))
+        app_rows.append(f"{app}\t{chart}\n")
+    _write_text(os.path.join(work_dir, "apps.tsv"), "".join(app_rows))
+    _write_text(os.path.join(work_dir, "seed.sh"), seed_script(fields_by_path))
+    return env_tree
+
+
+def _text(value) -> str:
+    return value if isinstance(value, str) else json.dumps(value)
+
+
+def _vault_values(value_list: dict) -> list:
+    """(ref, value text) for each field of each Vault path in the value list."""
+    return [(f"{VAULT_MARKER_PREFIX}{path}#{field}", _text(value))
+            for path, data in sorted(value_list.items()) for field, value in sorted((data or {}).items())]
+
+
+def _vault_ref(text: str, vault_values: list):
+    """The ref of the Vault value that text is, else of the longest redactable Vault value that text holds."""
+    exact = [ref for ref, value in vault_values if text and value == text]
+    if exact:
+        return exact[0]
+    held = [(len(value), ref) for ref, value in vault_values if len(value) >= MIN_SECRET_LENGTH and value in text]
+    return max(held)[1] if held else None
+
+
+def _key_entry_for(vault_values: list):
+    def key_entry(value, key_path: str) -> dict:
+        text = "" if value is None else _text(value)
+        ref = _vault_ref(text, vault_values)
+        return {"source": "vault" if ref else "literal", "ref": ref,
+                "markers": markers_for(text, ref is not None, key_path)}
+    return key_entry
+
+
+def _redact(text: str, redactable: list) -> str:
+    for ref, value in redactable:
+        text = text.replace(value, f"[{ref}]")
+    return text
+
+
+def _redacted_keys(keys: dict, redactable: list) -> dict:
+    """keys with each Vault value in a key name or group name replaced by [<ref>]."""
+    return {"files": {_redact(group, redactable): {_redact(path, redactable): entry for path, entry in paths.items()}
+                      for group, paths in keys["files"].items()},
+            "env": {_redact(name, redactable): entry for name, entry in keys["env"].items()}}
+
+
+def secret_forms(value: str) -> set:
+    """The value and each line of it with 8 or more characters, each raw (if one line), base64, JSON-escaped,
+    and URL-encoded."""
+    texts = {text for text in [value] + [line.strip() for line in value.splitlines()] if len(text) >= MIN_SECRET_LENGTH}
+    forms = set()
+    for text in texts:
+        forms |= {base64.b64encode(text.encode()).decode(), json.dumps(text)[1:-1], urllib.parse.quote(text, safe="")}
+        if text.splitlines() == [text]:
+            forms.add(text)
+    return forms
+
+
+def _rendered_files(raw_manifests: list):
+    """Return ({(object name, key): bytes}, {env name: value}) from the raw rendered manifests."""
+    files, env = {}, {}
+    for manifest in raw_manifests:
+        if not isinstance(manifest, dict):
+            continue
+        kind, name = manifest.get("kind"), str((manifest.get("metadata") or {}).get("name"))
+        if kind == "ConfigMap":
+            files.update({(name, key): _text(content).encode() for key, content in (manifest.get("data") or {}).items()})
+        elif kind == "Secret":
+            files.update({(name, key): base64.b64decode(str(encoded)) for key, encoded in (manifest.get("data") or {}).items()})
+            files.update({(name, key): _text(text).encode() for key, text in (manifest.get("stringData") or {}).items()})
+        elif kind == "Deployment":
+            pod_spec = ((manifest.get("spec") or {}).get("template") or {}).get("spec") or {}
+            for container in pod_spec.get("containers") or []:
+                # shortcut: env vars with valueFrom (secretKeyRef, configMapKeyRef) are not resolved; resolve them when a chart uses one
+                env.update({env_var["name"]: _text(env_var["value"]) for env_var in container.get("env") or [] if "value" in env_var})
+    return files, env
+
+
+def _write_app(app_dir: str, raw_manifests: list) -> None:
+    """Write <app>/files/<object>/<key> and the env file <app>/env."""
+    files, env = _rendered_files(raw_manifests)
+    for (name, key), content in files.items():
+        if not all(SAFE_NAME.fullmatch(part) and part not in (".", "..") for part in (name, key)):
+            raise ValueError("a ConfigMap or Secret name or key is not a plain file name")
+        os.makedirs(os.path.join(app_dir, "files", name), exist_ok=True)
+        with open(os.path.join(app_dir, "files", name, key), "wb") as handle:
+            handle.write(content)
+    if not all(ENV_NAME.fullmatch(name) for name in env):
+        raise ValueError("an env var name is not a shell name")
+    _write_text(os.path.join(app_dir, "env"), "".join(f"export {name}={shlex.quote(value)}\n" for name, value in env.items()))
+
+
+def write(work_dir: str, render_dir: str, keys_path: str) -> str:
+    """Write the files of each app, /render/secrets.list, and the keys file. Return a counts line."""
+    with open(os.path.join(work_dir, "apps.tsv"), encoding="utf-8") as rows:
+        apps = [row.split("\t", 1)[0] for row in rows if row.strip()]
+    all_keys, secret_lines = {}, set()
+    for app in apps:
+        app_work = os.path.join(render_dir, ".work", app)
+        vault_values = _vault_values(load_json(os.path.join(app_work, "value-list.json"), None))
+        _write_app(os.path.join(render_dir, app), load_json(os.path.join(app_work, "manifests.raw.json"), []))
+        redactable = sorted(((ref, value) for ref, value in vault_values if len(value) >= MIN_SECRET_LENGTH),
+                            key=lambda pair: -len(pair[1]))
+        keys = flatten_manifests(load_json(os.path.join(app_work, "manifests.json"), []), _key_entry_for(vault_values))
+        all_keys[app] = dict(_redacted_keys(keys, redactable),
+                             short_secret_fields=sorted(ref for ref, value in vault_values if len(value) < MIN_SECRET_LENGTH))
+        secret_lines |= {f"{ref}\t{form}\n" for ref, value in redactable for form in secret_forms(value)}
+    descriptor = os.open(os.path.join(render_dir, "secrets.list"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        handle.write("".join(sorted(secret_lines)))
+    write_json_atomic(keys_path, all_keys)
+    shutil.rmtree(os.path.join(render_dir, ".work"))
+    key_count = sum(len(paths) for keys in all_keys.values() for paths in keys["files"].values())
+    key_count += sum(len(keys["env"]) for keys in all_keys.values())
+    return f"rendered {len(apps)} services, {key_count} keys"
+
+
+def main(argv: list) -> int:
+    if len(argv) == 3 and argv[0] == "prepare":
+        try:
+            print(prepare(argv[1], argv[2]))
+        except BadCall as error:
+            print(f"stack-render: {error}", file=sys.stderr)
+            return 2
+        return 0
+    if len(argv) == 4 and argv[0] == "write":
+        try:
+            print(write(*argv[1:]))
+        except Exception:  # an error message can quote a rendered value, so only a fixed line leaves
+            print("stack-render: write failed", file=sys.stderr)
+            return 1
+        return 0
+    print(USAGE, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
