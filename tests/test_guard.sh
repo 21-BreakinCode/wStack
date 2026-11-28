@@ -380,6 +380,74 @@ check pass 'docker compose down'
 assert "rule 6: the reason" '[ "$(guard_reason "docker logs abc")" = "wStack: a stack is up; use scripts/stack-logs.sh for redacted logs" ]'
 rm -rf "$HOME/.wstack/stacks/up-stack"
 
+# Review Focus 4: a separator inside quotes does not split the read-only check. Text that runs as code keeps today's split.
+check pass 'grep -nE "a|gh pr merge|b" file'
+check pass "grep -E 'a|b' f | head -1"
+check pass "grep \"it's|gh pr merge\" f"
+check pass 'grep -E "a\"|gh pr merge" f'
+check ask  'cat "a\"b"; gh pr merge 5; cat "x"'
+check ask  'bash -c "gh pr merge 1"'
+check ask  "grep 'a|b' f; gh pr merge 5"
+check ask  'cat \"; gh pr merge 5; cat \"'
+check ask  "cat \\'; gh pr merge 5; cat \\'"
+check ask  $'cat "a\ncat "; gh pr merge 5; cat "\ncat"'
+check ask  $'cat x # it\'s\ncat y; gh pr merge 5; cat \'\ncat\''
+
+# The kill switch: ~/.wstack/guard-off lets every step through, except a visible step in quiet mode.
+touch "$HOME/.wstack/guard-off"
+check pass 'gh pr merge 1'
+check pass 'git push origin main'
+assert "kill switch: Write into confirmed/: pass" '[ "$(decide_in "$feature_repo" Write "" "$HOME/.wstack/stacks/x/confirmed/tree-1")" = "pass" ]'
+rm "$HOME/.wstack/guard-off"
+
+# Quiet mode: a step that other people can see is denied and recorded as held.
+risk_contract="$HOME/.wstack/risk-contract.json"
+quiet_entries() { jq '[.[] | select(.source == "quiet")] | length' "$risk_contract" 2>/dev/null || echo 0; }
+touch "$HOME/.wstack/quiet"
+for cmd in 'git push' 'git push origin wstack/x' 'git -C /x push -u origin wstack/x' 'echo ok && git push' \
+  'gh pr create --title x --body y' 'gh pr comment 1 --body x' 'gh pr review 1 --approve' 'gh pr edit 1 --title x' \
+  'gh pr merge 1' 'gh pr close 1' 'gh pr ready 1' 'gh pr reopen 1' 'gh pr -R acme/x comment 1 --body x' \
+  'gh issue create --title x' 'gh issue comment 1 --body x' 'gh issue close 1' \
+  'gh release create v1' 'gh release upload v1 f.zip' 'gh release delete v1' \
+  'gh repo create acme/x' 'gh repo delete acme/x' 'gh repo edit acme/x' 'gh repo rename y' 'gh repo archive acme/x' \
+  'gh api -X POST repos/acme/x/issues' 'gh api --method DELETE repos/acme/x' 'gh api repos/acme/x/issues -f title=x' \
+  'gh api repos/acme/x/labels -F name=x' 'gh api repos/acme/x/issues --input body.json' \
+  'npm publish' 'docker push img:1' 'terraform apply' 'npx wrangler deploy' \
+  'cf r2 objects put k --bucket-name b --file f.webp' 'cf r2 objects delete k --bucket-name b' \
+  'cf r2 objects bulk-delete --bucket-name b' \
+  'python3 /p/jira.py comment ACME-1 "done"' 'python3 /p/jira.py comment-edit ACME-1 10 "x"' \
+  'python3 /p/jira.py update ACME-1 --summary x' 'jira.py create --project ACME --summary x --type Task' \
+  'python3 /p/jira.py link ACME-1 --blocks ACME-2' 'python3 /p/jira.py unlink ACME-1 --blocks ACME-2' \
+  'curl -X POST https://api.example.com/x' 'curl -sd x https://api.example.com/x' \
+  "curl --json '{}' https://api.example.com/x" 'curl -F f=@a.png https://api.example.com/x' \
+  'curl -T a.txt https://files.example.com/' 'curl -d x http://localhost.example.com/x' \
+  'curl -d x http://localhost:3000/a https://api.example.com/b' 'wget --post-data=x https://api.example.com/x' \
+  'wget --method=DELETE https://api.example.com/x' 'bash -c "gh pr merge 1"'; do
+  before="$(quiet_entries)"; actual="$(decide "$cmd")"
+  assert "quiet: deny and one held entry: $cmd" '[ "$actual" = deny ] && [ "$(quiet_entries)" = "$((before + 1))" ]'
+done
+quiet_reason="wStack quiet mode: held a pull request write. It waits in the held list: run wstack-mode.sh report."
+assert "quiet: the deny reason" '[ "$(guard_reason "gh pr merge 7")" = "$quiet_reason" ]'
+assert "quiet: the held entry" '[ "$(jq -c ".[-1] | [.source, .category, .decision, .command, .cwd]" "$risk_contract")" = "$(jq -cn --arg cwd "$feature_repo" "[\"quiet\", \"a pull request write\", \"hold\", \"gh pr merge 7\", \$cwd]")" ]'
+before="$(quiet_entries)"
+for cmd in 'git commit -m x' 'git push --dry-run' 'gh pr list' 'gh pr view 1' 'gh api repos/acme/x/pulls' \
+  'gh issue list' 'gh release list' 'gh repo view acme/x' 'cf r2 objects list --bucket-name b' \
+  'python3 /p/jira.py get ACME-1' 'python3 /p/jira.py search "project = ACME"' \
+  'curl https://api.example.com/x' 'curl -X POST http://localhost:3000/x' 'curl -d x localhost:8080/api' \
+  'curl -sd x http://127.0.0.1:9/a' 'wget https://example.com/f.zip' 'grep -n "git push" notes.md'; do
+  check pass "$cmd"
+done
+assert "quiet: a step nobody else sees adds no held entry" '[ "$(quiet_entries)" = "$before" ]'
+check ask  'cf r2 buckets delete b'
+# A failed record still denies: a cwd that is not absolute makes risk-record.sh exit 2.
+assert "quiet: a failed record still denies" '[ "$(decide_in "not/absolute" Bash "git push")" = deny ]'
+# Review Focus 3: quiet mode and the kill switch together still deny a visible step.
+touch "$HOME/.wstack/guard-off"
+check deny 'git push'
+check deny 'gh pr merge 1'
+check pass 'cf r2 buckets delete b'
+rm "$HOME/.wstack/guard-off" "$HOME/.wstack/quiet"
+
 no_jq_output="$(echo '{}' | PATH=/nonexistent "$BASH" "$guard")"
 assert "missing jq asks" '[[ "$no_jq_output" == *"\"permissionDecision\":\"ask\""* && "$no_jq_output" == *"install jq"* ]]'
 

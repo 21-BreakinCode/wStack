@@ -14,6 +14,8 @@ if ! command -v jq >/dev/null 2>&1; then
   emit ask "wStack guard cannot parse the command: install jq"
   exit 0
 fi
+scripts_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$scripts_dir/lib/modes.sh"
 
 input="$(cat)"
 tool_name="$(printf '%s' "$input" | jq -r '.tool_name // ""' 2>/dev/null || true)"
@@ -21,6 +23,8 @@ command_text="$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/
 cwd="$(printf '%s' "$input" | jq -r '.cwd // "."' 2>/dev/null || echo .)"
 set -f  # word splitting below must not glob
 records_reason="wStack: approval records change only through the approval scripts"
+# The kill switch: rm ~/.wstack/guard-off to turn the guard back on. A Bash command meets it after the quiet mode check.
+if [ "$tool_name" != "Bash" ] && guard_off; then exit 0; fi
 
 # Rule 5 (spec sections 5 and 15): a Write or Edit into an approval record folder.
 if [ "$tool_name" = "Write" ] || [ "$tool_name" = "Edit" ]; then
@@ -48,6 +52,9 @@ optional_quote='["'"'"'"'"'"']?'
 # words that may stand in front of a command: env assignments, wrappers, shell keywords, "bash -c"
 command_prefix='(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|command|sudo|nice|time|exec|eval|then|do|else|\{|!|bash|sh|zsh|-c)[[:space:]]+)*'
 cf_flags='([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*'
+deploy_commands=("npm publish" "gh release create" "docker push" "terraform apply" "kubectl apply" "helm install" \
+  "helm upgrade" "vercel --prod" "vercel deploy --prod" "pnpm publish" "yarn publish" "yarn npm publish" "cargo publish" \
+  "fly deploy" "firebase deploy" "wrangler deploy" "cf workers deploy")
 
 default_branch="$(safe_git -C "$cwd" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
 default_branch="${default_branch#origin/}"
@@ -99,6 +106,8 @@ push_is_risky() {  # <words...>, starting at the word "git"
 exemption_allowed=1
 runs_other_commands='(^|[^[:alnum:]_.-])(bash|sh|zsh|eval|source|xargs|parallel)([^[:alnum:]_-]|$)|-exec|`|\$[^A-Za-z0-9_]|>|(^|[[:space:]])\.[[:space:]]'
 [[ "$command_text" =~ $runs_other_commands ]] && exemption_allowed=0
+# One token of the exemption copy: a backslash escape, a double-quoted string, or a single-quoted string.
+quoted_token="^([^\\\\\"']*)(\\\\.|\"([^\"\\\\]|\\\\.)*\"|'[^']*')"
 
 # Succeeds when the segment only reads: a "for ... in ..." header, or a known read-only tool.
 is_read_only_segment() {  # <segment>
@@ -157,9 +166,7 @@ judge_segment() {
   elif [[ "$segment" =~ ${start}[^[:space:]]*evidence-delete\.sh${optional_quote}([[:space:]]|$) && "$segment" != *"--dry-run"* ]]; then
     reason="an R2 evidence delete (evidence-delete.sh runs cf delete commands)"
   else
-    for deploy_command in "npm publish" "gh release create" "docker push" "terraform apply" \
-      "kubectl apply" "helm install" "helm upgrade" "vercel --prod" "vercel deploy --prod" \
-      "pnpm publish" "yarn publish" "yarn npm publish" "cargo publish" "fly deploy" "firebase deploy" "wrangler deploy" "cf workers deploy"; do
+    for deploy_command in "${deploy_commands[@]}"; do
       if [[ "$segment" =~ ${start}${deploy_command// /$space} ]]; then
         reason="a deploy or publish ($deploy_command)"
         return 0
@@ -177,6 +184,42 @@ judge_segment() {
     done
   fi
   return 0
+}
+
+# Prints the category of a step that other people can see, or nothing (design "The guard in each mode").
+quiet_category() {  # <segment>
+  local segment="$1" gh="${start}gh${cf_flags}${space}" verb_end='([^[:alnum:]_-]|$)' word names_local=0 deploy_command
+  local write_method="${optional_quote}(POST|PUT|PATCH|DELETE|post|put|patch|delete)"
+  if [[ "$segment" =~ ${start}git${optional_quote}${cf_flags}${space}${optional_quote}push${optional_quote}([[:space:]]|$) ]]; then
+    [[ "$segment" == *--dry-run* ]] || echo "a git push"
+  elif [[ "$segment" =~ ${gh}pr${cf_flags}${space}(create|comment|review|edit|merge|close|ready|reopen)$verb_end ]]; then
+    echo "a pull request write"
+  elif [[ "$segment" =~ ${gh}issue${cf_flags}${space}(create|comment|edit|close|reopen|delete|transfer|pin|unpin|lock|unlock)$verb_end ]]; then
+    echo "an issue write"
+  elif [[ "$segment" =~ ${gh}release${cf_flags}${space}(create|delete|delete-asset|edit|upload)$verb_end ]]; then
+    echo "a release write"
+  elif [[ "$segment" =~ ${gh}repo${cf_flags}${space}(create|delete|edit|rename|archive)$verb_end ]]; then
+    echo "a repository write"
+  elif [[ "$segment" =~ ${gh}api([[:space:]]|$) && "$segment" =~ [[:space:]]((-X|--method)[[:space:]=]*${write_method}|-[fF]|--field|--raw-field|--input) ]]; then
+    echo "a GitHub API write"
+  elif [[ "$segment" =~ ${start}cf${cf_flags}${space}r2${cf_flags}${space}objects${cf_flags}${space}(put|[a-z-]*delete)$verb_end ]]; then
+    echo "an R2 object write"
+  elif [[ "$segment" =~ ${start}jira\.py${optional_quote}${space}${optional_quote}(create|update|comment|comment-edit|link|unlink)${optional_quote}([[:space:]]|$) ]]; then
+    echo "a Jira write"
+  elif [[ ( "$segment" =~ ${start}curl${optional_quote}[[:space:]] && "$segment" =~ [[:space:]](-[a-zA-Z]*[dFT]|--data|--form|--upload-file|--json|(-[a-zA-Z]*X|--request)[[:space:]=]*${write_method}) ) \
+    || ( "$segment" =~ ${start}wget${optional_quote}[[:space:]] && "$segment" =~ [[:space:]]--(post-|body-|method[[:space:]=]*${write_method}) ) ]]; then
+    # A write to this machine only is not visible. shortcut: a bare host name without :// is not checked, add one if it matters.
+    for word in $segment; do
+      word="${word//[\'\"]/}"
+      if [[ "$word" =~ ^([a-z]+://)?(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?(/|$) ]]; then names_local=1
+      elif [[ "$word" == *://* ]]; then names_local=0; break; fi
+    done
+    [ "$names_local" = 1 ] || echo "an HTTP write"
+  else
+    for deploy_command in "${deploy_commands[@]}"; do
+      if [[ "$segment" =~ ${start}${deploy_command// /$space} ]]; then echo "a deploy or publish ($deploy_command)"; return 0; fi
+    done
+  fi
 }
 
 # Rule 1 (spec section 5): the reason for a tree approval, from plan.json and git. Never fetches.
@@ -250,12 +293,41 @@ switches_to_default=0
 separated="${command_text//[&|;()<>]/$'\n'}"
 # The exemption holds only when every segment reads: text in one segment can reach another through a pipe or a loop variable.
 if [ "$exemption_allowed" = 1 ]; then
+  # A separator inside quotes splits nothing, so grep -E "a|gh pr merge" is one segment. Only this check reads the copy.
+  # One line only: a quote in a comment or a heredoc body is plain text, and it can pair with a later quote.
+  exemption_text="" rest="$command_text"
+  while [[ "$rest" != *$'\n'* && "$rest" =~ $quoted_token ]]; do
+    token="${BASH_REMATCH[2]}"
+    [[ "$token" == \\* ]] || token="${token//[&|;()<>]/ }"
+    exemption_text+="${BASH_REMATCH[1]}$token"
+    rest="${rest:${#BASH_REMATCH[0]}}"
+  done
+  exemption_text+="$rest" exemption_segments="$separated"
+  # bash 3.2 takes seconds to split a command with hundreds of separators, so split again only when the scan changed it.
+  [ "$exemption_text" = "$command_text" ] || exemption_segments="${exemption_text//[&|;()<>]/$'\n'}"
   while IFS= read -r segment; do
     [[ "$segment" =~ ^[[:space:]]*(done|fi|\})?[[:space:]]*$ ]] && continue
     is_read_only_segment "$segment" || { exemption_allowed=0; break; }
-  done <<< "$separated"
+  done <<< "$exemption_segments"
   [ "$exemption_allowed" = 0 ] || exit 0
 fi
+# Quiet mode comes before the kill switch, so the switch never lets a visible step through.
+held_category=""
+if quiet_on; then
+  while IFS= read -r segment; do
+    held_category="$(quiet_category "$segment")"
+    [ -z "$held_category" ] || break
+  done <<< "$separated"
+fi
+if [ -n "$held_category" ]; then
+  held_reason="wStack quiet mode: held $held_category. It waits in the held list: run wstack-mode.sh report."
+  bash "$scripts_dir/risk-record.sh" --source quiet --cwd "$cwd" --command "$command_text" --category "$held_category" \
+    --reason "quiet mode holds a step that other people can see" >/dev/null 2>&1 \
+    || held_reason="wStack quiet mode: held $held_category. The record in the held list failed, so note this step yourself."
+  emit deny "$held_reason"
+  exit 0
+fi
+guard_off && exit 0
 # An approval script in command position. Rule 5 exempts such a segment. Rule 2 shows table rows only for it.
 script_call_start="^[[:space:]]*${command_prefix}${optional_quote}([^[:space:]]*/)?stack-confirm-"
 approval_script_call="${script_call_start}(tree|subs)\.sh${optional_quote}([[:space:]]|$)"
