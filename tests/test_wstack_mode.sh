@@ -42,6 +42,10 @@ assert "decision_for: every source in both modes" \
 expected_sha="$(printf '%s\n%s' "$service_dir" "git push" | shasum -a 256 | cut -d' ' -f1)"
 actual_sha="$(run_py 'print(rc.command_sha(sys.argv[2], sys.argv[3]))' "$service_dir" "git push" 2>&1 || true)"
 assert "command_sha is sha256 of cwd, newline, command" '[ "$actual_sha" = "$expected_sha" ]'
+mkdir -p "$work_dir/real-service"; ln -s "$work_dir/real-service" "$work_dir/linked-service"
+same_sha="$(run_py 'print(rc.command_sha(sys.argv[2] + "/", "x") == rc.command_sha(sys.argv[3], "x"))' \
+  "$work_dir/real-service" "$work_dir/linked-service" 2>&1 || true)"
+assert "command_sha: a trailing slash and a symlink spell one folder with one sha" '[ "$same_sha" = True ]'
 
 record_out="$("$BASH" "$record" --source judge --cwd "$service_dir" --command "gh pr merge 1 --merge" \
   --category "pull request merge" --undo yes --reach self --undo-steps "git revert -m 1 <merge sha>" \
@@ -87,6 +91,9 @@ append_aged 61 "git push origin aged" || true
 assert "lookup ignores a judgment 61 minutes old" '[ "$(lookup "git push origin aged")" = none ]'
 append_aged 59 "git push origin recent" || true
 assert "lookup finds a judgment 59 minutes old" '[ "$(lookup "git push origin recent")" = proceed ]'
+touch "$HOME/.wstack/quiet"
+assert "lookup flips a level-2 proceed to hold when quiet mode turns on" '[ "$(lookup "gh pr comment 1")" = hold ]'
+rm -f "$HOME/.wstack/quiet"
 
 rm -f "$contract"
 write_twenty() {  # <writer name>
@@ -114,17 +121,32 @@ rmdir "$lock_dir"
 waiting_status=0; wait "$waiting_writer" || waiting_status=$?
 assert "the writer goes on when the lock is free" '[ "$waiting_status" = 0 ] && [ "$(jq length "$contract")" = 41 ]'
 mkdir "$lock_dir"; cp "$contract" "$work_dir/before-busy-lock"
-assert "a lock held over 5 s: record exits 1" '[ "$(exit_code_of "$BASH" "$record" --source quiet --cwd "$service_dir" --command x --category c --reason r)" = 1 ]'
-assert "a lock held over 5 s: the file is unchanged" 'cmp -s "$contract" "$work_dir/before-busy-lock"'
-rmdir "$lock_dir"
+assert "a lock younger than 30 s still waits: record exits 1 after 5 s" '[ "$(exit_code_of "$BASH" "$record" --source quiet --cwd "$service_dir" --command x --category c --reason r)" = 1 ]'
+assert "a lock younger than 30 s: the file is unchanged" 'cmp -s "$contract" "$work_dir/before-busy-lock"'
+python3 -c 'import os, sys, time; os.utime(sys.argv[1], (time.time() - 60, time.time() - 60))' "$lock_dir"
+stale_status="$(exit_code_of "$BASH" "$record" --source quiet --cwd "$service_dir" --command "after a stale lock" --category c --reason r)"
+assert "a lock older than 30 s is broken: record exits 0 and adds an entry" \
+  '[ "$stale_status" = 0 ] && [ "$(jq length "$contract")" = 42 ] && [ ! -e "$lock_dir" ] && ! ls "$HOME/.wstack" | grep -q stale'
+term_status=0
+run_py 'import os, signal, time
+with rc._contract_lock():
+    os.kill(os.getpid(), signal.SIGTERM)
+    time.sleep(5)' >/dev/null 2>&1 || term_status=$?
+assert "a TERM inside the lock removes the lock" '[ "$term_status" = 143 ] && [ ! -e "$lock_dir" ]'
+rm -rf "$lock_dir"
 
 printf '[{"broken"' >"$contract"; cp "$contract" "$work_dir/corrupt-copy"
-corrupt_status="$(exit_code_of "$BASH" "$record" --source quiet --cwd "$service_dir" --command x --category c --reason r)"
-assert "corrupt contract: record exits 1" '[ "$corrupt_status" = 1 ]'
-assert "corrupt contract: the file is unchanged" 'cmp -s "$contract" "$work_dir/corrupt-copy"'
 assert "corrupt contract: lookup is none" '[ "$("$BASH" "$record" lookup --cwd "$service_dir" --command x 2>/dev/null)" = none ]'
+corrupt_status=0
+corrupt_warning="$("$BASH" "$record" --source quiet --cwd "$service_dir" --command "after corrupt" --category c --reason r 2>&1 >/dev/null)" || corrupt_status=$?
+assert "corrupt contract: record exits 0 with one warning line" '[ "$corrupt_status" = 0 ] && [ "$(printf "%s\n" "$corrupt_warning" | grep -c .)" = 1 ]'
+moved_aside="$(ls "$HOME/.wstack" | grep '^risk-contract\.json\.corrupt-' || true)"
+assert "corrupt contract: the file is moved aside unchanged" '[ -n "$moved_aside" ] && cmp -s "$HOME/.wstack/$moved_aside" "$work_dir/corrupt-copy"'
+assert "corrupt contract: the new entry lands in a new array" '[ "$(jq -c "[length, .[0].command]" "$contract")" = "[1,\"after corrupt\"]" ]'
+[ -z "$moved_aside" ] || rm -f "$HOME/.wstack/$moved_aside"
 printf '{}' >"$contract"
-assert "a contract that is not an array: record exits 1" '[ "$(exit_code_of "$BASH" "$record" --source quiet --cwd "$service_dir" --command x --category c --reason r)" = 1 ]'
+assert "a contract that is not an array: moved aside, record exits 0" \
+  '[ "$(exit_code_of "$BASH" "$record" --source quiet --cwd "$service_dir" --command x --category c --reason r)" = 0 ] && [ "$(jq length "$contract")" = 1 ] && ls "$HOME/.wstack" | grep -q "^risk-contract\.json\.corrupt-"'
 rm -f "$contract"
 
 flag_state() { if "$1"; then echo on; else echo off; fi; }

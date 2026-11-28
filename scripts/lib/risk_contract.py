@@ -6,14 +6,16 @@ import argparse
 import hashlib
 import json
 import os
+import signal
 import sys
 import tempfile
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import datetime, timezone
 from pathlib import Path
 
 LOCK_WAIT_S = 5
+STALE_LOCK_S = 30
 FIXED_LEVELS = {"quiet": 2, "consent": 3}
 REPORT_GROUPS = (("proceed", "Went on"), ("hold", "Held"), ("stop", "Stopped"))
 
@@ -44,8 +46,12 @@ def decision_for(source: str, level: int, quiet: bool) -> str:
     return "hold" if quiet and level == 2 else "proceed"
 
 
+def quiet_on() -> bool:
+    return (wstack_dir() / "quiet").exists()
+
+
 def command_sha(cwd: str, command: str) -> str:
-    return hashlib.sha256(f"{cwd}\n{command}".encode("utf-8")).hexdigest()
+    return hashlib.sha256(f"{os.path.realpath(cwd)}\n{command}".encode("utf-8")).hexdigest()
 
 
 def parse_time(text: str) -> datetime:
@@ -70,19 +76,31 @@ def load() -> list:
 def _contract_lock():
     lock_dir = wstack_dir() / "risk-contract.lock"
     lock_dir.parent.mkdir(parents=True, exist_ok=True)
+    previous_term = signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(128 + signum))  # so a TERM runs the finally
     deadline = time.monotonic() + LOCK_WAIT_S
-    while True:
-        try:
-            lock_dir.mkdir()
-            break
-        except FileExistsError:
+    try:
+        while True:
+            try:
+                lock_dir.mkdir()
+                break
+            except FileExistsError:
+                pass
+            # shortcut: two writers that break one stale lock at the same moment can both get in; a stale lock needs a killed writer, so add an owner pid check if this shows up.
+            with suppress(OSError):  # another writer moved or removed the stale lock first
+                if time.time() - lock_dir.stat().st_mtime > STALE_LOCK_S:
+                    stale_name = f"{lock_dir}.stale-{os.getpid()}"
+                    os.rename(lock_dir, stale_name)
+                    os.rmdir(stale_name)
+                    continue
             if time.monotonic() > deadline:
                 raise ContractError(f"lock is busy: {lock_dir}. If no wStack step runs, remove the lock folder.")
             time.sleep(0.05)
-    try:
-        yield
+        try:
+            yield
+        finally:
+            lock_dir.rmdir()
     finally:
-        lock_dir.rmdir()
+        signal.signal(signal.SIGTERM, previous_term)
 
 
 def append(entry: dict) -> dict:
@@ -92,11 +110,19 @@ def append(entry: dict) -> dict:
         "command_sha": command_sha(entry["cwd"], entry["command"]),
     }
     with _contract_lock():
-        entries = load() + [stored]
+        try:
+            entries = load() + [stored]
+        except ContractError as error:  # keep the bad file for the user, and keep recording
+            aside = f"{contract_path()}.corrupt-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}"
+            os.replace(contract_path(), aside)
+            print(f"risk-record: {error}. Moved it to {aside} and started a new contract.", file=sys.stderr)
+            entries = [stored]
         fd, temp_name = tempfile.mkstemp(dir=str(wstack_dir()), prefix="risk-contract.")  # mkstemp makes it 0600
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 json.dump(entries, handle, indent=2)
+                handle.flush()
+                os.fsync(handle.fileno())
             os.replace(temp_name, contract_path())
         except BaseException:
             if os.path.exists(temp_name):
@@ -112,7 +138,9 @@ def lookup(cwd: str, command: str, max_age_s: int = 3600) -> dict | None:
         return None
     newest = judgments[-1]  # the writer appends under a lock, so file order is write order
     age_s = (datetime.now(timezone.utc) - parse_time(str(newest.get("time")))).total_seconds()
-    return newest if age_s <= max_age_s else None
+    if age_s > max_age_s or newest.get("level") not in (0, 1, 2, 3):
+        return None
+    return {**newest, "decision": decision_for("judge", newest["level"], quiet_on())}  # quiet mode can turn on after the judgment
 
 
 def report_md(since: str | None) -> str:
@@ -138,7 +166,7 @@ def _record(args: argparse.Namespace) -> str:
     level = FIXED_LEVELS.get(args.source)
     if level is None:
         level = level_for(args.undo, args.reach)
-    decision = decision_for(args.source, level, (wstack_dir() / "quiet").exists())
+    decision = decision_for(args.source, level, quiet_on())
     append({
         "source": args.source, "cwd": args.cwd, "command": args.command, "category": args.category,
         "undo": args.undo, "undo_steps": args.undo_steps, "reach": args.reach,
