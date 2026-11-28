@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 # Usage: stack-up.sh <stack id> [--task <task id> --task-dir <dir>]
 #        stack-up.sh <stack id> --down
+#        stack-up.sh <stack id> --forget
 # Starts a stack (spec sections 9 and 10): the hard checks, the files under the state folder, the swap step, infra
 # up, the resolver IP, services up with health waits, the tap, ports.json, the index, and status up. If a step fails
 # from infra up on, it removes the compose project, the holder container, and the render volume, so the secrets
 # leave Docker. --down removes the same, removes the index entries, sets status down, and keeps confirmed/ and runs/.
 # A service can print a secret at start, so this script prints no compose output: only step names and counts.
+# --forget runs --down on a stack that is up, removes the index entries, and deletes the state folder. It never removes
+# a hook (ruling R134): if hooks.json lists the stack, it exits 4: run stack-hooks.sh uninstall <id> first.
 # Exit 0 up or down, 1 a Docker error (plan.json keeps its status), 2 bad call, 3 a hard check failed.
 set -euo pipefail
 
 usage() {
-  echo "usage: stack-up.sh <stack id> [--task <task id> --task-dir <dir>] | stack-up.sh <stack id> --down" >&2
+  echo "usage: stack-up.sh <stack id> [--task <task id> --task-dir <dir>] | stack-up.sh <stack id> --down | stack-up.sh <stack id> --forget" >&2
   exit 2
 }
 bad_call() { echo "stack-up: $1" >&2; exit 2; }
@@ -22,6 +25,8 @@ shift
 mode=up task_args=()
 if [ "$*" = --down ]; then
   mode=down
+elif [ "$*" = --forget ]; then
+  mode=forget
 elif [ $# -gt 0 ]; then
   { [ $# -eq 4 ] && [ "$1" = --task ] && [ "$3" = --task-dir ]; } || usage
   task_args=("$@")
@@ -84,19 +89,39 @@ remove_stack() {
   return "$failed"
 }
 
-if [ "$mode" = down ]; then
+plan_file="$state_dir/plan.json"
+# The status of plan.json, or empty for a missing or unreadable file.
+plan_status_of_stack() {
+  python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("status") or "")' "$plan_file" 2>/dev/null || true
+}
+down_stack() {
+  local failed=0
   read_compose_env
-  failed=0
   remove_stack || failed=1
   python3 "$stack_dir/stack_state.py" index-remove "$stack_id" || failed=1
   python3 "$up_py" mark "$stack_id" down || failed=1
-  [ "$failed" = 0 ] || exit 1
+  return "$failed"
+}
+
+if [ "$mode" = down ]; then
+  down_stack || exit 1
   echo "stack-up: stack $stack_id is down"
   exit 0
 fi
 
+if [ "$mode" = forget ]; then
+  if grep -qF "\"$stack_id\"" "$(dirname "$state_dir")/hooks.json" 2>/dev/null; then
+    echo "stack-up: run stack-hooks.sh uninstall $stack_id first"
+    exit 4
+  fi
+  if [ "$(plan_status_of_stack)" = up ]; then down_stack || exit 1; fi
+  python3 "$stack_dir/stack_state.py" index-remove "$stack_id"
+  python3 "$stack_dir/stack_state.py" forget "$stack_id"
+  echo "stack-up: stack $stack_id is forgotten"
+  exit 0
+fi
+
 # The hard checks (ruling R59). Checks 1 and 2 here, checks 3 to 8 in stack_up.py check.
-plan_file="$state_dir/plan.json"
 [ -f "$plan_file" ] || bad_call "no plan.json for stack $stack_id: run stack-plan.sh first"
 plan_status="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("status") or "")' \
   "$plan_file" 2>/dev/null)" || bad_call "cannot read $plan_file"

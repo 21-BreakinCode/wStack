@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -15,6 +16,7 @@ USAGE = """usage: stack_state.py <command> [args]
   index-add <common_dir> <stack_id> <branch>
   index-remove <stack_id>
   index-stacks-for <common_dir> <branch>
+  forget <stack_id>
   tree-record-name <tree_path>"""
 
 
@@ -84,6 +86,20 @@ def index_stacks_for(common_dir: str, branch: str) -> list[str]:
     return sorted(sid for sid, stack_branch in stacks.items() if stack_branch == branch)
 
 
+def forget(stack_id: str) -> None:
+    """Delete the state folder of a stack (ruling R136): the id must pass the STACK_ID rule, and the folder must sit
+    directly under stacks_root()."""
+    from stack_records import STACK_ID  # stack_records imports this module, so the import waits until the call
+
+    if not STACK_ID.fullmatch(stack_id):
+        raise ValueError(f"bad stack id: {stack_id}")
+    folder = state_dir(stack_id).resolve()
+    if folder.parent != stacks_root().resolve():
+        raise ValueError(f"not directly under the stacks folder: {folder}")
+    if folder.exists():
+        shutil.rmtree(folder)
+
+
 def main(argv: list[str]) -> int:
     commands = {
         "stack-id": (2, lambda a: print(stack_id(*a))),
@@ -91,6 +107,7 @@ def main(argv: list[str]) -> int:
         "index-add": (3, lambda a: index_add(*a)),
         "index-remove": (1, lambda a: index_remove(*a)),
         "index-stacks-for": (2, lambda a: [print(sid) for sid in index_stacks_for(*a)]),
+        "forget": (1, lambda a: forget(*a)),
         "tree-record-name": (1, lambda a: print(tree_record_name(*a))),
     }
     command, args = (argv[0], argv[1:]) if argv else ("", [])

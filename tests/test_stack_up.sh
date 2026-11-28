@@ -311,6 +311,44 @@ for failing in down rm "volume rm"; do
     '[ "$status" = 1 ] && logged "rm -f $project-holder" && logged "volume rm $project-render" && [ "$(cat "$HOME/.wstack/stacks/index.json")" = "{}" ] && [ "$(plan_status)" = down ]'
 done
 
+echo "== --forget (rulings R134 to R137)"
+hook_repo="$work_dir/hook-repo/.git"
+mkdir -p "$hook_repo/hooks"
+echo "# wstack pre-push hook" > "$hook_repo/hooks/pre-push"
+for forget_id in forget-a-1 forget-b-2; do
+  mkdir -p "$HOME/.wstack/stacks/$forget_id/runs"
+  echo '{"status": "planned"}' > "$HOME/.wstack/stacks/$forget_id/plan.json"
+  python3 "$scripts/stack/stack_state.py" index-add "$hook_repo" "$forget_id" feat/x
+done
+python3 -I - "$HOME/.wstack/stacks/hooks.json" "$hook_repo" "$hook_repo/hooks/pre-push" <<'PY'
+import hashlib, json, sys
+path, common_dir, hook_file = sys.argv[1:4]
+digest = hashlib.sha256(open(hook_file, "rb").read()).hexdigest()
+json.dump({common_dir: {"file": hook_file, "sha256": digest, "stacks": ["forget-a-1", "forget-b-2"]}}, open(path, "w"))
+PY
+index_ids() { python3 -c 'import json, sys; print(sorted(sid for s in json.load(open(sys.argv[1])).values() for sid in s))' "$HOME/.wstack/stacks/index.json"; }
+run_up forget-a-1 --forget
+assert "R134: --forget of a stack that a hook lists exits 4, names the uninstall command, and changes nothing" \
+  '[ "$status" = 4 ] && [[ "$out" == *"run stack-hooks.sh uninstall forget-a-1 first"* ]] && [ -d "$HOME/.wstack/stacks/forget-a-1" ] && [ "$(index_ids)" = "['"'"'forget-a-1'"'"', '"'"'forget-b-2'"'"']" ]'
+"$BASH" "$scripts/stack-hooks.sh" uninstall forget-a-1 >/dev/null
+run_up forget-a-1 --forget
+assert "R137: --forget of the first stack exits 0, drops its folder and index entry, and the hook stays for the second" \
+  '[ "$status" = 0 ] && [ ! -e "$HOME/.wstack/stacks/forget-a-1" ] && [ "$(index_ids)" = "['"'"'forget-b-2'"'"']" ] && [ -f "$hook_repo/hooks/pre-push" ]'
+"$BASH" "$scripts/stack-hooks.sh" uninstall forget-b-2 >/dev/null
+assert "R137: uninstalling the second stack removes the hook" '[ ! -e "$hook_repo/hooks/pre-push" ]'
+echo '{"status": "up"}' > "$HOME/.wstack/stacks/forget-b-2/plan.json"
+run_up forget-b-2 --forget
+assert "R135: --forget of a stack that is up runs --down first, then drops the folder" \
+  '[ "$status" = 0 ] && logged "down -v --remove-orphans" && logged "volume rm wstack-forget-b-2-render" && [ ! -e "$HOME/.wstack/stacks/forget-b-2" ]'
+assert "R137: the index has no entry for either id" '[ "$(index_ids)" = "[]" ]'
+mkdir -p "$HOME/.wstack/stacks/forget-c-3"
+echo '{"status": "up"}' > "$HOME/.wstack/stacks/forget-c-3/plan.json"
+FAKE_DOCKER_FAIL=down run_up forget-c-3 --forget
+assert "R135: a failed --down stops --forget with exit 1 and deletes nothing" \
+  '[ "$status" = 1 ] && [ -d "$HOME/.wstack/stacks/forget-c-3" ]'
+run_up "../$stack_id" --forget
+assert "R136: a stack id with a path part exits 2" '[ "$status" = 2 ]'
+
 echo "== R65: a failure after infra up"
 write_plan
 for failing in up exec ps; do
