@@ -441,12 +441,81 @@ assert "quiet: a step nobody else sees adds no held entry" '[ "$(quiet_entries)"
 check ask  'cf r2 buckets delete b'
 # A failed record still denies: a cwd that is not absolute makes risk-record.sh exit 2.
 assert "quiet: a failed record still denies" '[ "$(decide_in "not/absolute" Bash "git push")" = deny ]'
+# Ruling RF2: quiet mode reads shell words, so quotes and comments hide no visible step. Each line is <command>|<category>.
+while IFS='|' read -r cmd category; do
+  before="$(quiet_entries)"; actual="$(decide "$cmd")"
+  assert "quiet: $category: $cmd" '[ "$actual" = deny ] && [ "$(quiet_entries)" = "$((before + 1))" ] && [ "$(jq -r ".[-1].category" "$risk_contract")" = "$category" ]'
+done <<'EOF'
+git push|a git push
+git -C "/a b" push origin wstack/x|a git push
+git -C '/a b' push|a git push
+git push origin fix--dry-run-flag|a git push
+git push origin wstack/x # --dry-run|a git push
+bash -c "git -C '/a b' push"|a git push
+git -C "/a;b" push|a git push
+"gh" pr merge 1|a pull request write
+gh pr "merge" 1|a pull request write
+gh pr comment 1 --body "a;b"|a pull request write
+gh issue "comment" 1 -b x|an issue write
+gh issue close 1|an issue write
+gh release upload v1 f.zip|a release write
+gh repo delete acme/x|a repository write
+gh repo fork acme/x|a repository write
+"gh" api -X POST repos/acme/x/issues|a GitHub API write
+cf r2 objects "put" k --bucket-name b|an R2 object write
+python3 /p/jira.py comment ACME-1 x|a Jira write
+curl "-d" x https://api.example.com/x|an HTTP write
+wget --post-data=x https://api.example.com/x|an HTTP write
+npm publish|a deploy or publish (npm publish)
+docker push img:1|a deploy or publish (docker push)
+docker image push img:1|an image push
+docker compose push|an image push
+docker compose -f c.yml push worker-a|an image push
+docker-compose push|an image push
+docker build --push -t img:1 .|an image push
+docker buildx build --push -t img:1 .|an image push
+gh workflow run deploy.yml|a workflow run
+gh run rerun 5|a workflow run change
+gh run cancel 5|a workflow run change
+gh secret set TOKEN|a secret write
+gh secret delete TOKEN|a secret write
+gh variable set X|a variable write
+gh variable delete X|a variable write
+gh label create bug|a label write
+gh label edit bug|a label write
+gh label delete bug|a label write
+gh gist create f.md|a gist write
+gh gist edit 1|a gist write
+gh gist delete 1|a gist write
+EOF
+before="$(quiet_entries)"
+for cmd in 'git push -n' 'git push --dry-run origin wstack/x' 'git commit -m "feat: add x (y)"' \
+  $'git commit -m "$(cat <<\'EOF\'\nfeat: add x (y)\n\nDon\'t push it yet.\nEOF\n)"' "jq '.[] | .x' f.json" \
+  'python3 -c "import x; print(x)"' 'docker build -t img:1 .' 'docker compose up -d' 'gh run list' 'gh workflow list' \
+  'gh secret list' 'gh label list'; do
+  check pass "$cmd"
+done
+assert "quiet: local steps with quoted separators add no held entry" '[ "$(quiet_entries)" = "$before" ]'
+# Past 100 segments with a command word, quiet mode holds the command unread, so it never meets the 10 s hook timeout.
+check pass "$(for n in $(seq 1 100); do printf 'git add f; '; done)"
+check deny "$(for n in $(seq 1 101); do printf 'git add f; '; done)"
+assert "quiet: a long command: the held entry" '[ "$(jq -r ".[-1].category" "$risk_contract")" = "a command too long to read in time" ]'
+check pass "$(for n in $(seq 1 700); do printf 'echo "f %s"; ' "$n"; done)"
 # Review Focus 3: quiet mode and the kill switch together still deny a visible step.
 touch "$HOME/.wstack/guard-off"
 check deny 'git push'
 check deny 'gh pr merge 1'
 check pass 'cf r2 buckets delete b'
 rm "$HOME/.wstack/guard-off" "$HOME/.wstack/quiet"
+
+# Ruling RF2: under bash 3.2, a long command gets its decision well inside the 10 s hook timeout.
+long_command="$(for n in $(seq 1 700); do printf 'cat f%s; ' "$n"; done)grep 'a|b' f; gh pr merge 1"
+now_ms() { python3 -c 'import time; print(int(time.time() * 1000))'; }
+start_ms="$(now_ms)"
+long_decision="$(jq -n --arg cmd "$long_command" --arg cwd "$feature_repo" '{tool_name:"Bash", tool_input:{command:$cmd}, cwd:$cwd}' \
+  | /bin/bash "$guard" | jq -r '.hookSpecificOutput.permissionDecision')"
+elapsed_ms=$(( $(now_ms) - start_ms ))
+assert "700 segments under /bin/bash: ask in under 2 s (took $elapsed_ms ms)" '[ "$long_decision" = ask ] && [ "$elapsed_ms" -lt 2000 ]'
 
 no_jq_output="$(echo '{}' | PATH=/nonexistent "$BASH" "$guard")"
 assert "missing jq asks" '[[ "$no_jq_output" == *"\"permissionDecision\":\"ask\""* && "$no_jq_output" == *"install jq"* ]]'

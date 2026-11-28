@@ -55,6 +55,16 @@ cf_flags='([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*
 deploy_commands=("npm publish" "gh release create" "docker push" "terraform apply" "kubectl apply" "helm install" \
   "helm upgrade" "vercel --prod" "vercel deploy --prod" "pnpm publish" "yarn publish" "yarn npm publish" "cargo publish" \
   "fly deploy" "firebase deploy" "wrangler deploy" "cf workers deploy")
+# gh writes that quiet mode holds: <command group>:<verbs>:<category>
+gh_writes=("pr:create|comment|review|edit|merge|close|ready|reopen:a pull request write"
+  "issue:create|comment|edit|close|reopen|delete|transfer|pin|unpin|lock|unlock:an issue write"
+  "release:create|delete|delete-asset|edit|upload:a release write" "repo:create|delete|edit|rename|archive|fork:a repository write"
+  "workflow:run:a workflow run" "run:rerun|cancel:a workflow run change" "secret:set|delete:a secret write"
+  "variable:set|delete:a variable write" "label:create|edit|delete:a label write" "gist:create|edit|delete:a gist write")
+# A word that every quiet category needs. Quiet mode reads the words of a segment only when its text has one.
+quiet_trigger="${start}(git|gh|cf|jira|docker|curl|wget"
+for deploy_command in "${deploy_commands[@]}"; do quiet_trigger+="|${deploy_command%% *}"; done
+quiet_trigger+=")"
 
 default_branch="$(safe_git -C "$cwd" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
 default_branch="${default_branch#origin/}"
@@ -186,31 +196,61 @@ judge_segment() {
   return 0
 }
 
+# Sets quiet_words to the shell words of one segment, read by xargs as rule 1 reads them. If xargs cannot read the
+# segment (a separator cut a quote in two), quiet_words holds its plain words without quote characters, and quiet_loose=1.
+read_quiet_words() {  # <segment>
+  local word_lines word
+  quiet_words=() quiet_loose=0
+  # shellcheck disable=SC2206
+  if [[ "$1" != *[\'\"\\]* ]]; then quiet_words=($1); return 0; fi
+  if word_lines="$(printf '%s\n' "$1" | xargs printf '%s\n' 2>/dev/null)"; then
+    while IFS= read -r word; do quiet_words+=("$word"); done <<< "$word_lines"
+  else
+    word="${1//[\'\"\\]/}" quiet_loose=1
+    # shellcheck disable=SC2206
+    quiet_words=($word)
+  fi
+}
+
 # Prints the category of a step that other people can see, or nothing (design "The guard in each mode").
 quiet_category() {  # <segment>
-  local segment="$1" gh="${start}gh${cf_flags}${space}" verb_end='([^[:alnum:]_-]|$)' word names_local=0 deploy_command
-  local write_method="${optional_quote}(POST|PUT|PATCH|DELETE|post|put|patch|delete)"
-  if [[ "$segment" =~ ${start}git${optional_quote}${cf_flags}${space}${optional_quote}push${optional_quote}([[:space:]]|$) ]]; then
-    [[ "$segment" == *--dry-run* ]] || echo "a git push"
-  elif [[ "$segment" =~ ${gh}pr${cf_flags}${space}(create|comment|review|edit|merge|close|ready|reopen)$verb_end ]]; then
-    echo "a pull request write"
-  elif [[ "$segment" =~ ${gh}issue${cf_flags}${space}(create|comment|edit|close|reopen|delete|transfer|pin|unpin|lock|unlock)$verb_end ]]; then
-    echo "an issue write"
-  elif [[ "$segment" =~ ${gh}release${cf_flags}${space}(create|delete|delete-asset|edit|upload)$verb_end ]]; then
-    echo "a release write"
-  elif [[ "$segment" =~ ${gh}repo${cf_flags}${space}(create|delete|edit|rename|archive)$verb_end ]]; then
-    echo "a repository write"
-  elif [[ "$segment" =~ ${gh}api([[:space:]]|$) && "$segment" =~ [[:space:]]((-X|--method)[[:space:]=]*${write_method}|-[fF]|--field|--raw-field|--input) ]]; then
+  local words_text word entry i j dry loose names_local=0 deploy_command verb_end='([^[:alnum:]_-]|$)'
+  local write_method="(POST|PUT|PATCH|DELETE|post|put|patch|delete)"
+  read_quiet_words "$1"; [ "${#quiet_words[@]}" -gt 0 ] || return 0
+  local -a words=("${quiet_words[@]}"); loose="$quiet_loose" words_text="${words[*]}"
+  for word in "${words[@]}"; do  # a quoted command, as in bash -c "git push"
+    [[ "$word" == *[[:space:]]* && "${word//[\'\"\\]/}" =~ $quiet_trigger ]] || continue
+    word="$(quiet_category "$word")"; [ -z "$word" ] || { echo "$word"; return 0; }
+  done
+  for ((i = 0; i < ${#words[@]}; i++)); do  # git, its global options, then the subcommand
+    [ "${words[i]##*/}" = git ] || continue
+    j=$((i + 1))
+    while [ "$j" -lt "${#words[@]}" ]; do
+      case "${words[j]}" in -C|-c|--git-dir|--work-tree|--namespace) j=$((j + 2)) ;; -*) j=$((j + 1)) ;; *) break ;; esac
+    done
+    # With a cut quote, a git call that ends after its options can hide a quoted path and then a push.
+    if [ "$j" -ge "${#words[@]}" ]; then [ "$loose" = 0 ] || [ "$j" = $((i + 1)) ] || { echo "a git push"; return 0; }; continue; fi
+    [ "${words[j]}" = push ] || continue
+    dry=0; for word in "${words[@]:j+1}"; do case "$word" in '#'*) break ;; --dry-run|-n) dry=1 ;; esac; done
+    [ "$dry" = 1 ] || { echo "a git push"; return 0; }
+  done
+  for entry in "${gh_writes[@]}"; do
+    word="${entry#*:}"
+    if [[ "$words_text" =~ ${start}gh${cf_flags}${space}${entry%%:*}${cf_flags}${space}(${word%%:*})$verb_end ]]; then echo "${entry##*:}"; return 0; fi
+  done
+  if [[ "$words_text" =~ ${start}gh${cf_flags}${space}api([[:space:]]|$) && "$words_text" =~ [[:space:]]((-X|--method)[[:space:]=]*${write_method}|-[fF]|--field|--raw-field|--input) ]]; then
     echo "a GitHub API write"
-  elif [[ "$segment" =~ ${start}cf${cf_flags}${space}r2${cf_flags}${space}objects${cf_flags}${space}(put|[a-z-]*delete)$verb_end ]]; then
+  elif [[ "$words_text" =~ ${start}cf${cf_flags}${space}r2${cf_flags}${space}objects${cf_flags}${space}(put|[a-z-]*delete)$verb_end ]]; then
     echo "an R2 object write"
-  elif [[ "$segment" =~ ${start}jira\.py${optional_quote}${space}${optional_quote}(create|update|comment|comment-edit|link|unlink)${optional_quote}([[:space:]]|$) ]]; then
+  elif [[ "$words_text" =~ ${start}jira\.py${space}(create|update|comment|comment-edit|link|unlink)([[:space:]]|$) ]]; then
     echo "a Jira write"
-  elif [[ ( "$segment" =~ ${start}curl${optional_quote}[[:space:]] && "$segment" =~ [[:space:]](-[a-zA-Z]*[dFT]|--data|--form|--upload-file|--json|(-[a-zA-Z]*X|--request)[[:space:]=]*${write_method}) ) \
-    || ( "$segment" =~ ${start}wget${optional_quote}[[:space:]] && "$segment" =~ [[:space:]]--(post-|body-|method[[:space:]=]*${write_method}) ) ]]; then
+  elif [[ "$words_text" =~ ${start}docker(-compose|${cf_flags}${space}(image|compose))${cf_flags}${space}push$verb_end \
+    || ( "$words_text" =~ ${start}docker${cf_flags}${space}(buildx${cf_flags}${space})?build([[:space:]]|$) && "$words_text" =~ [[:space:]]--push([[:space:]=]|$) ) ]]; then
+    echo "an image push"
+  elif [[ ( "$words_text" =~ ${start}curl[[:space:]] && "$words_text" =~ [[:space:]](-[a-zA-Z]*[dFT]|--data|--form|--upload-file|--json|(-[a-zA-Z]*X|--request)[[:space:]=]*${write_method}) ) \
+    || ( "$words_text" =~ ${start}wget[[:space:]] && "$words_text" =~ [[:space:]]--(post-|body-|method[[:space:]=]*${write_method}) ) ]]; then
     # A write to this machine only is not visible. shortcut: a bare host name without :// is not checked, add one if it matters.
-    for word in $segment; do
-      word="${word//[\'\"]/}"
+    for word in "${words[@]}"; do
       if [[ "$word" =~ ^([a-z]+://)?(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?(/|$) ]]; then names_local=1
       elif [[ "$word" == *://* ]]; then names_local=0; break; fi
     done
@@ -289,8 +329,14 @@ subs_approval_reason() {  # <segment>
   [ "$rows" -le 11 ] || printf '%s\n' "(+$((rows - 11)) more rows in the file)"
 }
 
+# Prints the text with one segment per line, then an x that keeps trailing new lines through $( ).
+# tr is linear: bash 3.2 takes seconds for ${text//[&|;()<>]/...} on a command with hundreds of separators.
+split_segments() {  # <text>
+  printf '%sx' "$1" | LC_ALL=C tr '&|;()<>' '\n\n\n\n\n\n\n' || printf '%sx' "${1//[&|;()<>]/$'\n'}"
+}
+
 switches_to_default=0
-separated="${command_text//[&|;()<>]/$'\n'}"
+separated="$(split_segments "$command_text")" && separated="${separated%x}"
 # The exemption holds only when every segment reads: text in one segment can reach another through a pipe or a loop variable.
 if [ "$exemption_allowed" = 1 ]; then
   # A separator inside quotes splits nothing, so grep -E "a|gh pr merge" is one segment. Only this check reads the copy.
@@ -302,9 +348,8 @@ if [ "$exemption_allowed" = 1 ]; then
     exemption_text+="${BASH_REMATCH[1]}$token"
     rest="${rest:${#BASH_REMATCH[0]}}"
   done
-  exemption_text+="$rest" exemption_segments="$separated"
-  # bash 3.2 takes seconds to split a command with hundreds of separators, so split again only when the scan changed it.
-  [ "$exemption_text" = "$command_text" ] || exemption_segments="${exemption_text//[&|;()<>]/$'\n'}"
+  exemption_text+="$rest"
+  exemption_segments="$(split_segments "$exemption_text")" && exemption_segments="${exemption_segments%x}"
   while IFS= read -r segment; do
     [[ "$segment" =~ ^[[:space:]]*(done|fi|\})?[[:space:]]*$ ]] && continue
     is_read_only_segment "$segment" || { exemption_allowed=0; break; }
@@ -312,9 +357,13 @@ if [ "$exemption_allowed" = 1 ]; then
   [ "$exemption_allowed" = 0 ] || exit 0
 fi
 # Quiet mode comes before the kill switch, so the switch never lets a visible step through.
-held_category=""
+held_category="" quiet_reads=0
 if quiet_on; then
   while IFS= read -r segment; do
+    [[ "${segment//[\'\"\\]/}" =~ $quiet_trigger ]] || continue  # skips a subshell for each segment
+    # A read starts a few processes. Past 100 reads, hold the command unread, well before the 10 s hook timeout.
+    quiet_reads=$((quiet_reads + 1))
+    [ "$quiet_reads" -le 100 ] || { held_category="a command too long to read in time"; break; }
     held_category="$(quiet_category "$segment")"
     [ -z "$held_category" ] || break
   done <<< "$separated"
