@@ -159,6 +159,19 @@ printf '#!/bin/sh\necho custom hook\n' > "$(hooks_dir repo-odd)/pre-push"
 cp "$(hooks_dir repo-pc)/pre-push" "$work_dir/pc-before"; cp "$(hooks_dir repo-odd)/pre-push" "$work_dir/odd-before"
 
 make_plan stack-one worker-a repo-pc feature-pc worker-b repo-none feature-none client-c repo-main main legacy-d repo-detached HEAD
+# R128: list prints the repositories that install or uninstall would change, and writes nothing.
+expected_dirs="$(printf '%s\n' "$(common_of "$work_dir/repo-none")" "$(common_of "$work_dir/repo-pc")" | sort)"
+status=0; output="$(bash "$installer" list install stack-one 2>&1)" || status=$?
+assert "list install prints the common dirs in the R106 scope (R128)" '[ "$status" -eq 0 ] && [ "$output" = "$expected_dirs" ]'
+assert "list install writes no hook and no hooks.json (R128)" '[ ! -e "$(hooks_dir repo-none)/pre-push" ] && [ ! -e "$stacks/hooks.json" ]'
+status=0; bash "$installer" list install no-such-stack >/dev/null 2>&1 || status=$?
+assert "list install of an unknown stack id exits 2 (R128)" '[ "$status" -eq 2 ]'
+status=0; output="$(bash "$installer" list uninstall stack-one 2>&1)" || status=$?
+assert "list uninstall with no hooks.json prints nothing (R128)" '[ "$status" -eq 0 ] && [ -z "$output" ]'
+for args in "list" "list bogus" "list install" "list install a b" "list uninstall a b"; do
+  status=0; bash "$installer" $args >/dev/null 2>&1 || status=$?
+  assert "bad list arguments exit 2: $args (R128)" '[ "$status" -eq 2 ]'
+done
 status=0; output="$(bash "$installer" install stack-one 2>&1)" || status=$?
 assert "install exits 0" '[ "$status" -eq 0 ]'
 assert "a pre-commit pre-push gets pre-push.legacy" 'cmp -s "$hook" "$(hooks_dir repo-pc)/pre-push.legacy" && [ -x "$(hooks_dir repo-pc)/pre-push.legacy" ]'
@@ -173,6 +186,9 @@ make_plan stack-two worker-b repo-none feature-none
 bash "$installer" install stack-two >/dev/null
 assert "a second stack adds its id and writes no file (R110)" \
   '[ "$(python3 -c "import json,sys; print(*json.load(open(sys.argv[1]))[sys.argv[2]][\"stacks\"])" "$stacks/hooks.json" "$(common_of "$work_dir/repo-none")")" = "stack-one stack-two" ]'
+assert "list uninstall prints the common dirs that hooks.json holds for the id (R128)" \
+  '[ "$(bash "$installer" list uninstall stack-two)" = "$(common_of "$work_dir/repo-none")" ] && [ "$(bash "$installer" list uninstall stack-one)" = "$expected_dirs" ]'
+assert "list uninstall with no id prints every common dir in hooks.json (R128)" '[ "$(bash "$installer" list uninstall)" = "$expected_dirs" ]'
 
 bash "$installer" uninstall stack-one >/dev/null
 assert "uninstall of one id keeps the file while another id remains (R110)" '[ -f "$(hooks_dir repo-none)/pre-push" ]'

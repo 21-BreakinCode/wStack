@@ -287,6 +287,58 @@ subs_approval_reason() {  # <segment>
   [ "$rows" -le 11 ] || printf '%s\n' "(+$((rows - 11)) more rows in the file)"
 }
 
+# Rule 3 (spec sections 14 and 15, ruling R128): the reason for a stack hook install or uninstall, naming each repository.
+stack_hooks_reason() {  # <segment>: prints the reason, or nothing for a call that changes no hook
+  local word action="" stack_id="" seen_script=0 scope listed
+  local -a words=()
+  while IFS= read -r word; do words+=("$word"); done < <(printf '%s\n' "$1" | xargs printf '%s\n' 2>/dev/null || true)
+  for word in ${words[@]+"${words[@]}"}; do
+    if [ "$seen_script" = 0 ]; then [ "${word##*/}" = "stack-hooks.sh" ] && seen_script=1; continue; fi
+    if [ -z "$action" ]; then action="$word"; else stack_id="$word"; break; fi
+  done
+  [ "$action" != list ] || return 0
+  if [ "$seen_script" = 1 ] && [ -z "$action" ]; then return 0; fi  # no arguments: the script prints its usage
+  case "$action" in
+    install|uninstall) ;;
+    *) echo "wStack: a stack-hooks.sh call that the guard cannot read: the repositories could not be listed"; return 0 ;;
+  esac
+  scope="stack $stack_id"; [ -n "$stack_id" ] || scope="every stack"
+  # The guard's own copy of the script, in its own process group, stopped after 3 s with everything it started.
+  if listed="$(perl -e 'my $pid = fork; defined $pid or exit 1; if (!$pid) { setpgrp(0, 0); exec @ARGV or exit 127 }
+      $SIG{ALRM} = sub { kill "KILL", -$pid; exit 124 }; alarm 3; waitpid($pid, 0); exit($? & 127 ? 1 : $? >> 8)' \
+      -- bash "$scripts_dir/stack-hooks.sh" list "$action" ${stack_id:+"$stack_id"} 2>/dev/null)"; then
+    listed="${listed//$'\n'/, }"
+    echo "wStack $scope: $action the pre-push hook in these repositories: ${listed:-none}"
+  else
+    echo "wStack $scope: $action the pre-push hook: the repositories could not be listed"
+  fi
+}
+
+# Rule 4 (spec sections 14 and 15, ruling R129): a push that skips the stack pre-push check, in a stack repository.
+bypass_push_reason() {  # <segment>: prints the reason, or nothing
+  local word repo_dir="" seen_git=0 next="" is_push=0 common_dir status=0 index="$HOME/.wstack/stacks/index.json"
+  [ -f "$index" ] || return 0
+  for word in $1; do
+    word="${word//[\'\"]/}"
+    if [ -n "$next" ]; then [ "$next" = C ] && repo_dir="$word"; next=""; continue; fi
+    if [ "$seen_git" = 0 ]; then [ "${word##*/}" = git ] && seen_git=1 && repo_dir=""; continue; fi
+    case "$word" in
+      -C) next=C ;;
+      -c) next=value ;;
+      -*) ;;
+      push) is_push=1; break ;;
+      *) seen_git=0 ;;  # another git subcommand
+    esac
+  done
+  [ "$is_push" = 1 ] || return 0
+  case "$repo_dir" in "") repo_dir="$cwd" ;; /*) ;; *) repo_dir="$cwd/$repo_dir" ;; esac
+  common_dir="$(safe_git -C "$repo_dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+  # Only "not a key" passes: a folder the guard cannot read, or an index jq cannot read, asks.
+  [ -z "$common_dir" ] || jq -e --arg dir "$common_dir" 'has($dir)' "$index" >/dev/null 2>&1 || status=$?
+  [ "$status" != 1 ] || return 0
+  echo "wStack: a push that skips the stack pre-push check in ${common_dir:-a folder the guard cannot read}, a stack repository"
+}
+
 # Prints the text with one segment per line, then an x that keeps trailing new lines through $( ).
 # tr is linear: bash 3.2 takes seconds for ${text//[&|;()<>]/...} on a command with hundreds of separators.
 split_segments() {  # <text>
@@ -339,12 +391,23 @@ subs_script_call="${script_call_start}subs\.sh${optional_quote}([[:space:]]|$)"
 # Rule 2 triggers on the name anywhere, so every segment that rule 5 exempts as a subs call asks (ruling R32).
 # consent_categories: one line for each rule that needs the user's own yes, for away mode.
 stack_reasons="" subs_calls=0 subs_segment="" subs_reasons="" consent_categories=""
+add_gate() {  # <reason> <category>: a rule that needs the user's own yes (rulings R130 and RF3)
+  stack_reasons+="$1"$'\n'
+  [[ "$consent_categories" == *"$2"* ]] || consent_categories+="$2"$'\n'
+}
 while IFS= read -r segment; do
   if [[ "$segment" =~ ${start}[^[:space:]]*stack-confirm-tree\.sh${optional_quote}([[:space:]]|$) ]]; then
-    stack_reasons+="$(tree_approval_reason "$segment")"$'\n'
-    [[ "$consent_categories" == *"a tree approval"* ]] || consent_categories+="a tree approval"$'\n'
+    add_gate "$(tree_approval_reason "$segment")" "a tree approval"
   fi
   [[ "$segment" =~ ${start}[^[:space:]]*stack-confirm-subs\.sh${optional_quote}([[:space:]]|$) ]] && subs_calls=$((subs_calls + 1)) && subs_segment="$segment"
+  if [[ "$segment" =~ ${start}[^[:space:]]*stack-hooks\.sh${optional_quote}([[:space:]]|$) ]]; then
+    gate_reason="$(stack_hooks_reason "$segment")"
+    [ -z "$gate_reason" ] || add_gate "$gate_reason" "a stack hook change"
+  fi
+  if [[ "$segment" == *push* ]] && [[ "$segment" == *--no-verify* || "$command_text" == *WSTACK_STACK_CHECK* ]]; then
+    gate_reason="$(bypass_push_reason "$segment")"
+    [ -z "$gate_reason" ] || add_gate "$gate_reason" "a push that skips the stack check"
+  fi
 done <<< "$separated"
 # Ruling R57: a second table would start past the 9 lines that the prompt shows, so more calls show no rows.
 if [ "$subs_calls" -gt 1 ]; then
@@ -377,8 +440,7 @@ while IFS= read -r segment; do
   [[ "$segment" =~ $personal_call ]] && personal_add=1
 done <<< "$separated"
 if [[ "$text_outside_approvals" == *.wstack/stacks/* && "$text_outside_approvals" == *confirmed* ]]; then
-  stack_reasons+="$records_reason"$'\n'
-  consent_categories+="an approval record change"$'\n'
+  add_gate "$records_reason" "an approval record change"
 fi
 case "$text_outside_mode_scripts" in
   *.wstack/away*|*.wstack/quiet*|*.wstack/guard-off*|*.wstack/personal-repos.txt*|*risk-contract.json*)

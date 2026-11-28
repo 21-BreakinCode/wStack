@@ -638,6 +638,48 @@ check ask  'bash /p/scripts/risk-record.sh --source judge --cwd /w --command "$(
 check ask  'bash /p/scripts/risk-record.sh --source judge --cwd /w --command "`gh pr merge 1`"'
 check ask  $'bash /p/scripts/risk-record.sh --source judge --cwd /w --command x\ngh pr merge 1'
 
+# Rule 3 (spec sections 14 and 15, ruling R128): a stack hook install or uninstall asks and names each repository.
+hooks_stack="worker-a-5e6f7a8b"; mkdir -p "$HOME/.wstack/stacks/$hooks_stack"
+jq -n '{services: {"worker-a": {common_dir: "/w/worker-a/.git", chosen_tree: "/w/worker-a", trees: [{path: "/w/worker-a", branch: "feat/x", default_branch: "main"}]},
+  "worker-b": {common_dir: "/w/worker-b/.git", chosen_tree: "/w/worker-b", trees: [{path: "/w/worker-b", branch: "main", default_branch: "main"}]}}}' \
+  > "$HOME/.wstack/stacks/$hooks_stack/plan.json"
+jq -n --arg id "$hooks_stack" '{"/w/worker-a/.git": {file: "/w/worker-a/.git/hooks/pre-push", sha256: "x", stacks: [$id]},
+  "/w/client-c/.git": {file: "/w/client-c/.git/hooks/pre-push", sha256: "x", stacks: ["client-c-1"]}}' > "$HOME/.wstack/stacks/hooks.json"
+cannot_list="the repositories could not be listed"
+while IFS='|' read -r cmd expected; do
+  run_guard Bash "$cmd"
+  assert "rule 3: $cmd: asks and names each repository" '[ "$decision" = ask ] && [ "$reason" = "$expected" ]'
+done <<EOF
+bash scripts/stack-hooks.sh install $hooks_stack|wStack stack $hooks_stack: install the pre-push hook in these repositories: /w/worker-a/.git
+bash scripts/stack-hooks.sh uninstall $hooks_stack|wStack stack $hooks_stack: uninstall the pre-push hook in these repositories: /w/worker-a/.git
+/p/stack-hooks.sh uninstall|wStack every stack: uninstall the pre-push hook in these repositories: /w/client-c/.git, /w/worker-a/.git
+bash scripts/stack-hooks.sh install no-such-stack|wStack stack no-such-stack: install the pre-push hook: $cannot_list
+bash -c "stack-hooks.sh install $hooks_stack"|wStack: a stack-hooks.sh call that the guard cannot read: $cannot_list
+EOF
+check pass "bash scripts/stack-hooks.sh list install $hooks_stack"
+check pass 'bash -n scripts/stack-hooks.sh'
+PATH="$work_dir/failing-python:$PATH" run_guard Bash "bash scripts/stack-hooks.sh install $hooks_stack"
+assert "rule 3: a failed list still asks (R128)" '[ "$decision" = ask ] && [ "$reason" = "wStack stack $hooks_stack: install the pre-push hook: $cannot_list" ]'
+mkdir -p "$work_dir/slow-python"; printf '#!/bin/sh\nsleep 20\n' > "$work_dir/slow-python/python3"; chmod +x "$work_dir/slow-python/python3"
+start_ms="$(now_ms)"; PATH="$work_dir/slow-python:$PATH" run_guard Bash "bash scripts/stack-hooks.sh install $hooks_stack"
+elapsed_ms=$(( $(now_ms) - start_ms ))
+assert "rule 3: a list that hangs stops after 3 s and still asks (R128, took $elapsed_ms ms)" '[ "$decision" = ask ] && [[ "$reason" == *"$cannot_list" ]] && [ "$elapsed_ms" -lt 5000 ]'
+# Rule 4 (spec sections 14 and 15, ruling R129): a push that skips the stack check, in a stack repository, asks.
+feature_common="$(git -C "$feature_repo" rev-parse --path-format=absolute --git-common-dir)"
+jq -n --arg dir "$feature_common" '{($dir): {"worker-a-5e6f7a8b": "wstack/feature"}}' > "$HOME/.wstack/stacks/index.json"
+for cmd in 'WSTACK_STACK_CHECK=skip git push origin wstack/feature' 'git push --no-verify origin wstack/feature' \
+  'export WSTACK_STACK_CHECK=skip; git push -u origin wstack/feature' "WSTACK_STACK_CHECK=skip git -C \"$feature_repo\" push"; do
+  run_cwd="$feature_repo"; [[ "$cmd" != *" -C "* ]] || run_cwd="$main_repo"  # the -C folder counts, not the cwd
+  run_guard Bash "$cmd" "" "$run_cwd"
+  assert "rule 4: $cmd: asks (R129)" '[ "$decision" = ask ] && [ "$reason" = "wStack: a push that skips the stack pre-push check in $feature_common, a stack repository" ]'
+done
+check pass 'git push origin wstack/feature'
+check pass 'git commit --no-verify -m x && git push origin wstack/feature'
+assert "rule 4: an unindexed repository: pass" '[ "$(decide_in "$main_repo" Bash "WSTACK_STACK_CHECK=skip git push origin wstack/x")" = pass ]'
+cp "$HOME/.wstack/stacks/index.json" "$work_dir/index-kept"; printf 'not json' > "$HOME/.wstack/stacks/index.json"
+assert "rule 4: an index that jq cannot read: ask" '[ "$(decide_in "$main_repo" Bash "WSTACK_STACK_CHECK=skip git push origin wstack/x")" = ask ]'
+cp "$work_dir/index-kept" "$HOME/.wstack/stacks/index.json"
+
 # Away mode (design "The guard in each mode", rulings RF3a-RF3d): the guard never asks. It allows or denies.
 consent_entries() { jq '[.[] | select(.source == "consent")] | length' "$risk_contract" 2>/dev/null || echo 0; }
 away_decisions=""
@@ -699,6 +741,8 @@ done <<EOF
 Bash|$tree_call||a tree approval
 Bash|$subs_call||a substitution approval
 Bash|echo ok > ~/.wstack/stacks/x/confirmed/subs-1||an approval record change
+Bash|bash scripts/stack-hooks.sh install $hooks_stack||a stack hook change
+Bash|WSTACK_STACK_CHECK=skip git push origin wstack/feature||a push that skips the stack check
 Write||$HOME/.wstack/stacks/x/confirmed/tree-1|an approval record change
 EOF
 assert "away: the consent entry keeps the command" '[ "$(jq -r ".[-1].command" "$risk_contract")" = "Write $HOME/.wstack/stacks/x/confirmed/tree-1" ]'
