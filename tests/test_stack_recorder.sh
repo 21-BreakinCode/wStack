@@ -14,6 +14,7 @@ cat > "$work_dir/driver.py" <<'PY'
 import copy, json, os, sys
 recorder_dir, work_dir = sys.argv[1:3]
 sys.path.insert(0, recorder_dir)
+import wstack_addon
 from wstack_addon import append_call, call_line, next_fault, stub_response, take_fault
 
 
@@ -165,6 +166,18 @@ append_call(calls_file, line)
 append_call(calls_file, call_line(Flow("/y"), 200))
 check("append_call adds one line per call", lambda: len(read(calls_file).decode().splitlines()) == 2)
 check("the call log is readable by another user", lambda: oct(os.stat(calls_file).st_mode & 0o777) == "0o644")
+error_log = f"{work_dir}/error-calls.jsonl"
+wstack_addon.CALLS_FILE = error_log
+answered = Flow("/z")
+answered.response = object()
+wstack_addon.error(answered)
+check("the error hook logs nothing for a flow that has a response", lambda: not os.path.exists(error_log))
+unanswered = Flow("/z", "drop")
+unanswered.response = None
+wstack_addon.error(unanswered)
+check("the error hook logs one line with status 0 for a flow with no response",
+      lambda: [(row["path"], row["status"], row["injected"]) for row in map(json.loads, read(error_log).decode().splitlines())]
+      == [("/z", 0, "drop")])
 check("a call log that cannot be written does not raise",
       lambda: append_call(f"{work_dir}/missing-folder/calls.jsonl", line) is None)
 PY

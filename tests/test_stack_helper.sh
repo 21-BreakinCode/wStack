@@ -212,7 +212,7 @@ call_rows = [{"port": 18001, "method": "POST", "path": "/folders", "status": 200
               "time": "2026-11-29T01:00:02Z"},
              {"port": 18002, "method": "GET", "path": "/jobs", "status": 200, "injected": None,
               "time": "2026-11-29T01:00:03Z"},
-             {"port": 18001, "method": "POST", "path": "/folders", "status": 503, "injected": {"status": 503},
+             {"port": 18001, "method": "POST", "path": "/folders", "status": 503, "injected": "status:503",
               "time": "2026-11-29T01:00:04Z"}]
 append(calls_file, "".join(json.dumps(row) + "\n" for row in call_rows) + '{"port": 18001, "meth')
 check("calls returns the call log lines of that edge's port, in order",

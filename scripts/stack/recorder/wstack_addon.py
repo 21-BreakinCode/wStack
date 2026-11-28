@@ -149,5 +149,8 @@ def response(flow) -> None:
 
 
 def error(flow) -> None:
-    """Log a call that ended with no response, such as a dropped call, with status 0."""
+    """Log a call that ended with no response, such as a dropped call, with status 0. A flow that has a response
+    was logged by the response hook."""
+    if flow.response is not None:
+        return
     append_call(CALLS_FILE, call_line(flow, 0))
