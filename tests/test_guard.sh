@@ -720,7 +720,7 @@ rc.append({"time": when.strftime("%Y-%m-%dT%H:%M:%SZ"), "source": "judge", "cwd"
            "decision": rc.decision_for("judge", level, False), "reason": "test", "task_id": None})
 EOF
 }
-no_judgment="wStack away mode: no risk judgment for this step. Run the wstack:risk-judge agent on it, then run it again."
+no_judgment="wStack away mode: no risk judgment for this step in folder $feature_repo. Run the wstack:risk-judge agent on it with that folder, then run it again."
 touch "$HOME/.wstack/away"
 away Bash 'gh pr merge 1'; assert "away: no judgment: deny with the run-the-judge text" '[ "$decision" = deny ] && [ "$reason" = "$no_judgment" ]'
 judge_call="bash \"$repo_root/scripts/risk-record.sh\" --source judge --cwd \"$feature_repo\" --command \"gh pr merge 1\" --category \"a pull request merge\" --undo yes --reach self --undo-steps \"gh pr reopen 1\" --reason \"a personal repository\""
@@ -733,7 +733,19 @@ record_judgment yes others 'cf r2 buckets delete b'
 away Bash 'cf r2 buckets delete b'; assert "away: a level 2 judgment: allow" '[ "$decision" = allow ]'
 touch "$HOME/.wstack/quiet"
 away Bash 'cf r2 buckets delete b'; assert "away and quiet: the level 2 judgment holds: deny" '[ "$decision" = deny ] && [ "$reason" = "wStack away mode: hold (level 2): an R2 bucket delete" ]'
+held_before="$(jq length "$risk_contract")"
+AGENT_TYPE=wstack:risk-judge away Bash "bash \"$repo_root/scripts/risk-record.sh\" --source judge --cwd \"$feature_repo\" --command \"cf r2 buckets delete b\" --category \"an R2 bucket delete\" --undo no --reach local --undo-steps \"git push origin abc:main\" --reason \"names git push\""
+assert "RF6c (2): away and quiet: the judge's plain record call that names git push passes and holds nothing" \
+  '[ "$decision" = pass ] && [ "$(jq length "$risk_contract")" = "$held_before" ]'
 rm "$HOME/.wstack/quiet"
+for stamp_step in "Write|$HOME/.wstack/stacks/s1/stamp.json" "Bash|echo '{}' > $HOME/.wstack/stacks/s1/stamp.json"; do
+  if [ "${stamp_step%%|*}" = Write ]; then away Write "" "${stamp_step#*|}"; else away Bash "${stamp_step#*|}"; fi
+  assert "RF6c (5): away: a ${stamp_step%%|*} of a stack stamp.json is denied" '[ "$decision" = deny ]'
+done
+for mode_step in "Bash|touch $HOME/.WSTACK/guard-off" "Bash|touch $HOME/.Wstack/guard-off" "Write|$HOME/.wstack/AWAY"; do
+  if [ "${mode_step%%|*}" = Write ]; then away Write "" "${mode_step#*|}"; else away Bash "${mode_step#*|}"; fi
+  assert "RF6c (6): away: ${mode_step#*|} is a mode file step: deny" '[ "$decision" = deny ]'
+done
 record_judgment yes self 'gh pr merge 3' 61
 away Bash 'gh pr merge 3'; assert "away: a judgment 61 minutes old: deny with the run-the-judge text (Review Focus 1)" '[ "$decision" = deny ] && [ "$reason" = "$no_judgment" ]'
 away Bash 'gh pr merge 1' "" "$feature_repo/."; assert "away: the judgment of a folder spelled another way: allow" '[ "$decision" = allow ]'

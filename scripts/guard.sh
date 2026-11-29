@@ -60,14 +60,16 @@ if [ "$tool_name" = "Write" ] || [ "$tool_name" = "Edit" ]; then
   for part in $file_path; do
     case "$part" in ""|.) ;; ..) resolved_path="${resolved_path%/*}" ;; *) resolved_path+="/$part" ;; esac
   done
-  case "$resolved_path" in
+  # Ruling RF6c (6): a case-insensitive volume finds ~/.WSTACK/AWAY as ~/.wstack/away.
+  lower_path="$(printf '%s' "$resolved_path" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
+  case "$lower_path" in
     */.wstack/away|*/.wstack/quiet|*/.wstack/guard-off|*/.wstack/personal-repos.txt|*/risk-contract.json)
       if away_on; then emit deny "$mode_files_reason"; else emit ask "$mode_files_reason"; fi
       exit 0 ;;
   esac
   guard_off && exit 0
   case "$resolved_path" in
-    */.wstack/stacks/*/confirmed/*)
+    */.wstack/stacks/*/confirmed/*|*/.wstack/stacks/*/stamp.json)  # the pre-push hook trusts stamp.json (RF6c (5))
       if away_on; then
         hold_for_consent "$tool_name $file_path" "an approval record change" \
           "wStack away mode: an approval record change needs the user's own yes. $held_note"
@@ -392,26 +394,12 @@ if [ "$exemption_allowed" = 1 ]; then
   fi
   [ "$exemption_allowed" = 0 ] || exit 0
 fi
-# Quiet mode comes before the kill switch, so the switch never lets a visible step through.
-held_category=""
-if quiet_on; then
-  held_category="$(quiet_category "$command_text")" || held_category="unreadable"  # a failed check holds the step
-  [ "$held_category" != unreadable ] || held_category="unreadable command"
-fi
-if [ -n "$held_category" ]; then
-  held_reason="wStack quiet mode: held $held_category. It waits in the held list: run wstack-mode.sh report."
-  bash "$scripts_dir/risk-record.sh" --source quiet --cwd "$cwd" --command "$command_text" --category "$held_category" \
-    --reason "quiet mode holds a step that other people can see" >/dev/null 2>&1 \
-    || held_reason="wStack quiet mode: held $held_category. The record in the held list failed, so note this step yourself."
-  emit deny "$held_reason"
-  exit 0
-fi
 # Rulings RF3i and RF3j: only the wstack:risk-judge agent records a judgment, so Claude cannot write its own proceed.
 # Another caller passes only with a read-only call or a literal consent or quiet source, in the words the shell gives
 # the script (quiet_check.py reads them). A judgment opens steps in away mode, as a mode file does, so this check comes
 # before the kill switch.
 record_check=""
-if [[ "$agent_type" != *risk-judge ]]; then
+if [ "$agent_type" != wstack:risk-judge ]; then  # the exact type (ruling RF6c (1))
   # Without quotes, backslashes, and $, so the text test also finds risk-rec''ord.sh.
   unquoted_text="$(printf '%s' "$command_text" | LC_ALL=C tr -d "\\\\\"'\$")" || unquoted_text="$command_text"
   if [[ "$unquoted_text" == *risk-record.sh* || "$unquoted_text" == *risk_contract.py* ]]; then
@@ -429,6 +417,21 @@ if [[ "$command_text" != *'`'* && "$command_text" != *'$('* \
   && "$command_text" =~ ^[[:space:]]*((bash|sh)[[:space:]]+)?${optional_quote}([^[:space:]]*/)?risk-record\.sh${optional_quote}[[:space:]] ]] \
   && record_segments="$(printf '%s' "$command_text" | python3 "$scripts_dir/lib/quiet_check.py" --exemption-segments)" \
   && [[ "$record_segments" != *$'\n'* ]]; then
+  exit 0
+fi
+# Ruling RF6c (2): the judge's plain record call above only writes the local contract, so quiet mode never holds it.
+# Quiet mode comes before the kill switch, so the switch never lets a visible step through.
+held_category=""
+if quiet_on; then
+  held_category="$(quiet_category "$command_text")" || held_category="unreadable"  # a failed check holds the step
+  [ "$held_category" != unreadable ] || held_category="unreadable command"
+fi
+if [ -n "$held_category" ]; then
+  held_reason="wStack quiet mode: held $held_category. It waits in the held list: run wstack-mode.sh report."
+  bash "$scripts_dir/risk-record.sh" --source quiet --cwd "$cwd" --command "$command_text" --category "$held_category" \
+    --reason "quiet mode holds a step that other people can see" >/dev/null 2>&1 \
+    || held_reason="wStack quiet mode: held $held_category. The record in the held list failed, so note this step yourself."
+  emit deny "$held_reason"
   exit 0
 fi
 # Rule 7 (design decision 5, rulings RF3a, RF3b, RF3e to RF3h): wstack-mode.sh with an argument runs unasked only as
@@ -464,6 +467,8 @@ while IFS= read -r segment; do
     fi
   fi
 done <<< "$separated"
+text_outside_mode_scripts="$(printf '%sx' "$text_outside_mode_scripts" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
+text_outside_mode_scripts="${text_outside_mode_scripts%x}"
 case "$text_outside_mode_scripts" in
   *.wstack/away*|*.wstack/quiet*|*.wstack/guard-off*|*.wstack/personal-repos.txt*|*risk-contract.json*)
     add_mode_reason "$mode_files_reason" ;;
@@ -524,7 +529,8 @@ while IFS= read -r segment; do
   # A backtick runs a command inside the segment, so that segment is never exempt. "$(" is split on "(" above.
   [[ "$segment" =~ $approval_script_call && "$segment" != *'`'* ]] || text_outside_approvals+="$segment"$'\n'
 done <<< "$separated"
-if [[ "$text_outside_approvals" == *.wstack/stacks/* && "$text_outside_approvals" == *confirmed* ]]; then
+if [[ "$text_outside_approvals" == *.wstack/stacks/* \
+  && ( "$text_outside_approvals" == *confirmed* || "$text_outside_approvals" == *stamp.json* ) ]]; then
   add_gate "$records_reason" "an approval record change"
 fi
 if [ "$runs_raw_docker" = 1 ]; then
@@ -564,7 +570,7 @@ away_decision() {
     proceed) emit_json allow "wStack away mode: a proceed judgment covers $reason" ;;
     hold) emit_json deny "wStack away mode: hold (level 2): $reason" ;;
     stop) emit_json deny "wStack away mode: stop (level 3): $reason" ;;
-    *) emit_json deny "wStack away mode: no risk judgment for this step. Run the wstack:risk-judge agent on it, then run it again." ;;
+    *) emit_json deny "wStack away mode: no risk judgment for this step in folder $cwd. Run the wstack:risk-judge agent on it with that folder, then run it again." ;;
   esac
   exit 0
 }

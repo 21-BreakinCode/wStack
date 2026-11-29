@@ -54,7 +54,8 @@ away||judge_quoted_call|deny|$deny_reason
 guard-off||judge_call|ask|$ask_reason
 none|wstack:risk-judge|judge_call|pass|
 away|wstack:risk-judge|judge_call|pass|
-away|risk-judge|judge_call|pass|
+away|risk-judge|judge_call|deny|$deny_reason
+away|my-risk-judge|judge_call|deny|$deny_reason
 none||consent_call|pass|
 away||consent_call|pass|
 none||split_quote_call|ask|$ask_reason
