@@ -2,5 +2,6 @@
   "pubsub-emulator": ["no dead-letter topic", "no IAM", "different ack deadline", "topics created by the stack"],
   "fake-gcs-server": ["no IAM", "anonymous credentials", "not byte-identical to GCS"],
   "emulated-amd64": ["runs under emulation on arm64"],
-  "stub": ["canned responses"]
+  "stub": ["canned responses"],
+  "cdn": ["no edge cache", "no signed URLs", "no custom headers or CORS rules from the real CDN", "self-signed CA"]
 }

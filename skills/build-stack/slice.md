@@ -85,7 +85,31 @@ services:
 - Publish the container port only, never a fixed host port. Never set `container_name`.
 - Pin every image with a tag and a digest. `docker buildx imagetools inspect <image>:<tag>` prints the digest.
 - If the base image or the Dockerfile has no arm64 build, set `platform: linux/amd64`.
-- Use the wStack variables for every local address: `WSTACK_NETWORK`, `WSTACK_PROJECT`, `WSTACK_PUBSUB_HOST`, `WSTACK_GCS_HOST`, `WSTACK_RENDER_VOLUME`, `WSTACK_TREE_<APP>`, and `WSTACK_URL_<APP>`.
+- Use the wStack variables for every local address: `WSTACK_NETWORK`, `WSTACK_PROJECT`, `WSTACK_PUBSUB_HOST`, `WSTACK_GCS_HOST`, `WSTACK_RENDER_VOLUME`, `WSTACK_TREE_<APP>`, and `WSTACK_URL_<APP>`. A stack with a cdn also has `WSTACK_CDN_HOST`.
+
+### The fake CDN
+
+Use it when a service builds public file addresses as `https://<cdn domain>/<object path>`, and another service downloads them. Declare the bucket in `stack.yaml`:
+
+```yaml
+cdn: { bucket: example-bucket }
+keys:
+  env:
+    CDN_DOMAIN: { swap: "${WSTACK_CDN_HOST}" }
+```
+
+- The stack then starts a `cdn` service. It serves `https://${WSTACK_CDN_HOST}/<object path>` from that bucket in the storage emulator. A missing object gets status 404.
+- All slices of one stack must name the same bucket. Two different buckets stop `stack-up` with one line.
+- The cdn uses a throwaway local CA. To trust it, mount `${WSTACK_RENDER_VOLUME}:/render:ro` and set these env vars on each service that downloads from it:
+
+```yaml
+    environment:
+      SSL_CERT_FILE: /render/cdn/ca-bundle.pem
+      REQUESTS_CA_BUNDLE: /render/cdn/ca-bundle.pem
+      NODE_EXTRA_CA_CERTS: /render/cdn/ca.pem
+```
+
+- `ca-bundle.pem` holds the system CAs and the cdn CA, so other HTTPS calls still work.
 
 ## stubs/
 
