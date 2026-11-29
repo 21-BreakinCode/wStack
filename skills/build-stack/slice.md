@@ -87,11 +87,12 @@ services:
 - Publish the container port only, never a fixed host port. Never set `container_name`.
 - Pin every image with a tag and a digest. `docker buildx imagetools inspect <image>:<tag>` prints the digest.
 - If the base image or the Dockerfile has no arm64 build, set `platform: linux/amd64`.
+- If an amd64 Chrome crashes with "No usable sandbox", give the service `cap_add: [SYS_ADMIN]`, `security_opt: ["seccomp=unconfined"]`, and the env `CHROME_DEVEL_SANDBOX: ""`. Under emulation the setuid sandbox helper fails, but the namespace sandbox works.
 - Use the wStack variables for every local address: `WSTACK_NETWORK`, `WSTACK_PROJECT`, `WSTACK_PUBSUB_HOST`, `WSTACK_GCS_HOST`, `WSTACK_RENDER_VOLUME`, `WSTACK_TREE_<APP>`, and `WSTACK_URL_<APP>`. A stack with a cdn also has `WSTACK_CDN_HOST`.
 
 ### The fake CDN
 
-Use it when a service builds public file addresses as `https://<cdn domain>/<object path>`, and another service downloads them. Declare the bucket in `stack.yaml`:
+If a service builds public file addresses as `https://<cdn domain>/<object path>`, and another service downloads them, use the fake CDN. Declare the bucket in `stack.yaml`:
 
 ```yaml
 cdn: { bucket: example-bucket }
