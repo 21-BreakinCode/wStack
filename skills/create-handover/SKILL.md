@@ -69,6 +69,7 @@ When a section describes something with shape (nesting, layers, flow, branching,
 #### Capture from the conversation
 
 - Working directory (the value of `$PWD` at the time of the handover).
+- The current branch: `BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null)`. If this is not a git repository, or the value is `HEAD`, omit the `branch:` line from the frontmatter. `/wstack:pause-work` links a note to a pause job by this field.
 - Key file paths touched or referenced.
 - The last concrete action that was taken.
 - The intended next action.
@@ -80,6 +81,7 @@ When a section describes something with shape (nesting, layers, flow, branching,
 ---
 created: $DATE
 project: $APP_NAME
+branch: $BRANCH
 tags:
   - type/handover
   - project/<org-kebab>/<service-kebab>

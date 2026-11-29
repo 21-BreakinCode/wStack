@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # pause-work
 
-Usage: `/wstack:pause-work [--task <task_id>]`. It works in any Claude Code session. Compacting a conversation does not stop background agents or shells, so run this skill before you close the computer.
+Usage: `/wstack:pause-work [--task <task_id>] [--handover <note path>]`. It works in any Claude Code session. Compacting a conversation does not stop background agents or shells, so run this skill before you close the computer.
 
 A pause writes a job. A job is a folder with a `job.md` file. A fresh agent with no memory of this session continues from that folder alone. The agent can be Claude or another tool. The pause stops only the subagents, shells, and processes of this session. Each other session runs its own `/wstack:pause-work`.
 
@@ -35,6 +35,26 @@ If a value is a relative path, make it absolute with `cd <value> && pwd`. If no 
 4. For a task pause, read the status: `(source "$scripts/lib/frontmatter.sh" && fm_get "$task_dir/spec.md" status)`. If status is `paused`, tell the user the task is already paused. If status is `delivered` or `cancelled`, tell the user the task is closed. In both cases do not write a task job and do not change the status. Go on as a session pause: start at "Step 1", then still run "Step 2" in its normal place and report what you stopped. The job goes to `~/.wstack/jobs/`, so each agent still gets the checkpoint message and a brief. The task status stays as it is.
 
 ## Step 1: write the job
+
+### Find the handover note
+
+A pause can link one handover note of `/wstack:create-handover`. The job stays the agent view. The note gets a short block, the view for a person, with a link to the job. A pause that links no note writes nothing into the vault.
+
+1. With `--handover <note path>`, make the path absolute. If the file does not exist, tell the user and stop. That file is the linked note.
+2. Without the flag and with no vault path, link no note.
+3. Without the flag, look for the live handover note of the current branch. Run this in one Bash call:
+
+   ```sh
+   export LIFEOS_ROOT="$vault"
+   branch="$(git rev-parse --abbrev-ref HEAD)" \
+     && org="$(bash "$scripts/handover/resolve-org.sh")" \
+     && service="$(bash "$scripts/handover/resolve-service.sh" "$PWD" "$org")" \
+     && python3 "$scripts/handover/pause_link.py" find "$vault/01Project/$org/${service#*|}/handover" "$branch"
+   ```
+
+   It prints each live note of the service whose `branch:` frontmatter equals the current branch. If it prints one line, that note is the linked note. If it prints two or more lines, ask the user which note to link, or none. If it prints nothing or fails, link no note.
+
+### Write the job folder
 
 Write the job before you stop anything, so a failed stop still leaves a job.
 
@@ -91,6 +111,7 @@ Write `$job_dir/job.md` from this template. Fill "## Job" and "## Read first" fr
 - done: <what is finished>
 - in progress: <the step you were on>
 - next steps: <the next steps, in order>
+- handover: <absolute note path>
 - git state: <for the current repository and for every worktree the session used: path, branch, HEAD, uncommitted paths from `git -C "<path>" status --porcelain`, or none>
 
 ## Read first
@@ -113,6 +134,7 @@ For a task pause, replace step 1 of "How to continue" with these two steps. Then
 2. In `<abs task folder>/spec.md`, set `status` to the `paused_from` value and clear `paused_from`.
 ```
 
+- Write the `- handover:` line only when "Find the handover note" picked a note. It must keep exactly that form. `continue-work` and `prune-jobs.sh` read it.
 - The line `- folder: <path>` must keep exactly that form. `continue-work` finds a session job by it.
 - Paths inside the job folder are relative to `job.md`. Paths outside it are absolute.
 - Leave the uncommitted work where it is. Do not commit, stash, or discard it.
@@ -212,10 +234,18 @@ bash "$scripts/frontmatter-set.sh" "$task_dir/spec.md" status paused
 
 Append `- <ISO time> pause <in progress>` to `$task_dir/run-log.md` under `## Steps`.
 
+8. If a note is linked, write the pause block into it. The status is the `in progress` field in one line. The next step is the first of the `next steps`. Run this in one Bash call:
+
+   ```sh
+   python3 "$scripts/handover/pause_link.py" pause "<abs note path>" "<abs job folder>" '<status>' '<next step>'
+   ```
+
+   It writes the block between `<!-- wstack:pause -->` and `<!-- /wstack:pause -->` under `## Where it stands` at the end of the note. A later pause replaces the block. Text outside the markers never changes. If it exits 1, the note has more than one block or a broken block. Tell the user, and leave the note alone.
+
 ## Step 6: prune old jobs
 
 Run `bash "$scripts/prune-jobs.sh"`. It deletes continued jobs and resumed notes older than 14 days, and prints `deleted <path>` for each. It prints `stale <path>` for each open job older than 30 days. For each `stale <path>` line, ask the user to delete or keep that job. If the user says delete, run `rm -rf -- "<path>"` with the exact printed path. If `prune-jobs.sh` fails, report its error and go on. The job is already written.
 
 ## Step 7: tell the user
 
-Tell the user the job folder, what you stopped, and anything still running. Give the continue command. For a session pause, it is `cd '<folder>' && claude '/wstack:continue-work <job folder>'`, with the `folder` field of `job.md`. For a task pause, it is `cd '<workspace_cwd>' && claude '/wstack:start-task --task <task_id>'`. Write each path as is inside the single quotes, with no backslash. Inside double quotes a backslash stays in the path, so the pasted path does not exist. `/wstack:continue-work` prints the same command for a task job. To continue with any other agent, give it the job folder. It reads `job.md` and follows "How to continue". After a refusal, also tell the user the reason, and that the task status stays as it is.
+Tell the user the job folder, what you stopped, and anything still running. If a note is linked, name the note. Give the continue command. For a session pause, it is `cd '<folder>' && claude '/wstack:continue-work <job folder>'`, with the `folder` field of `job.md`. For a task pause, it is `cd '<workspace_cwd>' && claude '/wstack:start-task --task <task_id>'`. Write each path as is inside the single quotes, with no backslash. Inside double quotes a backslash stays in the path, so the pasted path does not exist. `/wstack:continue-work` prints the same command for a task job. To continue with any other agent, give it the job folder. It reads `job.md` and follows "How to continue". After a refusal, also tell the user the reason, and that the task status stays as it is.
