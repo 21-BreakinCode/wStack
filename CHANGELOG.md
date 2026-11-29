@@ -3,7 +3,7 @@
 ## 0.13.6 - 2026-11-29
 
 - **fix:** http.har and the Pub/Sub taps keep an app name that equals a Vault value. Before, a stub path showed a Vault label there.
-- **fix:** A real Vault key takes the field name that the static render named. Before, when two Vault fields held one value, the table named the first match.
+- **fix:** A real Vault key takes the field name that the static render named. Two Vault fields can hold one value, and the table named the first match before.
 
 ## 0.13.5 - 2026-11-29
 
