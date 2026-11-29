@@ -355,4 +355,20 @@ assert "stack-collect.sh refuses a bundle folder that is not empty, and keeps it
   '[ "$(call_status bash "$collect_sh" example-1a2b3c4d "$work_dir/full-bundle" "$work_dir/results.json")" = 2 ] && [ -f "$work_dir/full-bundle/old.log" ]'
 assert "stack-collect.sh for a stack with no compose files exits 2" \
   '[ "$(call_status bash "$collect_sh" example-1a2b3c4d "$work_dir/bundle" "$work_dir/results.json")" = 2 ]'
+# har_public: the stub URL of a HAR after _print_har, when the Vault value equals a public text
+har_public() { python3 -I -c 'import io, json, os, sys, contextlib
+sys.path.insert(0, sys.argv[1])
+from stack_collect import _print_har
+work = sys.argv[2]
+open(os.path.join(work, "pub-secrets.list"), "w").write("vault:secret/acme/api#username\tworker-a\nvault:secret/acme/api#token\tworker-a-token-made-up\n")
+open(os.path.join(work, "pub-texts.txt"), "w").write("worker-a\n")
+har = {"log": {"version": "1.2", "entries": [{"request": {"method": "GET", "url": "http://recorder:9/stub/worker-a/search", "headers": []},
+       "response": {"status": 200, "headers": [], "content": {"text": "{}"}}}]}}
+json.dump(har, open(os.path.join(work, "pub.har"), "w"))
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    _print_har(os.path.join(work, "pub.har"), os.path.join(work, "pub-secrets.list"), os.path.join(work, "pub-texts.txt"))
+print(json.loads(out.getvalue())["log"]["entries"][0]["request"]["url"])' "$repo_root/scripts/stack" "$work_dir"; }
+assert "the HAR keeps an app name that is a Vault value and a public text" \
+  '[ "$(har_public)" = "http://recorder:9/stub/worker-a/search" ]'
 finish

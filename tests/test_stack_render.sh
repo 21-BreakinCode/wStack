@@ -593,4 +593,11 @@ keys = {"files": {"sa/sa.json": {"placeholder": {"source": "vault", "ref": "vaul
 print(json.dumps(sorted(f(keys)["files"])))' "$(dirname "$render_py")"; }
 assert "the static keys drop the seed placeholder of a whole-secret read, and keep a literal key named placeholder" \
   '[ "$(seed_placeholder_kept)" = "[\"cfg/config.yaml\"]" ]'
+# static_ref_wins: the ref of a real Vault key when two Vault fields hold its value, as JSON
+static_ref_wins() { python3 -I -c 'import json, sys; sys.path.insert(0, sys.argv[1]); from stack_render import _static_vault_sources as f
+real = {"files": {"cfg/app.yml": {"alerts.url": {"source": "vault", "ref": "vault:secret/acme/alerts#other", "markers": ["vault"]}}}, "env": {}}
+static = {"files": {"cfg/app.yml": {"alerts.url": {"source": "vault", "ref": "vault:secret/acme/alerts#webhook_url", "markers": []}}}, "env": {}}
+print(json.dumps(f(real, static)["files"]["cfg/app.yml"]["alerts.url"]["ref"]))' "$(dirname "$render_py")"; }
+assert "a real Vault key takes the ref that the static render named" \
+  '[ "$(static_ref_wins)" = "\"vault:secret/acme/alerts#webhook_url\"" ]'
 finish

@@ -490,6 +490,8 @@ def _static_vault_sources(keys: dict, static_keys: dict) -> dict:
         static_source = static_entry.get("source")
         if entry["source"] == "vault" and static_source == "literal":
             return {"source": "literal", "ref": None, "markers": [marker for marker in entry["markers"] if marker != "vault"]}
+        if entry["source"] == "vault" and static_source == "vault" and static_entry.get("ref"):
+            return dict(entry, ref=static_entry["ref"])  # the field the template reads, when two fields hold one value
         if entry["source"] != "literal" or static_source != "vault":
             return entry
         return {"source": "vault", "ref": static_entry.get("ref"), "markers": list(dict.fromkeys(["vault"] + entry["markers"]))}
