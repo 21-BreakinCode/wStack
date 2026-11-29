@@ -32,7 +32,7 @@ If a value is a relative path, make it absolute with `cd <value> && pwd`. If no 
 1. With `--task <task_id>`, this is a task pause. The task folder `$task_dir` is `$vault/$tasks_dir/<task_id>`. If it has no `spec.md`, tell the user and stop.
 2. Without `--task`, run `bash "$scripts/list-open-tasks.sh" --vault "$vault" --tasks-dir "$tasks_dir"`. Each line is `task_id`, `status`, `workspace_cwd`, and `folder`, split by tabs. Pick the lines whose `workspace_cwd` is the current directory (`pwd`). Of those, keep the tasks for which your context shows that you ran `/wstack:start-task --task <id>` (or its work mode) in this session. If you keep one task, this is a task pause for it, and `$task_dir` is its `folder`. If you keep more than one, ask the user which task to pause, or this session only. If you keep none but picked at least one line, ask the user once: "Pause task <id>, or this session only?" with each picked id, and follow the answer. A repository root can be the `workspace_cwd` of a task that this session never touched.
 3. If no line has the current directory as its `workspace_cwd`, this is a session pause.
-4. For a task pause, read the status: `(source "$scripts/lib/frontmatter.sh" && fm_get "$task_dir/spec.md" status)`. If status is `paused`, tell the user the task is already paused. If status is `delivered` or `cancelled`, tell the user the task is closed. In both cases do not write a note and do not change the status, but still run "Step 2" and report what you stopped. After a refusal, skip Step 1 and Steps 3 to 6.
+4. For a task pause, read the status: `(source "$scripts/lib/frontmatter.sh" && fm_get "$task_dir/spec.md" status)`. If status is `paused`, tell the user the task is already paused. If status is `delivered` or `cancelled`, tell the user the task is closed. In both cases do not write a task job and do not change the status, but still run "Step 2" and report what you stopped. Then go on as a session pause, and start at "Step 1". The job goes to `~/.wstack/jobs/`, so each agent still gets the checkpoint message and a brief. The task status stays as it is.
 
 ## Step 1: write the job
 
@@ -117,8 +117,6 @@ Do not stop a herdr task worker that this session launched. It goes under "Still
 5. Write `agents/<name>-brief.md` for every stopped agent. It holds the whole dispatch prompt and a list of each outside file the prompt names. "Step 3" copies those files. An agent with no checkpoint runs again from its brief alone.
 6. If a compaction removed a dispatch prompt from your context, read it from the agent's transcript. List the transcripts with `(source "$scripts/lib/transcripts.sh" && transcript_subagent_files "${CLAUDE_SESSION_ID}")`. The first user message of the transcript holds the prompt.
 
-After a refusal, there is no job folder. Then stop each agent with TaskStop at once. Send no message and write no brief.
-
 ### Stop shells and traced processes
 
 1. Leave a background shell that ends within the 3 minutes of the wait. Stop a longer one with the TaskStop tool. Note its command, its folder, and why it stopped.
@@ -189,4 +187,4 @@ Run `bash "$scripts/prune-jobs.sh"`. It deletes continued jobs and resumed notes
 
 ## Step 7: tell the user
 
-Tell the user the job folder, what you stopped, and anything still running. Give the continue command. For a session pause, it is `cd "<folder>" && claude "/wstack:continue-work <job folder>"`, with the `folder` field of `job.md`. For a task pause, it is `cd "<workspace_cwd>" && claude "/wstack:start-task --task <task_id>"`. `/wstack:continue-work` prints the same command for a task job. To continue with any other agent, give it the job folder. It reads `job.md` and follows "How to continue". After a refusal, tell the user the reason and what you stopped.
+Tell the user the job folder, what you stopped, and anything still running. Give the continue command. For a session pause, it is `cd "<folder>" && claude "/wstack:continue-work <job folder>"`, with the `folder` field of `job.md`. For a task pause, it is `cd "<workspace_cwd>" && claude "/wstack:start-task --task <task_id>"`. `/wstack:continue-work` prints the same command for a task job. To continue with any other agent, give it the job folder. It reads `job.md` and follows "How to continue". After a refusal, also tell the user the reason, and that the task status stays as it is.
