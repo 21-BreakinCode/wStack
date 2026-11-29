@@ -16,7 +16,7 @@ export FAKE_ENV_NAMES_LOG="$work_dir/docker-env-names.log"
 export PROBE_HOST_SECRET=made-up-host-value PROBE_BUILD_TOKEN=made-up-build-value
 # Ruling R142: a secret that only a running service mounts (PROBE_RUNTIME_TOKEN) gets no host value either.
 export PROBE_RUNTIME_TOKEN=made-up-runtime-value
-unset FAKE_DOCKER_FAIL FAKE_RESOLVER_IP FAKE_HOLDER_RUNNING
+unset FAKE_DOCKER_FAIL FAKE_RESOLVER_IP FAKE_HOLDER_RUNNING FAKE_IMAGE_INSPECT_FILE
 export FAKE_PS_JSON='{"Service":"example-api","Publishers":[{"URL":"0.0.0.0","TargetPort":8080,"PublishedPort":32768,"Protocol":"tcp"},{"URL":"::","TargetPort":8080,"PublishedPort":32768,"Protocol":"tcp"}]}
 {"Service":"pubsub","Publishers":[{"URL":"0.0.0.0","TargetPort":8085,"PublishedPort":32769,"Protocol":"tcp"}]}
 {"Service":"tools","Publishers":[]}'
@@ -109,7 +109,7 @@ run_up() {  # [<scripts dir> --] <arguments>: sets out and status, with fresh fa
   : > "$FAKE_ENV_NAMES_LOG"
   local name
   # The compose calls run under env -i (ruling R119), so the fake docker reads the FAKE_* values from HOME.
-  for name in FAKE_LOG FAKE_ENV_LOG FAKE_ENV_NAMES_LOG FAKE_PS_JSON FAKE_DOCKER_FAIL FAKE_RESOLVER_IP FAKE_HOLDER_RUNNING; do
+  for name in FAKE_LOG FAKE_ENV_LOG FAKE_ENV_NAMES_LOG FAKE_PS_JSON FAKE_DOCKER_FAIL FAKE_RESOLVER_IP FAKE_HOLDER_RUNNING FAKE_IMAGE_INSPECT_FILE; do
     if [ -n "${!name+set}" ]; then printf '%s=%q\n' "$name" "${!name}"; fi
   done > "$HOME/.fake-docker.env"
   status=0
@@ -371,6 +371,42 @@ run_up "../$stack_id" --forget
 assert "R136: a stack id with a path part exits 2" '[ "$status" = 2 ]'
 
 echo "== R65: a failure after infra up"
+write_plan
+
+echo "== command lint: command_skips_image_cmd"
+cat > "$work_dir/lint_unit.py" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+from stack_up import command_skips_image_cmd as skips
+shell = {"Cmd": ["/bin/sh", "-c", "Xvfb :99  -screen 0 1280x1024x24 & yarn start"]}
+copied = {"entrypoint": ["sh", "-c", ". /render/worker-a/env && Xvfb :99 -screen 0 1280x1024x24 & yarn start"]}
+assert skips(shell, copied) is None
+stale = {"entrypoint": ["sh", "-c", ". /render/worker-a/env && yarn start"]}
+assert skips(shell, stale) == "Xvfb :99 -screen 0 1280x1024x24 & yarn start"
+exec_form = {"Cmd": ["node", "server.js", "--port", "80"]}
+assert skips(exec_form, {"command": "sh -c '. /render/a/env && node server.js   --port 80'"}) is None
+assert skips(exec_form, {"command": ["sh", "-c", "node other.js"]}) == "node server.js --port 80"
+assert skips({"Cmd": None}, stale) is None and skips({}, stale) is None
+PY
+assert "the comparison: shell-form and exec-form CMD, whitespace runs, entrypoint, no CMD" \
+  'python3 "$work_dir/lint_unit.py" "$scripts/stack"'
+
+echo "== command lint: stack-up.sh"
+lint_inspect="$work_dir/image-inspect.json"
+write_plan
+example_image="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["services"]["example-api"]["image"])' "$example_file")"
+printf '[{"RepoTags":["%s:latest"],"Config":{"Cmd":["/bin/sh","-c","made-up-server --port 80"],"Env":["MADE_UP_SECRET=never-printed"]}}]\n' \
+  "$example_image" > "$lint_inspect"
+FAKE_IMAGE_INSPECT_FILE="$lint_inspect" run_up "$stack_id"
+assert "a slice command without the image CMD gets one warning, exit stays 0, and no image env prints" \
+  '[ "$status" = 0 ] && [ "$(grep -c "the slice command does not run the image CMD" <<< "$out")" = 1 ] && [[ "$out" == *"stack-up: example-service/example-api: the slice command does not run the image CMD: made-up-server --port 80"* ]] && [[ "$out" != *never-printed* ]] && [ "$(grep -c "^docker image inspect $project-" "$FAKE_LOG")" = 1 ] && [ "$(plan_status)" = up ]'
+run_up "$stack_id" --down
+echo '{}' > "$HOME/.wstack/stacks/index.json"
+write_plan
+run_up "$stack_id"
+assert "with no image data, up prints no lint warning" '[ "$status" = 0 ] && [[ "$out" != *"image CMD"* ]]'
+run_up "$stack_id" --down
+echo '{}' > "$HOME/.wstack/stacks/index.json"
 write_plan
 for failing in up exec ps; do
   FAKE_DOCKER_FAIL="$failing" run_up "$stack_id"

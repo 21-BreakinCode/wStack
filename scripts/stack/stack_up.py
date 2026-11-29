@@ -25,7 +25,8 @@ from stack_table import (STACK_DIR, BadCall, _deny_list, _load_object, _read_sli
 USAGE = """usage: stack_up.py check <stack id>
        stack_up.py files <stack id>
        stack_up.py ports <stack id>   (docker compose ps --format json on stdin)
-       stack_up.py mark <stack id> up|down"""
+       stack_up.py mark <stack id> up|down
+       stack_up.py lint <stack id>    (warns when a slice command does not run the image CMD)"""
 REGISTRY_ROW = "image registry: "
 UNRESOLVED_ROWS = (REGISTRY_ROW + "unresolved:", REGISTRY_ROW + "unknown:")
 NOT_PINNED = "image not pinned"
@@ -202,6 +203,46 @@ def ports(stack_id: str, ps_text: str) -> int:
     return 0
 
 
+def command_skips_image_cmd(image_config: dict, slice_service: dict):
+    """The image CMD text when the slice command and entrypoint text lacks it, else None. A shell-form CMD is
+    ["/bin/sh", "-c", "<text>"]: its text is <text>. Whitespace runs collapse before the comparison."""
+    cmd = image_config.get("Cmd") or []
+    cmd_text = cmd[2] if cmd[:2] == ["/bin/sh", "-c"] and len(cmd) == 3 else " ".join(cmd)
+    cmd_text = " ".join(cmd_text.split())
+    slice_words = [word for key in ("entrypoint", "command") for word in (
+        [slice_service[key]] if isinstance(slice_service.get(key), str) else slice_service.get(key) or [])]
+    if not cmd_text or cmd_text in " ".join(" ".join(map(str, slice_words)).split()):
+        return None
+    return cmd_text
+
+
+def command_lint(stack_id: str) -> int:
+    """Print one warning line for each built slice service whose command or entrypoint does not run the image CMD. It
+    never fails the start. One docker image inspect call reads every image."""
+    folder = _plan(stack_id)[0]
+    candidates = {}  # image -> (app, service name, compose service)
+    for path in sorted(Path(folder, "compose").glob("*.json")):
+        if path.stem == "infra":
+            continue
+        for name, service in load_json(str(path), {}).get("services", {}).items():
+            if service.get("build") and service.get("image") and (service.get("command") or service.get("entrypoint")):
+                candidates[service["image"]] = (path.stem, name, service)
+    if not candidates:
+        return 0
+    inspected = subprocess.run(["docker", "image", "inspect", *candidates], capture_output=True, text=True)
+    try:
+        images = json.loads(inspected.stdout)
+    except ValueError:
+        return 0
+    for image in images:
+        for tag in image.get("RepoTags") or []:
+            app, name, service = candidates.get(tag) or candidates.get(tag.removesuffix(":latest")) or (None,) * 3
+            cmd_text = service and command_skips_image_cmd(image.get("Config") or {}, service)
+            if cmd_text:
+                print(f"stack-up: {app}/{name}: the slice command does not run the image CMD: {cmd_text}")
+    return 0
+
+
 def mark(stack_id: str, status: str) -> int:
     """Set the status. For up, then add each service repo with its chosen branch to index.json (ruling R65). The
     status comes first, so a failed status write leaves no index entry for a stack that is not up (ruling R122).
@@ -217,7 +258,8 @@ def mark(stack_id: str, status: str) -> int:
 
 def main(argv: list) -> int:
     commands = {("check", 2): lambda: check(argv[1]), ("files", 2): lambda: files(argv[1]),
-                ("ports", 2): lambda: ports(argv[1], sys.stdin.read())}
+                ("ports", 2): lambda: ports(argv[1], sys.stdin.read()),
+                ("lint", 2): lambda: command_lint(argv[1])}
     if len(argv) == 3 and argv[0] == "mark" and argv[2] in ("up", "down"):
         commands[("mark", 3)] = lambda: mark(argv[1], argv[2])
     command = commands.get((argv[0] if argv else "", len(argv)))
