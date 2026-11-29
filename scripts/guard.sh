@@ -28,6 +28,7 @@ input="$(cat)"
 tool_name="$(printf '%s' "$input" | jq -r '.tool_name // ""' 2>/dev/null || true)"
 command_text="$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null || true)"
 cwd="$(printf '%s' "$input" | jq -r '.cwd // "."' 2>/dev/null || echo .)"
+agent_type="$(printf '%s' "$input" | jq -r '.agent_type // ""' 2>/dev/null || true)"  # set only inside a subagent
 set -f  # word splitting below must not glob
 records_reason="wStack: approval records change only through the approval scripts"
 mode_files_reason="wStack: mode files change only through wstack-mode.sh and risk-record.sh"
@@ -400,6 +401,14 @@ if [ -n "$held_category" ]; then
     --reason "quiet mode holds a step that other people can see" >/dev/null 2>&1 \
     || held_reason="wStack quiet mode: held $held_category. The record in the held list failed, so note this step yourself."
   emit deny "$held_reason"
+  exit 0
+fi
+# Ruling RF3i: only the wstack:risk-judge agent records a judgment, so Claude cannot write its own proceed. A judgment
+# opens steps in away mode, as a mode file does, so this check comes before the kill switch.
+if [[ "$command_text" == *risk-record.sh* && "$agent_type" != *risk-judge \
+  && "$command_text" =~ --source(=|[[:space:]]+)${optional_quote}judge${optional_quote}([[:space:]]|$) ]]; then
+  if away_on; then emit deny "wStack away mode: only the wstack:risk-judge agent records a judgment"; exit 0; fi
+  emit ask "wStack: only the wstack:risk-judge agent records a judgment"
   exit 0
 fi
 # The judge records its judgment with a plain risk-record.sh call: one line, one command, no command substitution.

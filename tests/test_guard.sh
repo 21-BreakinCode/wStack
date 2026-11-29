@@ -17,7 +17,7 @@ git -C "$feature_repo" symbolic-ref HEAD refs/heads/wstack/feature
 decide_in() {  # <cwd> <tool> <command> [<file_path>] -> decision or "pass"
   local payload output
   payload="$(jq -n --arg tool "$2" --arg cmd "$3" --arg cwd "$1" --arg file "${4-}" \
-    '{tool_name:$tool, tool_input:{command:$cmd}, cwd:$cwd} | if $file == "" then . else .tool_input.file_path = $file end')"
+    '{tool_name:$tool, tool_input:{command:$cmd}, cwd:$cwd} | if $file == "" then . else .tool_input.file_path = $file end | .agent_type = (env.AGENT_TYPE // null)')"
   output="$(printf '%s' "$payload" | "$BASH" "$guard")"
   if [ -z "$output" ]; then echo pass; else printf '%s' "$output" | jq -r '.hookSpecificOutput.permissionDecision'; fi
 }
@@ -597,7 +597,7 @@ assert "a ${#long_comment}-character gh pr comment under /bin/bash: pass in unde
 # Rule 7 (design decision 5, rulings RF3a and RF3b): the mode files change only through wstack-mode.sh and risk-record.sh.
 guard_output() {  # <tool> <command> [<file_path>] [<cwd>] -> the guard's JSON, or nothing
   jq -n --arg tool "$1" --arg cmd "$2" --arg file "${3-}" --arg cwd "${4:-$feature_repo}" \
-    '{tool_name:$tool, tool_input:{command:$cmd}, cwd:$cwd} | if $file == "" then . else .tool_input.file_path = $file end' \
+    '{tool_name:$tool, tool_input:{command:$cmd}, cwd:$cwd} | if $file == "" then . else .tool_input.file_path = $file end | .agent_type = (env.AGENT_TYPE // null)' \
     | "$BASH" "$guard"
 }
 run_guard() {  # <tool> <command> [<file_path>] [<cwd>]: sets decision ("pass" for no output) and reason
@@ -648,7 +648,7 @@ run_guard Bash 'bash /p/scripts/wstack-mode.sh personal add /w/example-service'
 assert "rule 7: personal add asks (RF3b)" '[ "$decision" = ask ] && [ "$reason" = "$personal_reason" ]'
 # The judge records its judgment with a plain risk-record.sh call. The step text quoted in it is not judged.
 judge_call="bash /p/scripts/risk-record.sh --source judge --cwd /w --command \"gh pr merge 1 && git push origin main\" --category \"a pull request merge\" --undo yes --reach self --undo-steps \"gh pr reopen 1\" --reason \"a personal repository\""
-check pass "$judge_call"
+AGENT_TYPE=wstack:risk-judge check pass "$judge_call"  # ruling RF3i
 check ask  'bash /p/scripts/risk-record.sh --source judge --cwd /w --command x; gh pr merge 1'
 check ask  'bash /p/scripts/risk-record.sh --source judge --cwd /w --command "$(gh pr merge 1)"'
 check ask  'bash /p/scripts/risk-record.sh --source judge --cwd /w --command "`gh pr merge 1`"'
@@ -724,7 +724,7 @@ no_judgment="wStack away mode: no risk judgment for this step. Run the wstack:ri
 touch "$HOME/.wstack/away"
 away Bash 'gh pr merge 1'; assert "away: no judgment: deny with the run-the-judge text" '[ "$decision" = deny ] && [ "$reason" = "$no_judgment" ]'
 judge_call="bash \"$repo_root/scripts/risk-record.sh\" --source judge --cwd \"$feature_repo\" --command \"gh pr merge 1\" --category \"a pull request merge\" --undo yes --reach self --undo-steps \"gh pr reopen 1\" --reason \"a personal repository\""
-away Bash "$judge_call"; assert "away: the judge's record call passes" '[ "$decision" = pass ]'
+AGENT_TYPE=wstack:risk-judge away Bash "$judge_call"; assert "away: the judge's record call passes" '[ "$decision" = pass ]'
 bash -c "$judge_call" >/dev/null
 away Bash 'gh pr merge 1'; assert "away: a fresh proceed judgment: allow" '[ "$decision" = allow ]'
 record_judgment no self 'gh pr merge 2'
