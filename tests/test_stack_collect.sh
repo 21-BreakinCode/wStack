@@ -88,14 +88,14 @@ check("a tap message that is not UTF-8 becomes <binary, N bytes>",
 check("decode_tap_line does not change its input", lambda: tap_line == tap_before)
 
 # R92: scenario windows
-rows = [{"file": "features/video-optimize.py", "scenario": "round_trip_completes", "result": "pass",
+rows = [{"file": "features/order-sync.py", "scenario": "round_trip_completes", "result": "pass",
          "started": "2026-11-29T04:20:31.2Z", "duration_s": 12.5},
-        {"file": "features/video-optimize.py", "scenario": "legacy_path", "result": "not runnable", "started": None,
+        {"file": "features/order-sync.py", "scenario": "legacy_path", "result": "not runnable", "started": None,
          "duration_s": 0},
         {"file": "/abs/features/orders.py", "scenario": "publish_fails", "result": "fail",
          "started": "2026-11-29T23:59:59.9Z", "duration_s": 0.4}]
 check("one window per row with a start time, folder <file stem>.<scenario>",
-      lambda: [window[0] for window in windows(rows)] == ["video-optimize.round_trip_completes", "orders.publish_fails"])
+      lambda: [window[0] for window in windows(rows)] == ["order-sync.round_trip_completes", "orders.publish_fails"])
 check("the window runs from the start to 1 s after the end",
       lambda: windows(rows)[0][1:] == ("2026-11-29T04:20:31.200000Z", "2026-11-29T04:20:44.700000Z"))
 check("a window end crosses midnight", lambda: windows(rows)[1][2] == "2026-11-30T00:00:01.300000Z")
@@ -315,7 +315,7 @@ with open(results_path, "w") as handle:
 windows_cli = subprocess.run(CLI + ["windows", results_path], capture_output=True, text=True)
 check("the windows command prints <folder> TAB <since> TAB <until> lines",
       lambda: windows_cli.stdout.splitlines()[0]
-      == "video-optimize.round_trip_completes\t2026-11-29T04:20:31.200000Z\t2026-11-29T04:20:44.700000Z")
+      == "order-sync.round_trip_completes\t2026-11-29T04:20:31.200000Z\t2026-11-29T04:20:44.700000Z")
 versions_cli = subprocess.run(CLI + ["versions", f"{stack_dir}/images.json", "29.1.0", "5.5.0"],
                               capture_output=True, text=True)
 check("the versions command prints images.json and both versions",

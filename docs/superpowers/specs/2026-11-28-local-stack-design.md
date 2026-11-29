@@ -275,7 +275,7 @@ Per stack, on the stack's own network:
 Feature files:
 
 ```python
-# features/video-optimize.py: scenarios of one scope. Split a scope into more files when it grows long.
+# features/order-sync.py: scenarios of one scope. Split a scope into more files when it grows long.
 from wstack_stack import stack
 
 
