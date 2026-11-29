@@ -224,7 +224,9 @@ The spec page and the review page stay outside the vault, to save sync quota:
 A paused task adds these files. Section 6.2 describes the `paused` status.
 
 ```
-  pause.md          /wstack:pause-work: where the task stopped, the next steps, and the git state
+  pause/            /wstack:pause-work: the job folder, with job.md, agents/, and files/
+  pause-<time>/     /wstack:continue-work: the old pause/ after the continue, kept as history
+  pause.md          before 0.13.0: the old pause note, where the task stopped and the git state
   pause-<time>.md   /wstack:continue-work: the old pause.md after the resume, kept as history
 ```
 
@@ -318,7 +320,7 @@ ASSUME: `spec.md` holds the current status. The worker agent updates it at each 
 | `awaiting-deliver-approval` | Deliver: a non-undoable target waits for the user's approval. |
 | `delivered` | All targets are done. |
 | `cancelled` | The user stopped the task, or the launch failed. |
-| `paused` | The user ran `/wstack:pause-work` for the task. `paused_from` in `spec.md` holds the old status, and `pause.md` in the task folder holds where the task stopped. `/wstack:continue-work` restores the status and renames the note to `pause-<time>.md`. A pause outside a task writes `~/.wstack/pauses/<folder name>-<YYYYMMDD-HHMMSS>.md`. |
+| `paused` | The user ran `/wstack:pause-work` for the task. `paused_from` in `spec.md` holds the old status, and the job folder `pause/` in the task folder holds where the task stopped. `/wstack:continue-work` restores the status and renames the folder to `pause-<time>/`. A pause outside a task writes the job folder `~/.wstack/jobs/<folder name>-<YYYYMMDD-HHMMSS>/`. An old note `pause.md` from before 0.13.0 becomes `pause-<time>.md`. |
 
 ## 7. Pipeline
 

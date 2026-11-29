@@ -35,7 +35,7 @@ If a value is a relative path, make it absolute with `cd <value> && pwd`. If no 
 4. If both kinds exist, list them and ask the user which one to resume.
 5. If you found no note, tell the user there is nothing to resume and stop.
 6. For a task note, hand the task off and stop. A file read by path gets no configuration values, so do not run the steps below in this session. Read `workspace_cwd` with `(source "$scripts/lib/frontmatter.sh" && fm_get "$task_dir/spec.md" workspace_cwd)`. Tell the user to run `cd "<workspace_cwd>" && claude "/wstack:start-task --task <task_id>"`. Its `paused` row runs Steps 1-3 in that session. If `pwd` is already `<workspace_cwd>`, say that `/wstack:start-task --task <task_id>` in this session also works. When start-task reads this file, it starts at Step 1, so this step does not run there.
-7. For a session job, take it first, before you follow any step of `job.md`. Rename its folder to `<name>.continued-<time>` with `mv`, so no other agent takes it. `<name>` is the folder name, and `<time>` comes from `date +%Y%m%d-%H%M%S`. Then read `job.md` in the renamed folder and follow its "How to continue (any agent)" steps from step 2, because step 1 is done. Paths inside the folder are relative to `job.md`, so the rename keeps them valid. Steps 1 to 4 below do not run for a session job. If a step fails, the renamed folder stays, so the user passes its path to `/wstack:continue-work`. An old note keeps Steps 1 to 4 below.
+7. For a session job, take it first, before you follow any step of `job.md`. If the folder name already holds `.continued-`, the job was taken before. Then do not rename it, and tell the user that the job was taken before. If not, rename its folder to `<name>.continued-<time>` with `mv`, so no other agent takes it. `<name>` is the folder name, and `<time>` comes from `date +%Y%m%d-%H%M%S`. Then read `job.md` in the renamed folder and follow its "How to continue (any agent)" steps from step 2, because step 1 is done. Paths inside the folder are relative to `job.md`, so the rename keeps them valid. Steps 1 to 4 below do not run for a session job. If a step fails, the renamed folder stays, so the user passes its path to `/wstack:continue-work`. An old note keeps Steps 1 to 4 below.
 
 ## Step 1: compare the git state
 
@@ -45,7 +45,7 @@ If a path in the note does not exist, for example a moved folder or another Mac,
 
 ## Step 2: show the note
 
-Show the user the goal, done, in progress, and next steps of the note. Read each file under `read first on resume`, or under "Read first" in `job.md`. For a task job, also read each entry under "Stopped agents" as the "How to continue" steps say. If a listed file does not exist, say so, keep the note, and ask the user before you go on.
+Show the user the goal, done, in progress, and next steps of the note. Read each file under `read first on resume`, or under "Read first" in `job.md`. For a task job, also read each entry under "Stopped agents" as the "How to continue" steps say. For a task job, do not follow the rename or status steps of `job.md`. Step 3 does them. If a listed file does not exist, say so, keep the note, and ask the user before you go on.
 
 ## Step 3: mark the note as used
 
