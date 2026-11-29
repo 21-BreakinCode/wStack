@@ -675,15 +675,21 @@ assert "rule 3: a list that hangs stops after 3 s and still asks (R128, took $el
 # Rule 4 (spec sections 14 and 15, ruling R129): a push that skips the stack check, in a stack repository, asks.
 feature_common="$(git -C "$feature_repo" rev-parse --path-format=absolute --git-common-dir)"
 jq -n --arg dir "$feature_common" '{($dir): {"worker-a-5e6f7a8b": "wstack/feature"}}' > "$HOME/.wstack/stacks/index.json"
+git -C "$feature_repo" worktree add -q --orphan -b wstack/tree "$HOME/feature tree"  # a folder with a space (R131)
 for cmd in 'WSTACK_STACK_CHECK=skip git push origin wstack/feature' 'git push --no-verify origin wstack/feature' \
-  'export WSTACK_STACK_CHECK=skip; git push -u origin wstack/feature' "WSTACK_STACK_CHECK=skip git -C \"$feature_repo\" push"; do
-  run_cwd="$feature_repo"; [[ "$cmd" != *" -C "* ]] || run_cwd="$main_repo"  # the -C folder counts, not the cwd
+  'export WSTACK_STACK_CHECK=skip; git push -u origin wstack/feature' "WSTACK_STACK_CHECK=skip git -C \"$feature_repo\" push" \
+  "git -C '$HOME/feature tree' push --no-verify origin x" "cd \"$feature_repo\" && git push --no-verify origin wstack/feature" \
+  "cd ~/'feature tree' && git push --no-verify origin x" 'cd ../feature-repo && git push --no-verify origin wstack/feature'; do
+  run_cwd="$feature_repo"; [[ "$cmd" != *" -C "* && "$cmd" != cd* ]] || run_cwd="$main_repo"  # the -C or cd folder counts, not the cwd
   run_guard Bash "$cmd" "" "$run_cwd"
   assert "rule 4: $cmd: asks (R129)" '[ "$decision" = ask ] && [ "$reason" = "wStack: a push that skips the stack pre-push check in $feature_common, a stack repository" ]'
 done
 check pass 'git push origin wstack/feature'
 check pass 'git commit --no-verify -m x && git push origin wstack/feature'
 assert "rule 4: an unindexed repository: pass" '[ "$(decide_in "$main_repo" Bash "WSTACK_STACK_CHECK=skip git push origin wstack/x")" = pass ]'
+assert "rule 4: a cd from a stack repository into an unindexed one: pass (R132)" '[ "$(decide_in "$feature_repo" Bash "cd \"$main_repo\" && git push --no-verify origin wstack/x")" = pass ]'
+run_guard Bash 'cd "$X" && git push --no-verify origin x' "" "$main_repo"
+assert "rule 4: a cd to a folder that is not literal: ask (R132)" '[ "$decision" = ask ] && [[ "$reason" == *"a folder the guard cannot read"* ]]'
 cp "$HOME/.wstack/stacks/index.json" "$work_dir/index-kept"; printf 'not json' > "$HOME/.wstack/stacks/index.json"
 assert "rule 4: an index that jq cannot read: ask" '[ "$(decide_in "$main_repo" Bash "WSTACK_STACK_CHECK=skip git push origin wstack/x")" = ask ]'
 cp "$work_dir/index-kept" "$HOME/.wstack/stacks/index.json"
@@ -691,9 +697,7 @@ cp "$work_dir/index-kept" "$HOME/.wstack/stacks/index.json"
 # Away mode (design "The guard in each mode", rulings RF3a-RF3d): the guard never asks. It allows or denies.
 consent_entries() { jq '[.[] | select(.source == "consent")] | length' "$risk_contract" 2>/dev/null || echo 0; }
 away_decisions=""
-away() {  # <tool> <command> [<file_path>] [<cwd>]: run_guard, and keep each decision for ruling RF3d
-  run_guard "$@"; away_decisions+=" $decision"
-}
+away() { run_guard "$@"; away_decisions+=" $decision"; }  # <tool> <command> [<file_path>] [<cwd>]: keeps each decision for RF3d
 record_judgment() {  # <undo> <reach> <command> [<minutes ago>]: a judge entry for the command in $feature_repo
   python3 - "$repo_root/scripts/lib" "$feature_repo" "$@" <<'EOF'
 import sys; sys.path.insert(0, sys.argv[1])

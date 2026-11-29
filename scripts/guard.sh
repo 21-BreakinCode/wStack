@@ -314,25 +314,46 @@ stack_hooks_reason() {  # <segment>: prints the reason, or nothing for a call th
   fi
 }
 
-# Rule 4 (spec sections 14 and 15, ruling R129): a push that skips the stack pre-push check, in a stack repository.
+# Rule 4 folder (ruling R132): prints the folder after the cd of a segment, or nothing when it is unknown.
+# A variable, a substitution, or "-" stays as text, so git finds no such folder and the bypassed push asks.
+cd_folder() {  # <segment> <folder before the cd, or empty when unknown>
+  local words_text word dir="" seen_cd=0
+  words_text="$(printf '%s\n' "$1" | xargs printf '%s\n' 2>/dev/null)" || return 0
+  while IFS= read -r word; do
+    if [ "$seen_cd" = 0 ]; then [ "$word" != cd ] || seen_cd=1; continue; fi
+    case "$word" in -L|-P|-e|-@) ;; *) dir="$word"; break ;; esac
+  done <<< "$words_text"
+  case "$dir" in
+    "") dir="$HOME" ;;
+    "~"|"~/"*) dir="$HOME${dir#\~}" ;;
+    /*) ;;
+    *) [ -n "$2" ] || return 0; dir="$2/$dir" ;;
+  esac
+  printf '%s\n' "$dir"
+}
+
+# Rule 4 (spec sections 14 and 15, rulings R129, R131, R132): a push that skips the stack pre-push check, in a stack
+# repository. The folder is the push's own -C, else the folder of the last cd before it ($push_dir), else the hook cwd.
 bypass_push_reason() {  # <segment>: prints the reason, or nothing
-  local word repo_dir="" seen_git=0 next="" is_push=0 common_dir status=0 index="$HOME/.wstack/stacks/index.json"
+  local words_text word repo_dir="" seen_git=0 next="" is_push=0 common_dir="" status=0 index="$HOME/.wstack/stacks/index.json"
   [ -f "$index" ] || return 0
-  for word in $1; do
-    word="${word//[\'\"]/}"
-    if [ -n "$next" ]; then [ "$next" = C ] && repo_dir="$word"; next=""; continue; fi
-    if [ "$seen_git" = 0 ]; then [ "${word##*/}" = git ] && seen_git=1 && repo_dir=""; continue; fi
-    case "$word" in
-      -C) next=C ;;
-      -c) next=value ;;
-      -*) ;;
-      push) is_push=1; break ;;
-      *) seen_git=0 ;;  # another git subcommand
-    esac
-  done
-  [ "$is_push" = 1 ] || return 0
-  case "$repo_dir" in "") repo_dir="$cwd" ;; /*) ;; *) repo_dir="$cwd/$repo_dir" ;; esac
-  common_dir="$(safe_git -C "$repo_dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+  # Shell-quote-aware words, as rule 1 reads them. A segment that xargs cannot read asks, with an unknown folder.
+  if words_text="$(printf '%s\n' "$1" | xargs printf '%s\n' 2>/dev/null)"; then
+    while IFS= read -r word; do
+      if [ -n "$next" ]; then [ "$next" = C ] && repo_dir="$word"; next=""; continue; fi
+      if [ "$seen_git" = 0 ]; then [ "${word##*/}" = git ] && seen_git=1 && repo_dir=""; continue; fi
+      case "$word" in
+        -C) next=C ;;
+        -c) next=value ;;
+        -*) ;;
+        push) is_push=1; break ;;
+        *) seen_git=0 ;;  # another git subcommand
+      esac
+    done <<< "$words_text"
+    [ "$is_push" = 1 ] || return 0
+    case "$repo_dir" in "") repo_dir="$push_dir" ;; /*) ;; *) repo_dir="${push_dir:+$push_dir/$repo_dir}" ;; esac
+    [ -z "$repo_dir" ] || common_dir="$(safe_git -C "$repo_dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+  fi
   # Only "not a key" passes: a folder the guard cannot read, or an index jq cannot read, asks.
   [ -z "$common_dir" ] || jq -e --arg dir "$common_dir" 'has($dir)' "$index" >/dev/null 2>&1 || status=$?
   [ "$status" != 1 ] || return 0
@@ -395,7 +416,12 @@ add_gate() {  # <reason> <category>: a rule that needs the user's own yes (rulin
   stack_reasons+="$1"$'\n'
   [[ "$consent_categories" == *"$2"* ]] || consent_categories+="$2"$'\n'
 }
+# Rule 4 follows each cd only in a command that can skip the pre-push check, so other commands pay nothing.
+push_dir="$cwd" bypass_marked=0
+[[ "$command_text" == *--no-verify* || "$command_text" == *WSTACK_STACK_CHECK* ]] && bypass_marked=1
+cd_command='^[[:space:]]*((then|do|else|\{|!)[[:space:]]+)*cd([[:space:]]|$)'
 while IFS= read -r segment; do
+  if [ "$bypass_marked" = 1 ] && [[ "$segment" =~ $cd_command ]]; then push_dir="$(cd_folder "$segment" "$push_dir")"; fi
   if [[ "$segment" =~ ${start}[^[:space:]]*stack-confirm-tree\.sh${optional_quote}([[:space:]]|$) ]]; then
     add_gate "$(tree_approval_reason "$segment")" "a tree approval"
   fi
