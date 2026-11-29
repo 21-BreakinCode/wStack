@@ -237,6 +237,23 @@ assert "secrets.list holds a nested leaf under its top field ref" \
 cp "$work_dir/values.orig" "$values_tpl"
 rm "$env_tree/packages/worker-a/templates/nested.yaml"
 
+echo "== an env var with valueFrom secretKeyRef"
+printf '%s\n' 'apiVersion: v1' 'kind: Secret' 'metadata:' '  name: worker-env' 'data:' \
+  '  token: {{ .Values.alerts.chatToken | b64enc }}' '---' 'apiVersion: apps/v1' 'kind: Deployment' 'metadata:' '  name: worker' \
+  'spec:' '  template:' '    spec:' '      containers:' '        - name: worker' '          env:' '            - name: CHAT_TOKEN' \
+  '              valueFrom:' '                secretKeyRef: {name: worker-env, key: token}' \
+  > "$env_tree/packages/worker-a/templates/env.yaml"
+env_ref() { python3 -c 'import json, sys; entry = json.load(open(sys.argv[1]))["worker-a"]["env"]["CHAT_TOKEN"]; print(entry["source"], entry["ref"])' "$1"; }
+approve_static_table
+assert "a static render resolves a secretKeyRef env var to its Vault marker" \
+  '[ "$(env_ref "$state_dir/keys-static.json")" = "vault vault:secret/acme/chat#token" ]'
+render
+assert "a real render resolves a secretKeyRef env var as a Vault value" \
+  '[ "$status" = 0 ] && [ "$(env_ref "$state_dir/keys.json")" = "vault vault:secret/acme/chat#token" ]'
+assert "the env file holds the resolved value" \
+  '[ "$(in_holder sh -c ". /render/worker-a/env; printf %s \"\$CHAT_TOKEN\"")" = "$secret_token" ]'
+rm "$env_tree/packages/worker-a/templates/env.yaml"
+
 echo "== leak check"
 secret_forms=("$secret_bucket" "$secret_token" "$secret_leaf" "$secret_item" "$secret_uri" "$(printf %s "$secret_bucket" | base64)"
   "$(printf %s "$secret_token" | base64)" "$(printf %s "$secret_leaf" | base64)")

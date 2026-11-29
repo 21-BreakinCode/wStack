@@ -401,25 +401,39 @@ def secret_forms(value: str) -> set:
 
 
 def _rendered_files(raw_manifests: list):
-    """Return ({(object name, key): bytes}, {env name: value}) from the raw rendered manifests."""
-    files, env = {}, {}
+    """Return ({(object name, key): bytes}, {env name: value}) from the raw rendered manifests. An env var with
+    valueFrom.secretKeyRef or configMapKeyRef gets the text of that key of the Secret or ConfigMap of the same
+    name in these manifests. An env var whose ref names no such key, or with another valueFrom, gets no value."""
+    files, env, key_texts = {}, {}, {}
     for manifest in raw_manifests:
         if not isinstance(manifest, dict):
             continue
         kind, name = manifest.get("kind"), str((manifest.get("metadata") or {}).get("name"))
         if kind == "ConfigMap":
-            files.update({(name, key): _text(content).encode() for key, content in (manifest.get("data") or {}).items()})
+            contents = {key: _text(content).encode() for key, content in (manifest.get("data") or {}).items()}
         elif kind == "Secret":
-            files.update({(name, key): base64.b64decode(str(encoded)) for key, encoded in (manifest.get("data") or {}).items()})
-            files.update({(name, key): _text(text).encode() for key, text in (manifest.get("stringData") or {}).items()})
-        for container in pod_spec(manifest).get("containers") or []:
-            # shortcut: env vars with valueFrom (secretKeyRef, configMapKeyRef) are not resolved; resolve them when a chart uses one
-            env.update({env_var["name"]: _text(env_var["value"]) for env_var in container.get("env") or [] if "value" in env_var})
+            contents = {key: base64.b64decode(str(encoded)) for key, encoded in (manifest.get("data") or {}).items()}
+            contents.update({key: _text(text).encode() for key, text in (manifest.get("stringData") or {}).items()})
+        else:
+            continue
+        files.update({(name, key): content for key, content in contents.items()})
+        key_texts.update({(kind, name, key): content for key, content in contents.items()})
+    env_vars = [env_var for manifest in raw_manifests if isinstance(manifest, dict)
+                for container in pod_spec(manifest).get("containers") or [] for env_var in container.get("env") or []]
+    for env_var in env_vars:
+        value_from = env_var.get("valueFrom") or {}
+        ref_kind = "Secret" if "secretKeyRef" in value_from else "ConfigMap"
+        ref = value_from.get("secretKeyRef") or value_from.get("configMapKeyRef") or {}
+        resolved = key_texts.get((ref_kind, str(ref.get("name")), str(ref.get("key"))))
+        if "value" in env_var:
+            env[env_var["name"]] = _text(env_var["value"])
+        elif resolved is not None:
+            env[env_var["name"]] = resolved.decode("utf-8")
     return files, env
 
 
-def _write_app(app_dir: str, raw_manifests: list) -> None:
-    """Write <app>/files/<object>/<key> and the env file <app>/env."""
+def _write_app(app_dir: str, raw_manifests: list) -> dict:
+    """Write <app>/files/<object>/<key> and the env file <app>/env. Return the env file values by name."""
     files, env = _rendered_files(raw_manifests)
     for (name, key), content in files.items():
         if not all(SAFE_NAME.fullmatch(part) and part not in (".", "..") for part in (name, key)):
@@ -431,6 +445,7 @@ def _write_app(app_dir: str, raw_manifests: list) -> None:
         raise ValueError("an env var name is not a shell name")
     os.makedirs(app_dir, exist_ok=True)  # a chart with no ConfigMap and no Secret made no folder above
     _write_text(os.path.join(app_dir, "env"), "".join(f"export {name}={shlex.quote(value)}\n" for name, value in env.items()))
+    return env
 
 
 def write(work_dir: str, render_dir: str, keys_path: str) -> str:
@@ -442,10 +457,10 @@ def write(work_dir: str, render_dir: str, keys_path: str) -> str:
         app_work = os.path.join(render_dir, ".work", app)
         value_list = load_json(os.path.join(app_work, "value-list.json"), None)
         vault_values = _vault_values(value_list)
-        _write_app(os.path.join(render_dir, app), load_json(os.path.join(app_work, "manifests.raw.json"), []))
+        env = _write_app(os.path.join(render_dir, app), load_json(os.path.join(app_work, "manifests.raw.json"), []))
         redactable = sorted(((ref, value) for ref, value in vault_values if len(value) >= MIN_SECRET_LENGTH),
                             key=lambda pair: -len(pair[1]))
-        keys = flatten_manifests(load_json(os.path.join(app_work, "manifests.json"), []), _key_entry_for(vault_values))
+        keys = flatten_manifests(load_json(os.path.join(app_work, "manifests.json"), []), _key_entry_for(vault_values), env)
         # value-list.tpl names each path of static_values in prepare, so its keys are every path the render reads
         all_keys[app] = dict(_redacted_keys(keys, redactable),
                              short_secret_fields=sorted(ref for ref, value in vault_values if len(value) < MIN_SECRET_LENGTH),

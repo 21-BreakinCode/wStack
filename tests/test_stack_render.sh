@@ -249,10 +249,16 @@ out, bucket, token, cert_one, cert_two, object_leaf, string_leaf, list_item = sy
 config_text = f"storage:\n  bucket: {bucket}\n  project: p-1\n  {bucket}: keyed\n  dsn: postgres://u:{token}@db/x\narchive:\n  bucket: acme-archive-dev\n"
 config_map = {"storage": {"bucket": bucket, "project": "p-1", bucket: "keyed", "dsn": f"postgres://u:{token}@db/x"},
               "archive": {"bucket": "acme-archive-dev"}}
-secret = {"kind": "Secret", "metadata": {"name": "worker-secret"}, "data": {"token": base64.b64encode(token.encode()).decode()}}
+secret = {"kind": "Secret", "metadata": {"name": "worker-secret"}, "data": {"token": base64.b64encode(token.encode()).decode()},
+          "stringData": {"plain": "plain-text-value"}}
 deployment = {"kind": "Deployment", "metadata": {"name": "worker"}, "spec": {"template": {"spec": {"containers": [
     {"name": "worker", "env": [{"name": "STORAGE_HOST", "value": "storage.acme.example:443"},
-                               {"name": "GREETING", "value": "it's $HOME"}, {"name": "PORT", "value": 8080}]}]}}}}
+                               {"name": "GREETING", "value": "it's $HOME"}, {"name": "PORT", "value": 8080},
+                               {"name": "SECRET_TOKEN", "valueFrom": {"secretKeyRef": {"name": "worker-secret", "key": "token"}}},
+                               {"name": "PLAIN_REF", "valueFrom": {"secretKeyRef": {"name": "worker-secret", "key": "plain"}}},
+                               {"name": "CONFIG_TEXT", "valueFrom": {"configMapKeyRef": {"name": "worker-config", "key": "config.yaml"}}},
+                               {"name": "POD_NAME", "valueFrom": {"fieldRef": {"fieldPath": "metadata.name"}}},
+                               {"name": "MISSING_REF", "valueFrom": {"secretKeyRef": {"name": "no-such-secret", "key": "x"}}}]}]}}}}
 raw = [{"kind": "ConfigMap", "metadata": {"name": "worker-config"}, "data": {"config.yaml": config_text}}, secret, deployment, None]
 parsed = [{"kind": "ConfigMap", "metadata": {"name": "worker-config"}, "data": {"config.yaml": config_map}}, secret, deployment, None]
 value_list = {"secret/acme/worker-a/storage": {"bucket": bucket, "project": "p-1"},
@@ -272,8 +278,9 @@ keys = json.load(open(sys.argv[1]))["worker-a"]
 group = keys["env"] if sys.argv[2] == "env" else keys["files"][sys.argv[2]]
 print(json.dumps(group[sys.argv[3]][sys.argv[4]]))' "$keys_file" "$@"; }
 config_group="worker-config/config.yaml"
+token_ref_name="vault:secret/acme/chat#token"
 storage_ref='"vault:secret/acme/worker-a/storage#bucket"'
-assert "write prints counts only" '[ "$write_out" = "rendered 2 services, 10 keys" ]'
+assert "write prints counts only" '[ "$write_out" = "rendered 2 services, 16 keys" ]'
 # vault_paths_of <app>: the vault_paths field of one app in keys.json, as JSON
 vault_paths_of() { python3 -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1]))[sys.argv[2]].get("vault_paths")))' "$keys_file" "$1"; }
 assert "the keys file lists the sorted Vault paths that the render reads, per app" \
@@ -294,6 +301,22 @@ print(json.dumps(_rendered_files([job])[1]))' "$(dirname "$render_py")"; }
 assert "a CronJob container env reaches the env file" '[ "$(cronjob_env)" = "{\"SWEEP_MODE\": \"full\"}" ]'
 assert "env file sources to the exact values" \
   '[ "$(env -i bash -c ". \"\$1\"; printf \"%s|%s|%s\" \"\$STORAGE_HOST\" \"\$GREETING\" \"\$PORT\"" _ "$render_dir/worker-a/env")" = "storage.acme.example:443|it'"'"'s \$HOME|8080" ]'
+# env_of <name>: the value of one env var after the env file of worker-a is sourced, or UNSET
+env_of() { env -i bash -c '. "$1"; printf %s "${!2-UNSET}"' _ "$render_dir/worker-a/env" "$1"; }
+assert "a secretKeyRef env var gets the decoded data value of the Secret" '[ "$(env_of SECRET_TOKEN)" = "$token_value" ]'
+assert "a secretKeyRef env var gets the stringData value of the Secret" '[ "$(env_of PLAIN_REF)" = "plain-text-value" ]'
+assert "a configMapKeyRef env var gets the raw ConfigMap text" \
+  '[ "$(env_of CONFIG_TEXT)" = "$(cat "$files_dir/worker-config/config.yaml")" ]'
+assert "a fieldRef env var and a ref to no Secret of the chart stay out of the env file" \
+  '[ "$(env_of POD_NAME)" = UNSET ] && [ "$(env_of MISSING_REF)" = UNSET ]'
+assert "a secretKeyRef env key is a Vault key with its ref" '[ "$(key_field env SECRET_TOKEN ref)" = "\"$token_ref_name\"" ]'
+assert "a configMapKeyRef env key that holds a Vault value is vault" '[ "$(key_field env CONFIG_TEXT source)" = "\"vault\"" ]'
+assert "a fieldRef env key and an unresolved ref stay in the gate as literal keys" \
+  '[ "$(key_field env POD_NAME source)" = "\"literal\"" ] && [ "$(key_field env MISSING_REF ref)" = "null" ]'
+swap_errors="$(python3 -I -c 'import json, sys; sys.path.insert(0, sys.argv[1]); from stack_swap import apply_swaps
+print(json.dumps(apply_swaps(sys.argv[2], {"worker-a": [{"group": "env", "path": "SECRET_TOKEN", "value": "swapped-token"}]})))' \
+  "$repo_root/scripts/stack" "$render_dir")"
+assert "a swap replaces a resolved secretKeyRef env var" '[ "$swap_errors" = "[]" ] && [ "$(env_of SECRET_TOKEN)" = "swapped-token" ]'
 assert "a vault key has source vault and its ref" '[ "$(key_field "$config_group" storage.bucket ref)" = "$storage_ref" ]'
 assert "a vault key is marked vault and by its key name" \
   '[ "$(key_field "$config_group" storage.bucket markers)" = "[\"vault\", \"bucket\"]" ]'

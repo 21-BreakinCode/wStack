@@ -125,11 +125,12 @@ def _decode_secret_value(encoded) -> str:
         return str(encoded)
 
 
-def flatten_manifests(manifests: list[dict], key_entry=None) -> dict:
+def flatten_manifests(manifests: list[dict], key_entry=None, resolved_env=None) -> dict:
     """Return {"files": ..., "env": ...} for one service, in the keys.json shape.
 
     ConfigMap data entries must already be parsed (see manifests_to_json.sh). key_entry(value, key path)
-    builds each entry. The default reads the vault marker that the static scan puts in the value."""
+    builds each entry. The default reads the vault marker that the static scan puts in the value.
+    resolved_env gives the value of an env var with valueFrom, by name (stack_render._rendered_files)."""
     key_entry = key_entry or (lambda value, key_path: _key_entry(value))
     files: dict = {}
     env: dict = {}
@@ -149,7 +150,8 @@ def flatten_manifests(manifests: list[dict], key_entry=None) -> dict:
                 files[f"{name}/{secret_key}"] = _file_keys(content, secret_key, key_entry)
         for container in pod_spec(manifest).get("containers") or []:
             for env_var in container.get("env") or []:
-                env[env_var["name"]] = key_entry(env_var.get("value"), env_var["name"])
+                value = env_var["value"] if "value" in env_var else (resolved_env or {}).get(env_var["name"])
+                env[env_var["name"]] = key_entry(value, env_var["name"])
     return {"files": files, "env": env}
 
 

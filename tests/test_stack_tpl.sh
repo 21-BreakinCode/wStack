@@ -114,6 +114,11 @@ assert "env names come from the deployment and the cronjob" \
   '[ "$(flat "list(flat[\"env\"])")" = "$expected_env_names" ]'
 assert "env vault marker is found" \
   '[ "$(flat "flat[\"env\"][\"CHAT_TOKEN\"][\"ref\"]")" = "\"vault:secret/acme/chat#token\"" ]'
+assert "a valueFrom env var with no resolved value is a literal key" \
+  '[ "$(flat "flat[\"env\"][\"FROM_REF\"][\"source\"]")" = "\"literal\"" ]'
+assert "a valueFrom env var reads its resolved value" \
+  '[ "$(python3 -I -c "import json, sys; sys.path.insert(0, sys.argv[1]); from stack_tpl import flatten_manifests
+print(flatten_manifests(json.load(open(sys.argv[2])), None, {\"FROM_REF\": \"vault:secret/acme/chat#token\"})[\"env\"][\"FROM_REF\"][\"ref\"])" "$stack_dir" "$manifests_json")" = "vault:secret/acme/chat#token" ]'
 assert "no literal value reaches the output" \
   '! flat "flat" | grep -q "acme-plain\|storage.acme.example"'
 
