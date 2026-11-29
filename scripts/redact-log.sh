@@ -33,11 +33,11 @@ number_end='([^0-9.eE]|$)'
 LC_ALL=C sed -E \
   -e "s/(^|[^A-Za-z0-9_-])(${counter_names})([[:space:]]*:[[:space:]]*[0-9]{1,6}([[:space:]]+[A-Za-z]+)?[[:space:]]*\$)/\1\2${mark}\4/I" \
   -e "s/(^|[^A-Za-z0-9_-])(token)([[:space:]]*:[[:space:]]*[0-9]{1,6}[[:space:]]+[A-Za-z]+[[:space:]]*\$)/\1\2${mark}\3/I" \
-  -e "s/([?&;#[:space:]\"](${counter_names}))(=[0-9]{1,6}([&[:space:]\"']|\$))/\1${mark}\4/Ig" \
-  -e "s/([?&;#[:space:]\"](${counter_names}))(=[0-9]{1,6}([&[:space:]\"']|\$))/\1${mark}\4/Ig" \
+  -e "s/((^|[?&;#[:space:]\"])(${counter_names}))(=[0-9]{1,6}([&[:space:]\"']|\$))/\1${mark}\5/Ig" \
+  -e "s/((^|[?&;#[:space:]\"])(${counter_names}))(=[0-9]{1,6}([&[:space:]\"']|\$))/\1${mark}\5/Ig" \
   -e "s/(\"(${counter_names})\")([[:space:]]*:[[:space:]]*[0-9]{1,6}${number_end})/\1${mark}\4/Ig" \
   -e "s/(^|[^A-Za-z0-9_-])((${secret_names})[[:space:]]*:)[[:space:]]*.*/\1\2 [REDACTED]/I" \
-  -e "s/([?&;#[:space:]\"](${secret_names})=)[^&[:space:]\"']*/\1[REDACTED]/Ig" \
+  -e "s/((^|[?&;#[:space:]\"])(${secret_names})=)[^&[:space:]\"']*/\1[REDACTED]/Ig" \
   -e "s/(\"(${secret_names})\"[[:space:]]*:[[:space:]]*)\"([^\"\\\\]|\\\\.)*\"/\1\"[REDACTED]\"/Ig" \
   -e "s/(\"(${secret_names})\"[[:space:]]*:[[:space:]]*)(-?[0-9][0-9.eE+-]*|true|false)/\1\"[REDACTED]\"/Ig" \
   -e "s/(Bearer[[:space:]]+)[A-Za-z0-9._~+\/=-]+/\1[REDACTED]/Ig" \

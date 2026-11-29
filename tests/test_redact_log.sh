@@ -101,4 +101,14 @@ assert "--check prints the line numbers" '[ "$(bash "$script" --check "$work_dir
 assert "--check never prints the secret" '! bash "$script" --check "$work_dir/dirty.log" 2>&1 | grep -q "k9\|zz2"'
 assert "--check exits 0 on a redacted log" 'bash "$script" --check "$work_dir/out.log" >/dev/null'
 assert "--check on a missing file exits 1" '! bash "$script" --check "$work_dir/nope" 2>/dev/null'
+# RK7d: a name=value pair at the start of a line, as in a form-encoded reply body
+printf 'access_token=gho_FAKE123&scope=repo&token_type=bearer\npassword=hunter2&x=1\nmax_tokens=4096&page=2\n' >"$work_dir/form.log"
+bash "$script" "$work_dir/form.log" "$work_dir/form.out"
+form_out="$(cat "$work_dir/form.out")"
+assert "RK7d: a secret name=value at line start is redacted" \
+  '[[ "$form_out" != *gho_FAKE123* ]] && [[ "$form_out" != *hunter2* ]] && [[ "$form_out" == *"access_token=[REDACTED]&scope=repo"* ]]'
+assert "RK7d: a counter at line start is kept" '[[ "$form_out" == *"max_tokens=4096&page=2"* ]]'
+printf 'access_token=gho_FAKE123\npassword=hunter2&x=1\n' >"$work_dir/form-only.log"
+assert "RK7d: --check exits 1 on a name=value at line start" \
+  '[ "$(bash "$script" --check "$work_dir/form-only.log" || true)" = "$(printf "1\n2")" ]'
 finish
