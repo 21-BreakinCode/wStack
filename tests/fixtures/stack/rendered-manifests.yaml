@@ -26,6 +26,7 @@ stringData:
     tracker:
       url: https://tracker.acme.example
       token: vault:secret/acme/tracker#token
+  example-service-account.json: '{"type": "service_account", "client_email": "vault:secret/acme/sa#client_email"}'
   edgerc: |
     [default]
     host = edge.acme.example
