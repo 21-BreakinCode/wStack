@@ -181,7 +181,22 @@ resolver_ip="$(docker inspect -f "{{(index .NetworkSettings.Networks \"$network\
 echo "stack-up: resolver at $resolver_ip"
 compose_env+=("WSTACK_RESOLVER_IP=$resolver_ip")
 collect_compose_files
-compose "${compose_files[@]}" up -d --build --wait --wait-timeout 300 >/dev/null 2>&1 || docker_error "services up"
+# services_up_failed <compose output>: the error lines of compose, then the last redacted log lines of each app
+# (stack-logs.sh pipes them through the redact step), before on_exit removes the stack. Then exit 1.
+services_up_failed() {
+  printf '%s\n' "$1" | grep -iE 'error|failed|unhealthy|exited|denied' | cut -c1-300 | tail -n 15 \
+    | sed 's/^/stack-up: compose: /' || true
+  local app_file app
+  for app_file in "$compose_dir"/*.json; do
+    app="$(basename "$app_file" .json)"
+    [ "$app" != infra ] || continue
+    echo "stack-up: the last log lines of $app, redacted:"
+    "$BASH" "$script_dir/stack-logs.sh" "$stack_id" "$app" 2>/dev/null | tail -n 30 | sed 's/^/  /' || true
+  done
+  docker_error "services up"
+}
+compose_out="$(compose "${compose_files[@]}" up -d --build --wait --wait-timeout 300 2>&1)" \
+  || services_up_failed "$compose_out"
 echo "stack-up: services up"
 python3 "$up_py" lint "$stack_id" || true # a warning only: it never changes the exit code
 tools_id="$(compose "${infra[@]}" ps -q tools 2>/dev/null)" || docker_error "tap"
