@@ -12,7 +12,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stack_compose import GCS_PORT, LOCAL_PROJECT, PUBSUB_PORT, RUNNER_KEY, compose_names, recorder_ports  # noqa: E402
-from stack_coverage import coverage_gaps, current_tree_ids, repo_scopes, write_stamp  # noqa: E402
+from stack_coverage import (COMPOSE_KEY, compose_hashes, coverage_gaps, current_tree_ids,  # noqa: E402
+                            repo_scopes, write_stamp)
 from stack_state import STACK_ID, load_json, state_dir, write_json_atomic  # noqa: E402
 from stack_table import (STACK_DIR, BadCall, _deny_list, _load_object, _read_slice,  # noqa: E402
                          _vault_paths, app_variable, build_rows, render_md)
@@ -159,14 +160,19 @@ def drift_of(plan: dict) -> dict:
 
 
 def stale_lines(stack_id: str, plan: dict) -> list:
-    """A line for each app whose tree id differs from built.json, or one line without built.json (rulings R138 and
-    R143). A tree id, not HEAD: a commit of exactly the built content changes nothing that the images ran."""
+    """A line for each app whose tree id or slice compose.yml differs from built.json, or one line without
+    built.json (rulings R138 and R143). A tree id, not HEAD: a commit of exactly the built content changes nothing
+    that the images ran. A built.json from before the compose hashes counts as a compose change."""
     built = load_json(state_dir(stack_id) / "built.json", None)
     again = "run stack-build.sh again"  # ruling R150: it downs the stack and builds it again
     if not isinstance(built, dict):
         return [f"stack-run: no built.json for stack {stack_id}: {again}"]
+    built_composes = built.get(COMPOSE_KEY) if isinstance(built.get(COMPOSE_KEY), dict) else {}
     return [f"stack-run: {app} changed since the build: {again}"
-            for app, tree in current_tree_ids(plan).items() if tree is None or built.get(app) != tree]
+            for app, tree in current_tree_ids(plan).items() if tree is None or built.get(app) != tree] + \
+        [f"stack-run: the compose.yml of {app} changed since the build: {again}"
+         for app, digest in compose_hashes(plan).items()
+         if app not in built_composes or built_composes[app] != digest]
 
 
 def fresh_bundle(stack_id: str, bundle_dir: str) -> int:

@@ -6,8 +6,9 @@
 # "stack id: <id>" first, once a plan exists. It never runs an approval itself. Each approval that it needs prints as
 # "next: <command>", the confirm command that the guard asks on. The caller runs each next command, then runs this
 # script again. Steps:
-#   1. A stack that is up, with each tree id equal to built.json, an approved full table from the live slices, and
-#      the holder container running: exit 0, up to date, after a check of the tree records. Any other up stack: stack-up.sh --down (local and wStack-owned).
+#   1. A stack that is up, with each tree id and slice compose.yml sha256 equal to built.json, an approved full
+#      table from the live slices, and the holder container running: exit 0, up to date, after a check of the tree
+#      records. Any other up stack: stack-up.sh --down (local and wStack-owned).
 #   2. stack-plan.sh. Without --depth, the depth of the last plan. An app without --choose keeps its last tree.
 #      Then exit 1 if git cannot compute the tree id of a chosen tree, so built.json never holds null (R155).
 #   3. The tree records: a next line per missing record (stack_records.py missing-trees, with the task flags).
@@ -140,8 +141,8 @@ if [ -n "$stack_id" ]; then
       echo "stack-build: stack $stack_id is up to date"
       exit 0
     fi
-    echo "stack-build: a tree or a table input changed since the build, or the holder container stopped:" \
-      "the stack goes down"
+    echo "stack-build: a tree, a compose.yml, or a table input changed since the build, or the holder container" \
+      "stopped: the stack goes down"
     "$BASH" "$script_dir/stack-up.sh" "$stack_id" --down || exit 1
   fi
 fi

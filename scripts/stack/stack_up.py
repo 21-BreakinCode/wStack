@@ -15,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stack_compose import (cdn_bucket, compose_names, corefile, duplicate_services, infra_compose,  # noqa: E402
                            recorder_ports, service_env, slice_compose)
-from stack_coverage import current_tree_ids  # noqa: E402
+from stack_coverage import COMPOSE_KEY, compose_hashes, current_tree_ids  # noqa: E402
 from stack_gate import NEEDS_REAL, UNCLASSIFIED, classify  # noqa: E402
 from stack_records import subs_approved  # noqa: E402
 from stack_state import STACK_ID, index_add, load_json, state_dir, write_json_atomic  # noqa: E402
@@ -198,7 +198,8 @@ def files(stack_id: str) -> int:
     Path(compose_dir, "secret-env-names").write_text("".join(f"{name}\n" for name in secret_env_names),
                                                      encoding="utf-8")
     # before the build, so an edit while it builds also shows as a change at stack-run.sh check 1 (ruling R143)
-    write_json_atomic(os.path.join(folder, "built.json"), current_tree_ids(plan))
+    built = {**current_tree_ids(plan), COMPOSE_KEY: compose_hashes(plan)}
+    write_json_atomic(os.path.join(folder, "built.json"), built)
     print(f"stack-up: wrote the resolver Corefile, {len(slices) + 1} compose files, and built.json")
     return 0
 

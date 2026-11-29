@@ -262,6 +262,24 @@ assert "slice edit: with no further edit the next run is up to date" \
   '[ "$status" = 0 ] && [[ "$out" == *"stack $stack_id is up to date"* ]]'
 cp "$work_dir/slice-stack.yaml.before" "$slice_stack_yaml"
 
+echo "== a compose.yml edit on an up stack: down and rebuild, with no table ask"
+slice_compose_yml="$vault/01Project/Acme/Services/example-service/stack/compose.yml"
+cp "$slice_compose_yml" "$work_dir/slice-compose.yml.before"
+printf '%s\n' '    environment:' '      LOG_LEVEL: info' >> "$slice_compose_yml"
+build
+assert "compose edit: a new environment entry takes the up stack down, and it comes up again" \
+  '[ "$status" = 0 ] && [[ "$out" == *"stack-up: stack $stack_id is down"* ]] && [[ "$out" == *"stack-up: stack $stack_id is up"* ]] && [ -z "$(next_lines)" ]'
+assert "compose edit: built.json keeps the tree ids and adds the compose.yml sha256" \
+  'python3 -c "import hashlib, json, sys; b = json.load(open(sys.argv[1])); sys.exit(not (b.get(\"example-service\") and b[\"compose_sha256\"][\"example-service\"] == hashlib.sha256(open(sys.argv[2], \"rb\").read()).hexdigest()))" "$state_dir/built.json" "$slice_compose_yml"'
+sed -i.bak 's/LOG_LEVEL: info/LOG_LEVEL: debug/' "$slice_compose_yml" && rm -f "$slice_compose_yml.bak"
+build
+assert "compose edit: an edited environment value takes the up stack down" \
+  '[ "$status" = 0 ] && [[ "$out" == *"stack-up: stack $stack_id is down"* ]] && [[ "$out" != *"up to date"* ]]'
+build
+assert "compose edit: with no further edit the next run is up to date" \
+  '[ "$status" = 0 ] && [[ "$out" == *"stack $stack_id is up to date"* ]]'
+cp "$work_dir/slice-compose.yml.before" "$slice_compose_yml"
+
 echo "== the key gate runs after each render, before its table"
 "$BASH" "$repo_root/scripts/stack-up.sh" "$stack_id" --down >/dev/null
 # The real render splits a whole-file Vault value into leaf keys: private_key has no stack.yaml entry, and the
