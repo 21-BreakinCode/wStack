@@ -494,6 +494,23 @@ def _static_vault_sources(keys: dict, static_keys: dict) -> dict:
             "env": {name: promoted(static_keys.get("env") or {}, name, entry) for name, entry in keys["env"].items()}}
 
 
+STATIC_KEYS_FILE = "keys-static.json"
+
+
+def _without_seed_placeholders(keys: dict) -> dict:
+    """keys without the seed placeholder of a whole-secret read (.Data.data | toJson). The template names no field
+    there, so the static render has only the seed field, and its real leaves exist only after the Vault read. The
+    real gate checks those leaves before the full table (spec section 8, step 5)."""
+    seed = "#" + PLACEHOLDER_FIELD
+
+    def is_seed(path, entry) -> bool:
+        return path == PLACEHOLDER_FIELD and str((entry or {}).get("ref") or "").endswith(seed)
+
+    files = {group: {path: entry for path, entry in paths.items() if not is_seed(path, entry)}
+             for group, paths in keys["files"].items()}
+    return dict(keys, files={group: paths for group, paths in files.items() if paths})
+
+
 def write(work_dir: str, render_dir: str, keys_path: str, static_keys_path: str = "") -> str:
     """Write the files of each app, /render/secrets.list, and the keys file. Return a counts line. A real render
     passes the approved static keys file, so a key keeps the vault source that the static render gave it."""
@@ -512,6 +529,8 @@ def write(work_dir: str, render_dir: str, keys_path: str, static_keys_path: str 
                             key=lambda pair: -len(pair[1]))
         keys = flatten_manifests(load_json(os.path.join(app_work, "manifests.json"), []), _key_entry_for(vault_values), env)
         keys = _static_vault_sources(keys, static_all.get(app) or {})
+        if os.path.basename(keys_path) == STATIC_KEYS_FILE:
+            keys = _without_seed_placeholders(keys)
         # value-list.tpl names each path of static_values in prepare, so its keys are every path the render reads
         all_keys[app] = dict(_redacted_keys(keys, redactable),
                              short_secret_fields=sorted(ref for ref, value in vault_values if len(value) < MIN_SECRET_LENGTH),

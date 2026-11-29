@@ -579,4 +579,11 @@ assert "static: the render.values hint follows" \
   '[[ "$step_out" == *"stack-render: worker-a: hint: a nil values key usually means a missing render.values entry, for example image.tag"* ]]'
 assert "static: the render step is called in static mode" \
   'grep -q "render_in_container.sh render /render/.work/dev-token static$" "$docker_log"'
+# seed_placeholder_kept: the file groups of static keys after the seed filter, as JSON
+seed_placeholder_kept() { python3 -I -c 'import json, sys; sys.path.insert(0, sys.argv[1]); from stack_render import _without_seed_placeholders as f
+keys = {"files": {"sa/sa.json": {"placeholder": {"source": "vault", "ref": "vault:secret/acme/sa#placeholder", "markers": ["vault"]}},
+                  "cfg/config.yaml": {"placeholder": {"source": "literal", "ref": None, "markers": []}}}, "env": {}}
+print(json.dumps(sorted(f(keys)["files"])))' "$(dirname "$render_py")"; }
+assert "the static keys drop the seed placeholder of a whole-secret read, and keep a literal key named placeholder" \
+  '[ "$(seed_placeholder_kept)" = "[\"cfg/config.yaml\"]" ]'
 finish
