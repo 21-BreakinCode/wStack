@@ -90,10 +90,6 @@ remove_stack() {
 }
 
 plan_file="$state_dir/plan.json"
-# The status of plan.json, or empty for a missing or unreadable file.
-plan_status_of_stack() {
-  python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("status") or "")' "$plan_file" 2>/dev/null || true
-}
 down_stack() {
   local failed=0
   read_compose_env
@@ -114,7 +110,10 @@ if [ "$mode" = forget ]; then
     echo "stack-up: run stack-hooks.sh uninstall $stack_id first"
     exit 4
   fi
-  if [ "$(plan_status_of_stack)" = up ]; then down_stack || exit 1; fi
+  # The removal runs whatever plan.json says (ruling R147): a failed --down leaves status down with the holder and the
+  # render volume still in Docker. It skips mark, because plan.json may be missing and the folder goes next.
+  read_compose_env
+  remove_stack || exit 1
   python3 "$stack_dir/stack_state.py" index-remove "$stack_id"
   python3 "$stack_dir/stack_state.py" forget "$stack_id"
   echo "stack-up: stack $stack_id is forgotten"

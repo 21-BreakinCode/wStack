@@ -351,6 +351,14 @@ echo '{"status": "up"}' > "$HOME/.wstack/stacks/forget-c-3/plan.json"
 FAKE_DOCKER_FAIL=down run_up forget-c-3 --forget
 assert "R135: a failed --down stops --forget with exit 1 and deletes nothing" \
   '[ "$status" = 1 ] && [ -d "$HOME/.wstack/stacks/forget-c-3" ]'
+echo '{"status": "down"}' > "$HOME/.wstack/stacks/forget-c-3/plan.json"  # what the old --down left after a failure
+run_up forget-c-3 --forget
+assert "R147: a second --forget removes the holder and the render volume, whatever plan.json says" \
+  '[ "$status" = 0 ] && logged "docker rm -f wstack-forget-c-3-holder" && logged "volume rm wstack-forget-c-3-render" && [ ! -e "$HOME/.wstack/stacks/forget-c-3" ]'
+mkdir -p "$HOME/.wstack/stacks/forget-d-4"
+run_up forget-d-4 --forget
+assert "R147: --forget with no plan.json still removes the holder and the render volume" \
+  '[ "$status" = 0 ] && logged "docker rm -f wstack-forget-d-4-holder" && logged "volume rm wstack-forget-d-4-render" && [ ! -e "$HOME/.wstack/stacks/forget-d-4" ]'
 run_up "../$stack_id" --forget
 assert "R136: a stack id with a path part exits 2" '[ "$status" = 2 ]'
 
