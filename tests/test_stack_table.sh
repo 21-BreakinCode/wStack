@@ -108,6 +108,13 @@ elif change == "vault-paths":
     vault_paths = vault_paths + ["secret/acme/more"]
 elif change == "catalog":
     catalog = dict(catalog, stub=["canned responses", "no latency"])
+elif change == "no-cdn-catalog":
+    catalog = {kind: gaps for kind, gaps in catalog.items() if kind != "cdn"}
+elif change in ("cdn", "cdn-swap"):
+    slices["worker-a"]["stack"]["cdn"] = {"bucket": "example-bucket"}
+    if change == "cdn-swap":
+        keys["worker-a"]["env"]["PUBLIC_HOST"] = {"source": "literal", "ref": None, "markers": ["host"]}
+        slices["worker-a"]["stack"]["keys"]["env"]["PUBLIC_HOST"] = {"swap": "${WSTACK_CDN_HOST}"}
 
 if command == "md":
     print(render_md(build_rows(plan, keys, slices, catalog, deny_list, vault_paths, infra_images)), end="")
@@ -214,6 +221,15 @@ assert "hash input 4: a compose image, an infra image, and a registry host" \
 assert "hash input 6: the deny list" 'hash_changes deny-list'
 assert "hash input 9: the Vault paths" 'hash_changes vault-paths'
 assert "hash input 10: the gap catalog" 'hash_changes catalog'
+assert "the cdn gap entry does not change the hash of a stack with no cdn" '[ "$(drv hash no-cdn-catalog)" = "$base_hash" ]'
+assert "a slice cdn entry changes the hash" 'hash_changes cdn'
+python_pin="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["python"])' "$stack_dir/images.json")"
+cdn_gaps="no edge cache; no signed URLs; no custom headers or CORS rules from the real CDN; self-signed CA"
+assert "a slice cdn entry gives a replaced cdn row with the cdn gaps" \
+  'drv md cdn | grep -qxF "| worker-a | cdn: bucket example-bucket | replaced | cdn service (wstack-tools on $python_pin) | $cdn_gaps |"'
+assert "a swap to \${WSTACK_CDN_HOST} names the cdn and its pinned image, with the cdn gaps" \
+  'drv md cdn-swap | grep -qxF "| worker-a | env: PUBLIC_HOST (literal) | replaced | \${WSTACK_CDN_HOST} (cdn, $python_pin) | $cdn_gaps |"'
+assert "no slice cdn entry gives no cdn row" '! drv md none | grep -qF "cdn"'
 assert "a new commit sha in a tree does not change the hash" '[ "$(drv hash tree-sha)" = "$base_hash" ]'
 
 echo "== write and sha CLI"

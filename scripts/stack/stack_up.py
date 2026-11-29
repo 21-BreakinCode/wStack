@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from stack_compose import (compose_names, corefile, duplicate_services, infra_compose,  # noqa: E402
+from stack_compose import (cdn_bucket, compose_names, corefile, duplicate_services, infra_compose,  # noqa: E402
                            recorder_ports, service_env, slice_compose)
 from stack_coverage import current_tree_ids  # noqa: E402
 from stack_gate import classify  # noqa: E402
@@ -115,6 +115,7 @@ def _check_lines(stack_id: str, plan: dict, keys: dict, slices: dict):
     infra_images = load_json(os.path.join(STACK_DIR, "images.json"), {})
     rows = build_rows(plan, keys, slices, catalog, _deny_list(plan, slices), _vault_paths(keys), infra_images)
     yield _table_lines(stack_id, rows)
+    cdn_bucket(slices)  # two different buckets stop here with a ValueError line
     yield duplicate_services(slices)
     yield _credential_lines(rows)
     yield _render_lines(stack_id)
@@ -164,7 +165,7 @@ def files(stack_id: str) -> int:
     if bad_names:
         raise ValueError(f"compose.yml: a secret environment is not a variable name: {', '.join(bad_names)}")
     edges = plan.get("edges") or []
-    ports = recorder_ports(edges, slices)
+    ports, cdn = recorder_ports(edges, slices), bool(cdn_bucket(slices))
     os.makedirs(os.path.join(folder, "resolver"), exist_ok=True)
     Path(folder, "resolver", "Corefile").write_text(corefile(_deny_list(plan, slices)), encoding="utf-8")
     compose_dir = os.path.join(folder, "compose")
@@ -172,11 +173,11 @@ def files(stack_id: str) -> int:
     images = load_json(os.path.join(STACK_DIR, "images.json"), {})
     write_json_atomic(os.path.join(compose_dir, "infra.json"), infra_compose(plan, images, edges, slices))
     for app, compose in composes.items():
-        variables = service_env(plan, app, ports)
+        variables = service_env(plan, app, ports, cdn)
         services = {name: {**service, "environment": {**_environment_map(service.get("environment")), **variables}}
                     for name, service in compose["services"].items()}
         write_json_atomic(os.path.join(compose_dir, f"{app}.json"), {**compose, "services": services})
-    shared = {name: value for name, value in service_env(plan, "", ports).items() if not name.startswith(URL_PREFIX)}
+    shared = {name: value for name, value in service_env(plan, "", ports, cdn).items() if not name.startswith(URL_PREFIX)}
     Path(compose_dir, "env").write_text("".join(f"{name}={value}\n" for name, value in sorted(shared.items())),
                                         encoding="utf-8")
     Path(compose_dir, "secret-env-names").write_text("".join(f"{name}\n" for name in secret_env_names),

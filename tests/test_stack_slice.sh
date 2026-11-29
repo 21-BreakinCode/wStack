@@ -92,6 +92,21 @@ assert "outside as a list of app names passes" '[ "$(echo "$outside_cases" | sed
 assert "outside as a string gives one error" '[ "$(echo "$outside_cases" | sed -n 2p)" = "1 outside not a list of app names" ]'
 assert "outside with a number gives one error" '[ "$(echo "$outside_cases" | sed -n 3p)" = "1 outside not a list of app names" ]'
 
+cdn_cases="$(PYTHONPATH="$repo_root/scripts/stack" python3 - "$fixture_dir/vault/01Project/Acme/Services/worker-a/stack" <<'PY4'
+import sys
+from stack_slice import lint
+slice_dir = sys.argv[1]
+compose = {"services": {"api": {"build": "."}}}
+for cdn in ({"bucket": "example-bucket"}, "example-bucket", {"bucket": "Bad Bucket"}, {}):
+    errors = lint(slice_dir, compose, {"env_source": {"app": "env-repo"}, "cdn": cdn}, {"env-repo"})
+    print(len(errors), errors[0].split(": ")[1] if errors else "-")
+PY4
+)"
+assert "cdn with a bucket name passes" '[ "$(echo "$cdn_cases" | sed -n 1p)" = "0 -" ]'
+assert "cdn as a string gives one error" '[ "$(echo "$cdn_cases" | sed -n 2p)" = "1 cdn not a bucket mapping" ]'
+assert "cdn with a bad bucket name gives one error" '[ "$(echo "$cdn_cases" | sed -n 3p)" = "1 cdn not a bucket mapping" ]'
+assert "cdn with no bucket gives one error" '[ "$(echo "$cdn_cases" | sed -n 4p)" = "1 cdn not a bucket mapping" ]'
+
 bad_call_status=0
 python3 "$slice_py" >/dev/null 2>&1 || bad_call_status=$?
 assert "bad call exits 2" '[ "$bad_call_status" = 2 ]'

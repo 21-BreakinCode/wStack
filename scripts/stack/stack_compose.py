@@ -12,10 +12,11 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stack_state import STACK_ID, state_dir  # noqa: E402
+from stack_slice import CDN_BUCKET  # noqa: E402
 from stack_table import app_variable  # noqa: E402
 
 STACK_DIR = os.path.dirname(os.path.abspath(__file__))
-INFRA_SERVICES = ("pubsub", "gcs", "resolver", "recorder", "tools")
+INFRA_SERVICES = ("pubsub", "gcs", "resolver", "recorder", "tools", "cdn")  # cdn starts only when a slice declares it
 LOCAL_PROJECT = "wstack-local"
 PUBSUB_PORT, GCS_PORT = 8085, 4443
 STUB_PORT, FIRST_EDGE_PORT = 18000, 18001
@@ -30,6 +31,7 @@ RESOLVER_IP = "${WSTACK_RESOLVER_IP}"  # stack-up.sh sets it after it reads the 
 APP_LABEL = "wstack.app"
 DENY_HOST = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*")
 LOCAL_HOST_IP = "127.0.0.1"  # ruling R162: no published port is reachable from the network
+CDN_HOST, CDN_PORT, CDN_DIR = "cdn", 443, "/render/cdn"
 
 
 def local_port(port):
@@ -103,13 +105,30 @@ def recorder_ports(edges: list, slices: dict) -> dict:
             **{f"{source}->{target}": STUB_PORT for source, target in stub_edges}}
 
 
-def service_env(plan: dict, app: str, ports: dict) -> dict:
+def cdn_bucket(slices: dict):
+    """The bucket that the cdn service serves: the cdn.bucket of each slice that declares cdn, or None when no slice
+    does. A malformed cdn entry or two different buckets is a ValueError with one line."""
+    buckets = {app: ((slice_ or {}).get("stack") or {}).get("cdn") for app, slice_ in sorted(slices.items())}
+    buckets = {app: cdn for app, cdn in buckets.items() if cdn is not None}
+    bad = [app for app, cdn in buckets.items()
+           if not (isinstance(cdn, dict) and CDN_BUCKET.fullmatch(str(cdn.get("bucket") or "")))]
+    if bad:
+        raise ValueError(f"stack.yaml: cdn needs a bucket name: {', '.join(bad)}")
+    named = {app: cdn["bucket"] for app, cdn in buckets.items()}
+    if len(set(named.values())) > 1:
+        raise ValueError("stack.yaml: slices declare different cdn buckets: "
+                         + ", ".join(f"{app} ({bucket})" for app, bucket in named.items()))
+    return next(iter(named.values()), None)
+
+
+def service_env(plan: dict, app: str, ports: dict, cdn: bool = False) -> dict:
     """The WSTACK_* variables of spec section 4 for the services of one app. WSTACK_URL_<TO> is the recorder
-    listener of a real edge from this app, or the stub route of a stub edge. A real edge with no listener has none."""
+    listener of a real edge from this app, or the stub route of a stub edge. A real edge with no listener has none.
+    WSTACK_CDN_HOST is there only when cdn is true, so a swap to it fails in a stack with no cdn service."""
     names = compose_names(plan["stack_id"])
     variables = {"WSTACK_NETWORK": names["network"], "WSTACK_PROJECT": LOCAL_PROJECT,
                  "WSTACK_PUBSUB_HOST": f"pubsub:{PUBSUB_PORT}", "WSTACK_GCS_HOST": f"gcs:{GCS_PORT}",
-                 "WSTACK_RENDER_VOLUME": names["volume"]}
+                 "WSTACK_RENDER_VOLUME": names["volume"], **({"WSTACK_CDN_HOST": CDN_HOST} if cdn else {})}
     trees = {f"WSTACK_TREE_{app_variable(name)}": service["chosen_tree"]
              for name, service in (plan.get("services") or {}).items() if (service or {}).get("chosen_tree")}
     urls = {}
@@ -162,6 +181,17 @@ def infra_compose(plan: dict, images: dict, edges: list, slices: dict) -> dict:
         "tools": {"image": names["tools_image"], "command": ["sleep", "infinity"],
                   "volumes": [f"{volume}:/render", _read_only_bind(STACK_DIR, "/scripts")]},  # the tap (R63)
     }
+    bucket = cdn_bucket(slices)
+    if bucket:
+        # The CA key stays in a temp folder inside this container. Healthy once the bundle exists, so the slice
+        # services start after it and find /render/cdn/ca-bundle.pem.
+        services = {**services, "cdn": {
+            "image": names["tools_image"],
+            "command": ["python3", "/scripts/stack_cdn.py", "--upstream", f"http://gcs:{GCS_PORT}", "--bucket", bucket,
+                        "--host", CDN_HOST, "--port", str(CDN_PORT), "--out", CDN_DIR],
+            "volumes": [f"{volume}:/render", _read_only_bind(STACK_DIR, "/scripts")],
+            "healthcheck": {"test": ["CMD", "test", "-s", f"{CDN_DIR}/ca-bundle.pem"], "interval": "1s",
+                            "retries": 60}}}
     return {**_project_keys(names), "services": services}
 
 
