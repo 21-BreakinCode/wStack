@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.1 - 2026-11-29
+
+- **docs:** `skills/build-stack/slice.md` explains how to write a stack slice: the layout, the `stack.yaml` keys, how the containers read the rendered configuration, stubs, features, and the org deny list. `/wstack:build-stack` names it when a slice is missing or fails the lint.
+
 ## 0.13.0 - 2026-11-29
 
 - **feat:** `/wstack:build-stack` builds a local stack of a service and its contract neighbors in Docker. It uses the real development configuration in a tmpfs volume, emulators, and stubs, and asks once for each tree and substitution table.
