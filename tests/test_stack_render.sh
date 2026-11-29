@@ -68,10 +68,10 @@ assert "render.values become a nested override file" \
 assert "an app without render.values gets an empty override file" '[ "$(cat "$prep/worker-b/overrides.json")" = "{}" ]'
 assert "value list reads every path of the app as a whole map" \
   'grep -qF "\"secret/acme/chat\": {{ with secret \"secret/acme/chat\" }}{{ .Data.data | toJSON }}" "$prep/worker-a/value-list.tpl" && grep -qF "secret/acme/worker-a/storage" "$prep/worker-a/value-list.tpl"'
-assert "seed puts each field marker as its placeholder" \
-  'grep -qF "vault kv put secret/acme/worker-a/storage '"'"'bucket=vault:secret/acme/worker-a/storage#bucket'"'"' '"'"'project=vault:secret/acme/worker-a/storage#project'"'"'" "$prep/seed.sh"'
+assert "seed puts each field marker as its placeholder, as JSON on stdin" \
+  'grep -qF "{\"bucket\": \"vault:secret/acme/worker-a/storage#bucket\", \"project\": \"vault:secret/acme/worker-a/storage#project\"}'"'"' | vault kv put secret/acme/worker-a/storage - >/dev/null" "$prep/seed.sh"'
 assert "seed merges the fields of a path read by two apps into one put" \
-  '[ "$(grep -c "kv put secret/acme/chat " "$prep/seed.sh")" = 1 ] && grep -qF "'"'"'token=vault:secret/acme/chat#token'"'"' '"'"'webhook=vault:secret/acme/chat#webhook'"'"'" "$prep/seed.sh"'
+  '[ "$(grep -c "kv put secret/acme/chat " "$prep/seed.sh")" = 1 ] && grep -qF "{\"token\": \"vault:secret/acme/chat#token\", \"webhook\": \"vault:secret/acme/chat#webhook\"}" "$prep/seed.sh"'
 
 echo "== prepare refuses a bad slice with exit 2 and a clear line"
 # prepare_fails <label> <expected stderr text> <plan env tree>: worker-a uses $bad_stack
@@ -162,6 +162,12 @@ bad_template "the bare dot in a with secret block is refused" "$only_kv2" \
   'x: {{ with secret (print "kv1/acme/one") }}{{ . | toJSON }}{{ end }}'
 bad_template "range .Data.data is refused" "$only_kv2" \
   'x: {{ with secret (print "secret/acme/one") }}{{ range .Data.data }}{{ . }}{{ end }}{{ end }}'
+bad_template "the bare dot in the else branch of a range over a field is refused" "$only_kv2" \
+  'x: {{ with secret (print "secret/acme/one") }}{{ range .Data.data.ids }}{{ . }}{{ else }}{{ . }}{{ end }}{{ end }}'
+bad_template "a field of an item of a range over a field is refused" "$only_kv2" \
+  'x: {{ with secret (print "secret/acme/one") }}{{ range .Data.data.ids }}{{ .name }}{{ end }}{{ end }}'
+bad_template "a range over a field not directly inside the with secret block is refused" "$only_kv2" \
+  'x: {{ with secret (print "secret/acme/one") }}{{ if true }}{{ range .Data.data.ids }}{{ . }}{{ end }}{{ end }}{{ end }}'
 bad_template ".Data alone is refused" "$only_kv2" \
   'x: {{ with secret (print "secret/acme/one") }}{{ .Data }}{{ end }}'
 bad_template "a field below .Data.data.<field> is refused" "$only_kv2" \
@@ -181,6 +187,13 @@ whole_map_passes "a whole-map read .Data.data | toJson passes" \
   'x: {{ with secret (print "secret/acme/one") }}{{ .Data.data | toJson }}{{ end }}'
 whole_map_passes "a whole-map read .Data.data | toJson | b64enc passes" \
   'x: {{ with secret (print "secret/acme/one") }}{{ .Data.data | toJson | b64enc }}{{ end }}'
+whole_map_passes "a range over a list field with a bare dot item passes" \
+  "$(printf '%s\n' 'ids:' '  {{- with secret (print "secret/acme/worker-a/blocklist") }}' '  {{- range .Data.data.product_ids }}' \
+    '  - "{{ . }}"' '  {{- end }}' '  {{- end }}')"
+list_prep="$work_dir/list-prep"
+python3 "$render_py" prepare "$work_dir/whole-plan.json" "$list_prep" >/dev/null
+assert "seed gives a range field a list of one field marker" \
+  'grep -qF "{\"product_ids\": [\"vault:secret/acme/worker-a/blocklist#product_ids\"]}" "$list_prep/seed.sh"'
 # rename_fails <target>: render.functions maps readIt to <target>
 rename_fails() {
   printf '%s\n' 'x: {{ with readIt (print "secret/acme/one") }}{{ .Data.data.x }}{{ end }}' > "$env_tree/packages/worker-a/bad.tpl"
@@ -200,6 +213,7 @@ cert_line_one="cert-one-$(random_hex)"
 cert_line_two="cert-two-$(random_hex)"
 object_leaf="object-leaf-$(random_hex)"
 string_leaf="string-leaf-$(random_hex)"
+list_item="list-item-$(random_hex)"
 render_dir="$work_dir/render"
 cron_token="made-up-cron-$(random_hex)"
 mkdir -p "$render_dir/.work/worker-a" "$render_dir/.work/worker-b" "$work_dir/write-in"
@@ -217,9 +231,9 @@ for name, data in (("manifests.raw.json", [deployment, cron_job]), ("manifests.j
     json.dump(data, open(f"{out}/{name}", "w"))' "$render_dir/.work/worker-b" "$cron_token"
 # Raw and parsed manifests as the yq step writes them, and the value list as consul-template writes it.
 python3 - "$render_dir/.work/worker-a" "$bucket_value" "$token_value" "$cert_line_one" "$cert_line_two" \
-  "$object_leaf" "$string_leaf" <<'PY'
+  "$object_leaf" "$string_leaf" "$list_item" <<'PY'
 import base64, json, sys
-out, bucket, token, cert_one, cert_two, object_leaf, string_leaf = sys.argv[1:8]
+out, bucket, token, cert_one, cert_two, object_leaf, string_leaf, list_item = sys.argv[1:9]
 config_text = f"storage:\n  bucket: {bucket}\n  project: p-1\n  {bucket}: keyed\n  dsn: postgres://u:{token}@db/x\narchive:\n  bucket: acme-archive-dev\n"
 config_map = {"storage": {"bucket": bucket, "project": "p-1", bucket: "keyed", "dsn": f"postgres://u:{token}@db/x"},
               "archive": {"bucket": "acme-archive-dev"}}
@@ -232,7 +246,7 @@ parsed = [{"kind": "ConfigMap", "metadata": {"name": "worker-config"}, "data": {
 value_list = {"secret/acme/worker-a/storage": {"bucket": bucket, "project": "p-1"},
               "secret/acme/chat": {"token": token, "cert": f"{cert_one}\n{cert_two}\n",
                                    "cfg": {"db": {"password": object_leaf}, "port": 5432},
-                                   "sa": json.dumps({"key": string_leaf})}}
+                                   "sa": json.dumps({"key": string_leaf}), "ids": [list_item, "short"]}}
 for name, data in (("manifests.raw.json", raw), ("manifests.json", parsed), ("value-list.json", value_list)):
     json.dump(data, open(f"{out}/{name}", "w"))
 PY
@@ -307,6 +321,14 @@ assert "secrets.list holds a leaf of a JSON object field" \
   'grep -qxF "$(printf "%s\t%s" "vault:secret/acme/chat#cfg" "$object_leaf")" "$render_dir/secrets.list"'
 assert "secrets.list holds a leaf of a string field that holds JSON" \
   'grep -qxF "$(printf "%s\t%s" "vault:secret/acme/chat#sa" "$string_leaf")" "$render_dir/secrets.list"'
+assert "secrets.list holds an item of a list field under the field ref" \
+  'grep -qxF "$(printf "%s\t%s" "vault:secret/acme/chat#ids" "$list_item")" "$render_dir/secrets.list"'
+# static_list_ref <key value>: the ref that the gate gives a key, against a static value list with a list field
+static_list_ref() { python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from stack_render import _key_entry_for, _vault_values
+key_entry = _key_entry_for(_vault_values({"secret/acme/one": {"ids": ["vault:secret/acme/one#ids"]}}))
+print(key_entry(sys.argv[2], "blocklist.ids[0]")["ref"])' "$repo_root/scripts/stack" "$1"; }
+assert "the gate marks a static list item key as a Vault value of its field" \
+  '[ "$(static_list_ref "vault:secret/acme/one#ids")" = "vault:secret/acme/one#ids" ]'
 compact_line="$(printf 'vault:secret/acme/chat#cfg\t{"db":{"password":"%s"},"port":5432}' "$object_leaf")"
 assert "secrets.list holds the compact JSON form of an object field, keys sorted as Go writes them" \
   'grep -qxF "$compact_line" "$render_dir/secrets.list"'

@@ -48,6 +48,14 @@ assert "a stray end is unsupported" \
   '[ "$(unsupported_of "{{ end }}")" = "$expected_end" ]'
 assert "a repeated path merges its fields" \
   '[ "$(vault_of "$repeated_path_tpl")" = "$expected_merged" ]'
+range_tpl='ids:{{ with secret (print "p/a") }}{{ range .Data.data.ids }}
+  - "{{ . }}"{{ end }}{{ end }}'
+assert "a range over a field lists the field with a [] suffix" \
+  '[ "$(vault_of "$range_tpl")" = "[[\"p/a\", [\"ids[]\"]]]" ]'
+assert "a range over a field renders one item that holds the field marker" \
+  '[ "$(text_of "$range_tpl")" = "$(printf "ids:\n  - \"vault:p/a#ids\"")" ]'
+assert "a range over a field is not unsupported" \
+  '[ "$(unsupported_of "$range_tpl")" = "[]" ]'
 
 echo "== apply_render_map"
 assert "renames a function inside an action" \

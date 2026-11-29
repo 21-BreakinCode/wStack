@@ -22,6 +22,7 @@ secret_bucket="made-up-bucket-$(random_hex)"
 secret_token="made-up-token-$(random_hex)"
 secret_leaf="made-up-leaf-$(random_hex)" # inside a JSON object field
 short_project="p-${run_id:0:3}"
+secret_item="made-up-item-$(random_hex)" # an item of a list field
 volume="wstack-$stack_id-render"
 holder="wstack-$stack_id-holder"
 
@@ -52,7 +53,7 @@ docker run --rm --label "$test_label" -e VAULT_ADDR -e "VAULT_TOKEN=$root_token"
   || { echo "FAIL: VAULT_ADDR does not reach this test's dev Vault"; exit 1; }
 vault_cli kv put secret/acme/worker-a/storage "bucket=$secret_bucket" "project=$short_project" >/dev/null
 # a lone - makes vault kv put read the whole data map as JSON from stdin, so cfg is a JSON object
-printf '{"token": "%s", "cfg": {"db": {"password": "%s"}}}' "$secret_token" "$secret_leaf" \
+printf '{"token": "%s", "cfg": {"db": {"password": "%s"}}, "ids": ["%s", "short"]}' "$secret_token" "$secret_leaf" "$secret_item" \
   | docker exec -i -e VAULT_ADDR=http://127.0.0.1:8200 -e "VAULT_TOKEN=$root_token" "$vault_name" vault kv put secret/acme/chat - >/dev/null
 render_tokens="$work_dir/render-tokens" # outside HOME, for the leak check of the command output
 new_render_token() { vault_cli token create -ttl=15m -field=token > "$HOME/.vault-token"; { cat "$HOME/.vault-token"; echo; } >> "$render_tokens"; }
@@ -194,8 +195,29 @@ assert "a <no value> line exits 1 with template error and names the template fil
 assert "a <no value> line leaves no volume" '! volume_exists'
 cp "$work_dir/values.orig" "$values_tpl"
 
+echo "== a range over a list field"
+printf '%s\n' 'ids:' '  {{- with secret (print "secret/acme/chat") }}' '  {{- range .Data.data.ids }}' '  - "{{ . }}"' \
+  '  {{- end }}' '  {{- end }}' >> "$values_tpl"
+printf '%s\n' 'apiVersion: v1' 'kind: ConfigMap' 'metadata:' '  name: worker-ids' 'data:' '  ids.yaml: |' \
+  '{{ toYaml .Values.ids | indent 4 }}' > "$env_tree/packages/worker-a/templates/ids.yaml"
+# list_sources <keys file>: "<path> <source> <ref>" per key of the worker-ids/ids.yaml group
+list_sources() { python3 -c 'import json, sys
+for path, entry in sorted(json.load(open(sys.argv[1]))["worker-a"]["files"]["worker-ids/ids.yaml"].items()):
+    print(path, entry["source"], entry["ref"])' "$1"; }
+approve_static_table
+assert "a static render gives one list item, marked as a Vault value of its field" \
+  '[ "$(list_sources "$state_dir/keys-static.json")" = "[0] vault vault:secret/acme/chat#ids" ]'
+render
+# an item under MIN_SECRET_LENGTH is not in the value texts, as a short leaf of an object field is not
+assert "a real render lists each item; an item of 8 or more characters is a Vault value of its field" \
+  '[ "$status" = 0 ] && [ "$(list_sources "$state_dir/keys.json")" = "$(printf "[0] vault vault:secret/acme/chat#ids\n[1] literal None")" ]'
+assert "secrets.list holds a list item under its field ref" \
+  'in_holder grep -qxF "$(printf "vault:secret/acme/chat#ids\t%s" "$secret_item")" /render/secrets.list'
+cp "$work_dir/values.orig" "$values_tpl"
+rm "$env_tree/packages/worker-a/templates/ids.yaml"
+
 echo "== leak check"
-secret_forms=("$secret_bucket" "$secret_token" "$secret_leaf" "$(printf %s "$secret_bucket" | base64)"
+secret_forms=("$secret_bucket" "$secret_token" "$secret_leaf" "$secret_item" "$(printf %s "$secret_bucket" | base64)"
   "$(printf %s "$secret_token" | base64)" "$(printf %s "$secret_leaf" | base64)")
 for form in "${secret_forms[@]}"; do
   assert "no secret form in the temp HOME" '! grep -rqF -- "$form" "$HOME"'

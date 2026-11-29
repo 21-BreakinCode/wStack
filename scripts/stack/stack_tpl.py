@@ -10,6 +10,8 @@ ACTION = re.compile(r"\{\{(?P<left>- )?(?P<body>.*?)(?P<right> -)?\}\}", re.S)
 # no backslash in the path: Go reads an escape such as \x2f as another character than the text shows
 WITH_SECRET = re.compile(r'with secret \(print "(?P<path>[^"\\]+)"\)')
 DATA_FIELD = re.compile(r"\.Data\.data\.(?P<field>[A-Za-z0-9_]+)")
+RANGE_FIELD = re.compile(r"range \.Data\.data\.(?P<field>[A-Za-z0-9_]+)")
+LIST_SUFFIX = "[]"  # a field read by RANGE_FIELD: the seed gives it a list
 VAULT_MARKER_PREFIX = "vault:"
 BLOCK_KEYWORDS = {"if", "range", "with", "define", "block"}
 
@@ -17,12 +19,14 @@ BLOCK_KEYWORDS = {"if", "range", "with", "define", "block"}
 def static_values(tpl_text: str) -> tuple[str, list[tuple[str, list[str]]], list[str]]:
     """Return (values text with vault markers, [(vault path, fields)], unsupported actions).
 
-    Supported actions: with secret (print "P"), .Data.data.F, and end. Other actions stay in the
-    text and are listed by their first word."""
+    Supported actions: with secret (print "P"), .Data.data.F, range .Data.data.F with . inside it (the field is
+    listed as F[] and the range renders one item), and end. Other actions stay in the text and are listed by
+    their first word."""
     out_parts: list[str] = []
     fields_by_path: dict[str, list[str]] = {}
     unsupported: list[str] = []
     open_path = None
+    range_field = None  # the field of an open range .Data.data.F inside the open with secret block
     unsupported_block_depth = 0  # open if, range, or other blocks, so their end is not flagged twice
     cursor = 0
     trim_next = False
@@ -44,10 +48,19 @@ def static_values(tpl_text: str) -> tuple[str, list[tuple[str, list[str]]], list
         body = action.group("body").strip()
         with_secret = WITH_SECRET.fullmatch(body)
         data_field = DATA_FIELD.fullmatch(body)
-        if with_secret and open_path is None:
+        range_read = RANGE_FIELD.fullmatch(body)
+        if range_read and open_path is not None and range_field is None:
+            range_field = range_read.group("field")
+            if range_field + LIST_SUFFIX not in fields_by_path[open_path]:
+                fields_by_path[open_path].append(range_field + LIST_SUFFIX)
+        elif body == "." and range_field is not None:
+            out_parts.append(f"{VAULT_MARKER_PREFIX}{open_path}#{range_field}")
+        elif body == "end" and range_field is not None:
+            range_field = None
+        elif with_secret and open_path is None:
             open_path = with_secret.group("path")
             fields_by_path.setdefault(open_path, [])
-        elif data_field and open_path is not None:
+        elif data_field and open_path is not None and range_field is None:
             field = data_field.group("field")
             if field not in fields_by_path[open_path]:
                 fields_by_path[open_path].append(field)

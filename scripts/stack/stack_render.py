@@ -17,8 +17,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stack_gate import markers_for  # noqa: E402
 from stack_plan import _yaml_json  # noqa: E402
 from stack_state import load_json, write_json_atomic  # noqa: E402
-from stack_tpl import (BLOCK_KEYWORDS, VAULT_MARKER_PREFIX, WITH_SECRET, apply_render_map,  # noqa: E402
-                       flatten_manifests, pod_spec, static_values)
+from stack_tpl import (BLOCK_KEYWORDS, LIST_SUFFIX, RANGE_FIELD, VAULT_MARKER_PREFIX, WITH_SECRET,  # noqa: E402
+                       apply_render_map, flatten_manifests, pod_spec, static_values)
 
 USAGE = """usage: stack_render.py prepare <plan.json> <work dir>
        stack_render.py write <work dir> <render dir> <keys file>"""
@@ -43,6 +43,7 @@ FORBIDDEN_WORD = re.compile(r"\b(file|plugin|writeToFile|executeTemplate|env)\b"
 SAFE_NAME = re.compile(r"[-._A-Za-z0-9]+")
 ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 PLACEHOLDER_FIELD = "placeholder"
+SECRET_RANGE = "secret-range"  # an open range .Data.data.<field> right inside a with secret block
 RENDER_PARTS = ("functions", "values", "data")
 
 
@@ -114,7 +115,7 @@ def _data_chains(tpl_text: str, actions: list):
 def _secret_data_refs(tpl_text: str, actions: list):
     """Yield the offset of each refused dot reference in the lexed actions: a .Data or $.Data reference other
     than .Data.data or .Data.data.<field> anywhere, and inside a with secret block any dot reference other than
-    those. The value list reads only .Data.data, so any other read of a secret would miss secrets.list. Comments and
+    those, except the bare dot inside a range .Data.data.<field> right in that block (a list item). The value list reads only .Data.data, so any other read of a secret would miss secrets.list. Comments and
     string literals are skipped."""
     open_blocks: list = []
     for body_start, body_end, _closed in actions:
@@ -123,9 +124,10 @@ def _secret_data_refs(tpl_text: str, actions: list):
             continue
         code = STRING_LITERAL.sub(lambda literal: " " * len(literal.group(0)), body)
         in_secret_block = "secret" in open_blocks
+        dot_is_list_item = open_blocks[-1:] == [SECRET_RANGE]
         for ref in DOT_REF.finditer(code):
             dollar, chain = ref.group(1), ref.group(2) or ""
-            if not dollar and KV2_FIELD.fullmatch(chain):
+            if not dollar and (KV2_FIELD.fullmatch(chain) or (dot_is_list_item and not chain)):
                 continue
             if chain.split(".")[0] == "Data" or (in_secret_block and not dollar):
                 yield body_start + ref.start()
@@ -133,6 +135,10 @@ def _secret_data_refs(tpl_text: str, actions: list):
         keyword = leading_word.group(1) if leading_word else ""
         if keyword == "end":
             open_blocks = open_blocks[:-1]
+        elif keyword == "else" and dot_is_list_item:
+            open_blocks = open_blocks[:-1] + ["range"]  # the else branch of a range sees the secret, not an item
+        elif keyword == "range" and open_blocks[-1:] == ["secret"] and RANGE_FIELD.fullmatch(body.strip()):
+            open_blocks = open_blocks + [SECRET_RANGE]
         elif keyword in BLOCK_KEYWORDS:
             open_blocks = open_blocks + ["secret" if WITH_SECRET.fullmatch(body.strip()) else keyword]
 
@@ -204,11 +210,16 @@ def value_list_template(paths: list) -> str:
 
 
 def seed_script(fields_by_path: dict) -> str:
-    """vault kv put lines that seed each field with its own marker, so the static render holds markers."""
+    """vault kv put lines that seed each field with its own marker, so the static render holds markers. A field
+    F[] (a range read) gets a list of one marker. The data map goes as JSON on stdin, so a list stays a list."""
     lines = ["set -e"]
     for path, fields in fields_by_path.items():
-        pairs = [f"{field}={VAULT_MARKER_PREFIX}{path}#{field}" for field in fields or [PLACEHOLDER_FIELD]]
-        lines.append(" ".join(["vault kv put"] + [shlex.quote(word) for word in [path] + pairs]) + " >/dev/null")
+        data = {}
+        for field in fields or [PLACEHOLDER_FIELD]:
+            name = field[:-len(LIST_SUFFIX)] if field.endswith(LIST_SUFFIX) else field
+            marker = f"{VAULT_MARKER_PREFIX}{path}#{name}"
+            data[name] = [marker] if field.endswith(LIST_SUFFIX) or isinstance(data.get(name), list) else marker
+        lines.append(f"printf '%s' {shlex.quote(json.dumps(data))} | vault kv put {shlex.quote(path)} - >/dev/null")
     return "\n".join(lines) + "\n"
 
 
