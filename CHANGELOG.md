@@ -4,10 +4,10 @@
 
 - **fix:** Report tables keep every cell after redaction, so report.html builds again.
 - **fix:** A Vault value that equals an app name, a service name, or a stub path no longer replaces those names in the evidence.
-- **fix:** A key that the static render shows as a template literal stays a literal in the real table, even when its value matches a Vault value.
+- **fix:** A key from template text stays a literal in the real table. Before, a matching Vault value made it a Vault key.
 - **fix:** The static gate skips the seed placeholder of a whole-secret read. The real gate checks the real leaves.
 - **fix:** A CMD of `sh -c` or `bash -c` counts as shell form in the command check.
-- **feat:** stack-build says when a tree on its default branch gets no pre-push hook.
+- **feat:** For a tree on its default branch, stack-build says that the tree gets no pre-push hook.
 
 ## 0.13.4 - 2026-11-29
 
