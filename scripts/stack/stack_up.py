@@ -206,7 +206,13 @@ def ports(stack_id: str, ps_text: str) -> int:
 
 def command_skips_image_cmd(image_config: dict, slice_service: dict):
     """The image CMD text when the slice command and entrypoint text lacks it, else None. A shell-form CMD is
-    ["/bin/sh", "-c", "<text>"]: its text is <text>. Whitespace runs collapse before the comparison."""
+    ["/bin/sh", "-c", "<text>"]: its text is <text>. Whitespace runs collapse before the comparison. A service with
+    the label wstack.cmd=own runs its own command on purpose, for example a worker or an init container."""
+    labels = slice_service.get("labels") or {}
+    if isinstance(labels, list):
+        labels = dict(str(label).partition("=")[::2] for label in labels)
+    if str(labels.get("wstack.cmd", "")) == "own":
+        return None
     cmd = image_config.get("Cmd") or []
     cmd_text = cmd[2] if cmd[:2] == ["/bin/sh", "-c"] and len(cmd) == 3 else " ".join(cmd)
     cmd_text = " ".join(cmd_text.split())

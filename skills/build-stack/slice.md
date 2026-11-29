@@ -79,7 +79,7 @@ services:
 ```
 
 - The rendered configuration is in the render volume, after the swaps. Each file is at `/render/<app>/files/<ConfigMap or Secret name>/<data key>`. The env vars are in `/render/<app>/env`, as `export NAME='value'` lines.
-- wStack does not put them into your container. Mount each file where the code reads it, with a `subpath` volume mount. Source the env file in the entrypoint, then start the service command of the Dockerfile. If the command or entrypoint does not hold the image CMD text, `stack-up` prints a warning that names the CMD. Copy the new CMD into the slice.
+- wStack does not put them into your container. Mount each file where the code reads it, with a `subpath` volume mount. Source the env file in the entrypoint, then start the service command of the Dockerfile. If the command or entrypoint does not hold the image CMD text, `stack-up` prints a warning that names the CMD. Copy the new CMD into the slice. A worker or init container that runs its own command on purpose gets the label `wstack.cmd: own`, and the warning skips it.
 
 - Build each service from `${WSTACK_TREE_<APP>}` with the repository's own Dockerfile. `<APP>` is the app name in upper case, with `_` for `-`.
 - Label each container `wstack.app: <app>`.
