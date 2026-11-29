@@ -127,7 +127,8 @@ if [ -n "$stack_id" ]; then
   echo "stack id: $stack_id"
   [ -n "$depth" ] || depth="$(plan_value depth)"
   if [ "$(plan_value status)" = up ]; then
-    holder_state="$(docker inspect -f '{{.State.Running}}' "wstack-$stack_id-holder" 2>/dev/null || true)"
+    holder="$(python3 "$stack_dir/stack_compose.py" names "$stack_id" | sed -n 's/^holder=//p')"
+    holder_state="$(docker inspect -f '{{.State.Running}}' "$holder" 2>/dev/null || true)"
     if [ "$holder_state" = true ] && python3 "$stack_dir/stack_report.py" stale "$stack_id" >/dev/null 2>&1; then
       add_tree_lines
       stop_for_approvals
