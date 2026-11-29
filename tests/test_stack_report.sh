@@ -374,10 +374,15 @@ printf '%s\n' 'env_source:' '  values: packages/worker-a/values.yml.tpl' 'keys:'
 printf '%s\n' 'bucket: "made-up-literal-bucket"' '{{ with secret "secret/worker-a" }}' \
   'token: {{ .Data.data.token }}' 'url: https://{{ .Data.data.host }}/v1' '{{ end }}' \
   > "$work_dir/env-repo/packages/worker-a/values.yml.tpl"
+printf '%s\n' 'services:' '  worker-a-api:' '    image: example/worker-a' '  example-cache:' '    image: example/cache' \
+  > "$public_org/Services/worker-a/stack/compose.yml"
+mkdir -p "$public_org/Services/worker-a/stack/stubs/example-service"
+echo '{}' > "$public_org/Services/worker-a/stack/stubs/example-service/search.json"
 python3 -I - "$public_state/plan.json" "$public_org" "$work_dir/env-repo" <<'PY'
 import json, sys
 path, org, env_tree = sys.argv[1:4]
 json.dump({"status": "up", "root": "worker-a", "services": {"worker-a": {"slice_dir": f"{org}/Services/worker-a/stack"}},
+           "edges": [{"from": "worker-a", "to": "example-billing", "class": "stub"}],
            "env_repo": {"app": "env-repo", "chosen_tree": env_tree}}, open(path, "w"))
 PY
 public_out="$(python3 "$stack_dir/stack_report.py" public-texts "$public_id")"
@@ -389,6 +394,11 @@ assert "public texts: a values template literal, with its quotes removed" 'grep 
 assert "public texts: no template action text, so a Vault read stays secret" '! grep -q "Data.data" <<< "$public_out"'
 assert "public texts: no comment line and no text under 8 characters" \
   '! grep -q "made-up deny list" <<< "$public_out" && ! grep -qxF swap <<< "$public_out"'
+assert "public texts: each app name of the plan, with the edge ends" \
+  'grep -qxF worker-a <<< "$public_out" && grep -qxF example-billing <<< "$public_out"'
+assert "public texts: each compose service name of the slices" \
+  'grep -qxF worker-a-api <<< "$public_out" && grep -qxF example-cache <<< "$public_out"'
+assert "public texts: each stub file path under stubs/" 'grep -qxF example-service/search.json <<< "$public_out"'
 
 echo "== ruling R150: --fresh-bundle"
 write_plan planned false  # each run stops at check 1 with exit 3, after the bundle step
