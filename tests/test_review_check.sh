@@ -46,6 +46,18 @@ status=0; bash "$script" counts "$review" >/dev/null 2>&1 || status=$?
 assert "counts: unknown kind exits 1" '[ "$status" = 1 ]'
 status=0; bash "$script" counts "$work_dir/none.md" >/dev/null 2>&1 || status=$?
 assert "counts: missing file exits 2" '[ "$status" = 2 ]'
+# RK7a: a heading that starts with ### F<n> but is not in the exact form counts as blocking
+for heading in '### F1 correctness blocking: yes' '### F1 correctness  blocking:yes' '### F1: correctness blocking:yes' \
+  '#### F1 correctness blocking:yes' '### F1 correctness blocking:yes (open)' '### F1 correctness'; do
+  make_review "$heading"$'\n- Where: a.sh:1' "$good_decisions" "$good_evidence"; make_page
+  err="$(bash "$script" counts "$review" 2>&1 >/dev/null)" || true
+  status=0; bash "$script" gate "$task_dir" >/dev/null 2>&1 || status=$?
+  assert "RK7a: '$heading' counts as blocking, names the heading, and fails the gate" \
+    '[ "$(fm_get "$review" blocking_findings)" = 1 ] && [[ "$err" == *"cannot read the heading"*"$heading"* ]] && [ "$status" = 1 ] && [ "$(fm_get "$review" result)" != pass ]'
+done
+printf -- '---\ntask_id: %s\nresult:\n---\n\n## Findings\n### F1 correctness blocking: yes\r\n' "$task_id" > "$review"
+bash "$script" counts "$review" >/dev/null 2>&1 || true
+assert "RK7a: a CRLF heading not in the exact form counts as blocking" '[ "$(fm_get "$review" blocking_findings)" = 1 ]'
 
 # gate: pass
 make_review "$no_findings" "$good_decisions" "$good_evidence"; make_page

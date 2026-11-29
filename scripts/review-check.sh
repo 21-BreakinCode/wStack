@@ -3,6 +3,7 @@
 # usage: review-check.sh counts <review.md>
 #          Counts the "### F<n> <kind> blocking:<yes|no>" headings and sets blocking_findings and non_blocking_findings.
 #          Exit 1: a blocking value disagrees with the kind table, or a kind is unknown. Nothing is set.
+#          A heading that starts with "### F<n>" in another form counts as blocking (RK7a).
 #        review-check.sh gate <task_dir> [--check-only]
 #          Needs: every "## Evidence" line has the result pass (the third field of "<check> → <file> → <result> → <link>",
 #          or the last field), 0 blocking findings (recounted), undo steps under "## Decisions", and
@@ -24,9 +25,14 @@ section_lines() {  # <file> <heading>: the non-blank lines under "## <heading>",
 }
 
 # Prints "<blocking> <non-blocking>" for review.md. A bad heading goes to stderr and the function returns 1.
+# Ruling RK7a: every heading that starts with "### F<n>" counts. One not in the exact form counts as blocking.
 count_findings() {  # <review.md>
   local blocking=0 non_blocking=0 id kind flag expected heading_failed=0
   while read -r id kind flag; do
+    if [ "$id" = unreadable ]; then
+      echo "review-check: cannot read the heading, so it counts as blocking: $kind $flag" >&2
+      blocking=$((blocking + 1)); continue
+    fi
     case "$kind" in
       spec-mismatch|correctness|security|contract-mismatch) expected="blocking:yes" ;;
       design|tests) expected="blocking:no" ;;
@@ -36,7 +42,12 @@ count_findings() {  # <review.md>
       echo "review-check: $id is kind $kind, which needs $expected, not $flag" >&2; heading_failed=1; continue
     fi
     if [ "$expected" = "blocking:yes" ]; then blocking=$((blocking + 1)); else non_blocking=$((non_blocking + 1)); fi
-  done < <(sed -n 's/\r$//; s/^### \(F[0-9][0-9]*\) \([^ ]*\) \(blocking:[^ ]*\)[ ]*$/\1 \2 \3/p' "$1")
+  done < <(sed -n 's/\r$//
+    t strip
+    :strip
+    s/^### \(F[0-9][0-9]*\) \([^ ]*\) \(blocking:[^ ]*\)[ ]*$/\1 \2 \3/p
+    t
+    s/^\(###[#]* *F[0-9].*\)$/unreadable \1/p' "$1")
   [ "$heading_failed" -eq 0 ] || return 1
   echo "$blocking $non_blocking"
 }
