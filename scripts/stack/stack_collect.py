@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 
 STACK_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, STACK_DIR)
-from stack_redact import DEFAULT_SECRETS, load_secrets, redact_line  # noqa: E402
+from stack_redact import DEFAULT_PUBLIC, DEFAULT_SECRETS, load_secrets, redact_line  # noqa: E402
 
 USAGE = """usage: stack_collect.py har <http.har> [<secrets list>]
        stack_collect.py taps <messages.jsonl> [<secrets list>]
@@ -260,15 +260,15 @@ def _load(path: str):
         return json.load(handle)
 
 
-def _print_har(path: str, secrets_path: str) -> None:
-    redacted = redact_evidence(decode_har(_load(path)), load_secrets(secrets_path), secret_names())
+def _print_har(path: str, secrets_path: str, public_path: str = DEFAULT_PUBLIC) -> None:
+    redacted = redact_evidence(decode_har(_load(path)), load_secrets(secrets_path, public_path), secret_names())
     print(json.dumps(redacted, indent=2))
 
 
-def _print_taps(path: str, secrets_path: str) -> None:
+def _print_taps(path: str, secrets_path: str, public_path: str = DEFAULT_PUBLIC) -> None:
     if not os.path.exists(path):  # the tap writes no file until a message comes
         return
-    secrets, names = load_secrets(secrets_path), secret_names()
+    secrets, names = load_secrets(secrets_path, public_path), secret_names()
     with open(path, encoding="utf-8") as handle:
         for line in handle:
             if line.strip():
