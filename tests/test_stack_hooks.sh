@@ -205,6 +205,13 @@ status=0; output="$(bash "$installer" install stack-odd 2>&1)" || status=$?
 assert "install over an unknown hook skips it: exit 0 and a no hook line with the file path (R156)" \
   '[ "$status" -eq 0 ] && [ "$output" = "no hook: $(repo_of repo-odd): $(hooks_dir repo-odd)/pre-push is not a wStack or pre-commit hook" ] && ! has_entry repo-odd'
 assert "the unknown hook is unchanged" 'cmp -s "$work_dir/odd-before" "$(hooks_dir repo-odd)/pre-push"'
+{ printf '#!/usr/bin/env bash\nmake lint || exit 1\n'; cat "$hook"; } > "$work_dir/mixed-hook"
+cp "$work_dir/mixed-hook" "$(hooks_dir repo-odd)/pre-push"
+status=0; output="$(bash "$installer" install stack-odd 2>&1)" || status=$?
+bash "$installer" uninstall >/dev/null 2>&1 || true
+assert "R161: a hook that holds the marker but is not the wStack hook gets no hook, no record, and no delete" \
+  '[ "$status" -eq 0 ] && [ "$output" = "no hook: $(repo_of repo-odd): $(hooks_dir repo-odd)/pre-push holds the wStack marker but is not the wStack hook" ] && ! has_entry repo-odd && cmp -s "$work_dir/mixed-hook" "$(hooks_dir repo-odd)/pre-push"'
+cp "$work_dir/odd-before" "$(hooks_dir repo-odd)/pre-push"
 
 make_plan stack-legacy worker-a repo-pc feature-pc
 printf '# other legacy\n' > "$(hooks_dir repo-pc)/pre-push.legacy"

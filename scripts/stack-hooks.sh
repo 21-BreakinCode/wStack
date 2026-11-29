@@ -35,6 +35,23 @@ print("\n".join(sorted(found)))
 ' "$1"
 }
 
+# Ruling R161: a hook file is the wStack hook only when its bytes equal pre-push.sh, or hooks.json records this file
+# for the common dir with the same sha256. A file that only holds the marker line is another hook.
+is_wstack_hook() {
+  cmp -s "$2" "$hook_source" && return 0
+  python3 -I -c '
+import hashlib, json, sys
+common_dir, hook_file, hooks_json = sys.argv[1:4]
+try:
+    entry = json.load(open(hooks_json, encoding="utf-8")).get(common_dir) or {}
+    with open(hook_file, "rb") as handle:
+        is_recorded = entry.get("file") == hook_file and entry.get("sha256") == hashlib.sha256(handle.read()).hexdigest()
+except (OSError, ValueError, AttributeError):
+    is_recorded = False
+sys.exit(0 if is_recorded else 1)
+' "$1" "$2" "$stacks_root/hooks.json"
+}
+
 # Prints the path that holds the wStack hook for a repository, or "" if none. Exits 4 for a refusal.
 # Outputs: "install <path>" to write, "have <path>" when already installed.
 decide_target() {
@@ -45,8 +62,12 @@ decide_target() {
     return 4
   fi
   local pre_push="$hooks_dir/pre-push" legacy="$hooks_dir/pre-push.legacy"
-  if [ -f "$pre_push" ] && [ ! -L "$pre_push" ] && grep -qF "$hook_marker" "$pre_push"; then echo "have $pre_push"; return 0; fi
-  if [ -f "$legacy" ] && [ ! -L "$legacy" ] && grep -qF "$hook_marker" "$legacy"; then echo "have $legacy"; return 0; fi
+  if [ -f "$pre_push" ] && [ ! -L "$pre_push" ] && is_wstack_hook "$common_dir" "$pre_push"; then echo "have $pre_push"; return 0; fi
+  if [ -f "$legacy" ] && [ ! -L "$legacy" ] && is_wstack_hook "$common_dir" "$legacy"; then echo "have $legacy"; return 0; fi
+  if [ -f "$pre_push" ] && grep -qF "$hook_marker" "$pre_push"; then
+    echo "refused: $pre_push holds the wStack marker but is not the wStack hook" >&2
+    return 4
+  fi
   if [ -e "$legacy" ] || [ -L "$legacy" ]; then
     echo "refused: $legacy exists and is not a wStack hook" >&2
     return 4
