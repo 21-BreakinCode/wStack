@@ -4,7 +4,7 @@ A slice is the folder that tells `/wstack:build-stack` how to run one service. Y
 
 ## Which services need a slice
 
-Every service in the stack needs a slice: the root and each neighbor. A neighbor with no slice stops the plan with `stack: no slice: <path> does not exist`. Write the slice of a neighbor first, or ask its owner for it.
+Every service in the stack needs a slice: the root and each neighbor. A neighbor with no slice stops the plan with `stack: no slice: <path> does not exist`. Write the slice of a neighbor first, or ask its owner for it. To build without a neighbor, list it under `outside:` in the root slice's `stack.yaml`. A neighbor folder with neither `stack.yaml` nor `compose.yml` counts as no slice.
 
 A repository that runs nothing in a container gets no slice. Examples are a static bundle library and a package that other services import. The local stack does not cover it.
 
@@ -40,7 +40,7 @@ stubs:
   legacy-d: stubs/legacy-d.json
 ```
 
-- `env_source`: all slices of one stack use the same env repo. If the service has no development values file, use the closest values file that is not production. Set `compare_ref` to the branch that file deploys from. Add a `gaps` line that names the environment you used.
+- `env_source`: all slices of one stack use the same env repo. If the service has no development values file, use the closest values file that is not production. Set `compare_ref` to the branch that file deploys from. Add a `gaps` line that names the environment you used. If exactly one env repo tree is on its `origin/HEAD` branch, clean, and at `origin/<branch>`, the build picks it with no question. A new values key or Vault path changes the substitution table, so the build asks again.
 - `keys`: every rendered key must match one entry. `swap: <value>` replaces the value. `allow: <reason>` keeps a plain value. `allow_real: <reason>` keeps a value that reaches a real resource. Globs are allowed.
 - A marked value needs `swap` or `allow_real`, because `allow` is not enough. The gate marks each value from Vault. It also marks each value that looks like a URL, host, bucket, topic, project ID, email, or chat channel.
 - A ConfigMap file in YAML or JSON gives one key per leaf, in dot form. So does a Secret file whose key ends in `.yml`, `.yaml`, or `.json`. Any other Secret file is one key, named after itself: `edgerc/edgerc: { edgerc: { swap: ... } }`.
@@ -48,6 +48,10 @@ stubs:
 - `gaps`: what the local run does not reproduce for this app.
 - `render`: values and template functions that the deploy tool adds at deploy time.
 - `stubs`: one stub file for each edge to an app outside the stack.
+- `outside`: a list of apps that never join the stack, at any depth, for example `outside: [worker-b]`. Only the root slice's list counts. A call from the stack to such an app is a stub edge, and a call from it into the stack is an outside edge. The report shows both as not proved, and coverage does not count them.
+- A values template can loop over a Vault list field: `{{ range .Data.data.<field> }}` directly inside the `with secret` block, with a bare `{{ . }}` for each item. List keys come out as `<key>[0]`, `<key>[1]`, and so on.
+- A values template can read a nested field, for example `{{ .Data.data.mongo.uri }}`. The gate marks list items and nested leaves as Vault values, so they need `swap` or `allow_real`.
+- An env var with `valueFrom.secretKeyRef` or `valueFrom.configMapKeyRef` gets its value from the Secret or ConfigMap of the same name in the same chart. Classify it once, under `env`. A ref to an object that the chart does not render, `fieldRef`, and `resourceFieldRef` get no value.
 
 You do not have to classify every key before the first build. Write `env_source` and the keys that you know. `/wstack:build-stack` renders the template, and the key gate lists every key that has no entry and stops. Add those keys and run it again. The gate prints key paths only, never values.
 
@@ -74,7 +78,7 @@ services:
 ```
 
 - The rendered configuration is in the render volume, after the swaps. Each file is at `/render/<app>/files/<ConfigMap or Secret name>/<data key>`. The env vars are in `/render/<app>/env`, as `export NAME='value'` lines.
-- wStack does not put them into your container. Mount each file where the code reads it, with a `subpath` volume mount. Source the env file in the entrypoint, then start the service command of the Dockerfile.
+- wStack does not put them into your container. Mount each file where the code reads it, with a `subpath` volume mount. Source the env file in the entrypoint, then start the service command of the Dockerfile. If the command or entrypoint does not hold the image CMD text, `stack-up` prints a warning that names the CMD. Copy the new CMD into the slice.
 
 - Build each service from `${WSTACK_TREE_<APP>}` with the repository's own Dockerfile. `<APP>` is the app name in upper case, with `_` for `-`.
 - Label each container `wstack.app: <app>`.
