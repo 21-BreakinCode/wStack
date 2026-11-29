@@ -43,10 +43,10 @@ hold_for_consent() {  # <command> <category> <reason>
   emit_json deny "${reason%$'\n'}"
 }
 
-# The kill switch: rm ~/.wstack/guard-off to turn the guard back on. A Bash command meets it after the quiet mode check.
-if [ "$tool_name" != "Bash" ] && guard_off; then exit 0; fi
+# The kill switch: rm ~/.wstack/guard-off to turn the guard back on. It comes after rule 7 (ruling RF3h), and a Bash
+# command meets it after the quiet mode check, so it never lets Claude change a mode or a held step through.
 
-# Rule 5 (spec sections 5 and 15): a Write or Edit into an approval record folder. Rule 7: a Write or Edit of a mode file.
+# Rule 7: a Write or Edit of a mode file. Rule 5 (spec sections 5 and 15): a Write or Edit into an approval record folder.
 if [ "$tool_name" = "Write" ] || [ "$tool_name" = "Edit" ]; then
   file_path="$(printf '%s' "$input" | jq -r '.tool_input.file_path // ""' 2>/dev/null || true)"
   case "$file_path" in
@@ -60,6 +60,12 @@ if [ "$tool_name" = "Write" ] || [ "$tool_name" = "Edit" ]; then
     case "$part" in ""|.) ;; ..) resolved_path="${resolved_path%/*}" ;; *) resolved_path+="/$part" ;; esac
   done
   case "$resolved_path" in
+    */.wstack/away|*/.wstack/quiet|*/.wstack/guard-off|*/.wstack/personal-repos.txt|*/risk-contract.json)
+      if away_on; then emit deny "$mode_files_reason"; else emit ask "$mode_files_reason"; fi
+      exit 0 ;;
+  esac
+  guard_off && exit 0
+  case "$resolved_path" in
     */.wstack/stacks/*/confirmed/*)
       if away_on; then
         hold_for_consent "$tool_name $file_path" "an approval record change" \
@@ -67,8 +73,6 @@ if [ "$tool_name" = "Write" ] || [ "$tool_name" = "Edit" ]; then
       else
         emit ask "$records_reason"
       fi ;;
-    */.wstack/away|*/.wstack/quiet|*/.wstack/guard-off|*/.wstack/personal-repos.txt|*/risk-contract.json)
-      if away_on; then emit deny "$mode_files_reason"; else emit ask "$mode_files_reason"; fi ;;
   esac
   exit 0
 fi
@@ -396,7 +400,6 @@ if [ -n "$held_category" ]; then
   emit deny "$held_reason"
   exit 0
 fi
-guard_off && exit 0
 # The judge records its judgment with a plain risk-record.sh call: one line, one command, no command substitution.
 # It only writes the risk contract, so the step text quoted in it is not judged (design "The judge agent").
 if [[ "$command_text" != *'`'* && "$command_text" != *'$('* \
@@ -405,6 +408,48 @@ if [[ "$command_text" != *'`'* && "$command_text" != *'$('* \
   && [[ "$record_segments" != *$'\n'* ]]; then
   exit 0
 fi
+# Rule 7 (design decision 5, rulings RF3a, RF3b, RF3e to RF3h): wstack-mode.sh with an argument runs unasked only as
+# one of four fixed calls, the whole segment in literal words. Away on, quiet off, and a personal add name their own
+# reason. Any other call is a form the guard cannot read. The mode files and the .wstack folder change only through the
+# two mode scripts. Rule 7 comes before the kill switch, so the switch never lets Claude change a mode (ruling RF3h).
+mode_script_call="^[[:space:]]*${command_prefix}${optional_quote}([^[:space:]]*/)?(wstack-mode|risk-record)\.sh${optional_quote}([[:space:]]|$)"
+mode_call="wstack-mode\.sh${optional_quote}[[:space:]]+[^[:space:]]"
+free_mode_call="^[[:space:]]*((bash|sh)[[:space:]]+)?${optional_quote}([^[:space:]]*/)?wstack-mode\.sh${optional_quote}[[:space:]]+(away[[:space:]]+off|quiet[[:space:]]+on|status|report([[:space:]]+--since[[:space:]]+[0-9][0-9TZ:.+-]*)?)[[:space:]]*$"
+mode_word="${optional_quote}[[:space:]]+${optional_quote}"
+away_call="wstack-mode\.sh${mode_word}away${optional_quote}([[:space:]]|$)"
+away_off_call="wstack-mode\.sh${mode_word}away${mode_word}off${optional_quote}([[:space:]]|$)"
+quiet_off_call="wstack-mode\.sh${mode_word}quiet${mode_word}off${optional_quote}([[:space:]]|$)"
+personal_call="wstack-mode\.sh${mode_word}personal${optional_quote}([[:space:]]|$)"
+# The base names count as words only next to .wstack in the text (ruling RF3g): cd ~/.wstack && touch away.
+mode_file_word='(^|[^[:alnum:]_.-])(away|quiet|guard-off|personal-repos\.txt|risk-contract\.json)([^[:alnum:]_.-]|$)'
+wstack_folder_move="${start}(rm|mv)[[:space:]].*\.wstack/?${optional_quote}([[:space:]]|$)"  # rm -rf ~/.wstack (RF3h)
+text_outside_mode_scripts="" mode_reasons="" held_mode_reasons="" held_mode_categories=""
+add_mode_reason() { [[ "$mode_reasons" == *"$1"* ]] || mode_reasons+="$1"$'\n'; }
+add_held_mode() {  # <reason> <category>: a mode change only the user makes. Away mode holds it (rulings RF3b, RF3e).
+  [[ "$held_mode_reasons" == *"$1"* ]] && return 0
+  held_mode_reasons+="$1"$'\n'
+  held_mode_categories+="${held_mode_categories:+, }$2"
+}
+while IFS= read -r segment; do
+  [[ "$segment" =~ $mode_script_call && "$segment" != *'`'* ]] || text_outside_mode_scripts+="$segment"$'\n'
+  [[ ! "$segment" =~ $wstack_folder_move ]] || add_mode_reason "$mode_files_reason"
+  if [[ "$segment" =~ $mode_call && ! "$segment" =~ $free_mode_call ]]; then
+    if [[ "$segment" =~ $quiet_off_call ]]; then add_held_mode "wStack: only the user turns quiet mode off" "quiet mode off"
+    elif [[ "$segment" =~ $personal_call ]]; then add_held_mode "$personal_reason" "a personal repository add"
+    elif [[ "$segment" =~ $away_call && ! "$segment" =~ $away_off_call ]]; then add_mode_reason "wStack: only the user turns away mode on"
+    else add_mode_reason "wStack: the guard cannot read this wstack-mode.sh call, so only the user runs it"
+    fi
+  fi
+done <<< "$separated"
+case "$text_outside_mode_scripts" in
+  *.wstack/away*|*.wstack/quiet*|*.wstack/guard-off*|*.wstack/personal-repos.txt*|*risk-contract.json*)
+    add_mode_reason "$mode_files_reason" ;;
+esac
+if [[ "$text_outside_mode_scripts" == *.wstack* && "$text_outside_mode_scripts" =~ $mode_file_word ]]; then
+  add_mode_reason "$mode_files_reason"
+fi
+# The kill switch lets every step through, except a visible step in quiet mode and a rule 7 step.
+if guard_off && [ -z "$mode_reasons$held_mode_reasons" ]; then exit 0; fi
 # An approval script in command position. Rule 5 exempts such a segment. Rule 2 shows table rows only for it.
 script_call_start="^[[:space:]]*${command_prefix}${optional_quote}([^[:space:]]*/)?stack-confirm-"
 approval_script_call="${script_call_start}(tree|subs)\.sh${optional_quote}([[:space:]]|$)"
@@ -447,49 +492,14 @@ fi
 docker_word="${cf_flags}${space}${optional_quote}"
 raw_docker_command="${start}docker(${docker_word}(container|compose)${optional_quote}|-compose)?${docker_word}(logs|exec|cp|inspect|attach)${optional_quote}([^[:alnum:]_-]|$)"
 compose_run_command="${start}docker(${docker_word}compose${optional_quote}|-compose)${docker_word}run${optional_quote}([^[:alnum:]_-]|$)"
-# Rule 7 (design decision 5, rulings RF3a, RF3b, RF3e, and RF3f): wstack-mode.sh with an argument runs unasked only as
-# one of four fixed calls, the whole segment in literal words. Away on, quiet off, and a personal add name their own
-# reason. Any other call is a form the guard cannot read. The mode files change only through the two mode scripts.
-mode_script_call="^[[:space:]]*${command_prefix}${optional_quote}([^[:space:]]*/)?(wstack-mode|risk-record)\.sh${optional_quote}([[:space:]]|$)"
-mode_call="wstack-mode\.sh${optional_quote}[[:space:]]+[^[:space:]]"
-free_mode_call="^[[:space:]]*((bash|sh)[[:space:]]+)?${optional_quote}([^[:space:]]*/)?wstack-mode\.sh${optional_quote}[[:space:]]+(away[[:space:]]+off|quiet[[:space:]]+on|status|report([[:space:]]+--since[[:space:]]+[0-9][0-9TZ:.+-]*)?)[[:space:]]*$"
-mode_word="${optional_quote}[[:space:]]+${optional_quote}"
-away_call="wstack-mode\.sh${mode_word}away${optional_quote}([[:space:]]|$)"
-away_off_call="wstack-mode\.sh${mode_word}away${mode_word}off${optional_quote}([[:space:]]|$)"
-quiet_off_call="wstack-mode\.sh${mode_word}quiet${mode_word}off${optional_quote}([[:space:]]|$)"
-personal_call="wstack-mode\.sh${mode_word}personal${optional_quote}([[:space:]]|$)"
-# The base names count as words only next to .wstack in the text (ruling RF3g): cd ~/.wstack && touch away.
-mode_file_word='(^|[^[:alnum:]_.-])(away|quiet|guard-off|personal-repos\.txt|risk-contract\.json)([^[:alnum:]_.-]|$)'
-text_outside_approvals="" text_outside_mode_scripts="" runs_raw_docker=0 mode_reasons="" docker_reason=""
-held_mode_reasons="" held_mode_categories=""
-add_mode_reason() { [[ "$mode_reasons" == *"$1"* ]] || mode_reasons+="$1"$'\n'; }
-add_held_mode() {  # <reason> <category>: a mode change only the user makes. Away mode holds it (rulings RF3b, RF3e).
-  [[ "$held_mode_reasons" == *"$1"* ]] && return 0
-  held_mode_reasons+="$1"$'\n'
-  held_mode_categories+="${held_mode_categories:+, }$2"
-}
+text_outside_approvals="" runs_raw_docker=0 docker_reason=""
 while IFS= read -r segment; do
   [[ "$segment" =~ $raw_docker_command || "$segment" =~ $compose_run_command ]] && runs_raw_docker=1
   # A backtick runs a command inside the segment, so that segment is never exempt. "$(" is split on "(" above.
   [[ "$segment" =~ $approval_script_call && "$segment" != *'`'* ]] || text_outside_approvals+="$segment"$'\n'
-  [[ "$segment" =~ $mode_script_call && "$segment" != *'`'* ]] || text_outside_mode_scripts+="$segment"$'\n'
-  if [[ "$segment" =~ $mode_call && ! "$segment" =~ $free_mode_call ]]; then
-    if [[ "$segment" =~ $quiet_off_call ]]; then add_held_mode "wStack: only the user turns quiet mode off" "quiet mode off"
-    elif [[ "$segment" =~ $personal_call ]]; then add_held_mode "$personal_reason" "a personal repository add"
-    elif [[ "$segment" =~ $away_call && ! "$segment" =~ $away_off_call ]]; then add_mode_reason "wStack: only the user turns away mode on"
-    else add_mode_reason "wStack: the guard cannot read this wstack-mode.sh call, so only the user runs it"
-    fi
-  fi
 done <<< "$separated"
 if [[ "$text_outside_approvals" == *.wstack/stacks/* && "$text_outside_approvals" == *confirmed* ]]; then
   add_gate "$records_reason" "an approval record change"
-fi
-case "$text_outside_mode_scripts" in
-  *.wstack/away*|*.wstack/quiet*|*.wstack/guard-off*|*.wstack/personal-repos.txt*|*risk-contract.json*)
-    add_mode_reason "$mode_files_reason" ;;
-esac
-if [[ "$text_outside_mode_scripts" == *.wstack* && "$text_outside_mode_scripts" =~ $mode_file_word ]]; then
-  add_mode_reason "$mode_files_reason"
 fi
 if [ "$runs_raw_docker" = 1 ]; then
   while IFS= read -r plan_file; do
