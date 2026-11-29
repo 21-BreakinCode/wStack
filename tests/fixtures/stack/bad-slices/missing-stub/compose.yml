@@ -1,0 +1,12 @@
+services:
+  api:
+    build: ${WSTACK_TREE_EXAMPLE_SERVICE}
+    image: python:3.9-slim@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    platform: linux/amd64
+    labels:
+      wstack.app: example-service
+    ports:
+      - "8000"
+      - target: 8000
+    volumes:
+      - ./stubs/missing.json:/stubs/missing.json:ro

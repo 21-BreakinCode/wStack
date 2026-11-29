@@ -1,0 +1,7 @@
+. {
+    log
+    template ANY ANY deny.example {
+        rcode NXDOMAIN
+    }
+    forward . 1.1.1.1
+}

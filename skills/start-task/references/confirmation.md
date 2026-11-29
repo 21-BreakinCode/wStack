@@ -35,7 +35,7 @@ The contract file changes in two places only: G4 applies the merged write-backs 
    - `## Goal`: what the result must do.
    - `## Scope`: what is in and what is out. For a `contract` task, also write `base_branch: <branch>` and `project: new` or `project: existing`.
    - `## Moves and renames`: each path, file name, or name that the work moves or renames, one `- <old> -> <new>` line each. If there is none, write `None`.
-   - `## Verification plan`: for each check, its name, its pass rule, and the evidence it produces. For a `contract` task, write these two checks:
+   - `## Verification plan`: for each check, its name, its pass rule, and the evidence it produces. For a skip the user allows, write `- allowed skip: <text that the skip line holds>: <reason>`. The skip check drops only a skip line that holds that text. For a `contract` task, write these two checks:
      1. `contract draft checks`: `bash "$scripts/contract-verify-draft.sh" "<repository folder>" "$task_dir" "<contract path>" "<task_id>" "/tmp/wstack-evidence/<task_id>"`. Pass: exit 0. Evidence: the four files `check-contract-check.txt`, `check-contract-validate.txt`, `check-contract-refs.txt`, and `check-undo-rehearsal.txt`.
      2. `claim review`: the reviewer judges whether each ref shows its claim. Pass: no blocking finding. Evidence: `## Findings` in `review.md`.
    - `## Non-undoable steps`: every step that needs the user's approval. If there is none, write `None`.

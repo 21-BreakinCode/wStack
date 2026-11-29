@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Usage: wstack-mode.sh away on|off | quiet on|off | status | report [--since <ISO time>] | personal add <repo path>
+# Sets the mode flags under ~/.wstack, prints the risk contract, and keeps the personal repository list.
+# Exit 0 done, 1 error, 2 bad call.
+set -euo pipefail
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$script_dir/lib/modes.sh"
+contract_py="$script_dir/lib/risk_contract.py"
+wstack_dir="$HOME/.wstack"
+
+usage() {
+  echo "usage: wstack-mode.sh away on|off | quiet on|off | status | report [--since <ISO time>] | personal add <repo path>" >&2
+  exit 2
+}
+on_or_off() { if "$1"; then echo on; else echo off; fi; }
+
+case "${1:-}" in
+  away|quiet)
+    [ $# -eq 2 ] || usage
+    case "$2" in
+      on) mkdir -p "$wstack_dir"; touch "$wstack_dir/$1" ;;
+      off) rm -f "$wstack_dir/$1" ;;
+      *) usage ;;
+    esac
+    echo "$1: $2" ;;
+  status)
+    [ $# -eq 1 ] || usage
+    echo "away: $(on_or_off away_on)"
+    echo "quiet: $(on_or_off quiet_on)"
+    held_count="$(python3 "$contract_py" held-count)"
+    echo "held: $held_count" ;;
+  report)
+    shift
+    exec python3 "$contract_py" report "$@" ;;
+  personal)
+    [ $# -eq 3 ] && [ "$2" = add ] || usage
+    [ -d "$3" ] || { echo "wstack-mode.sh: no folder $3" >&2; exit 1; }
+    repo_path="$(cd "$3" && pwd)"
+    personal_list="$wstack_dir/personal-repos.txt"
+    mkdir -p "$wstack_dir"
+    grep -qxF "$repo_path" "$personal_list" 2>/dev/null || echo "$repo_path" >>"$personal_list"
+    echo "personal: $repo_path" ;;
+  *) usage ;;
+esac

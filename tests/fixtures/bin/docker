@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Fake docker for tests/test_stack_up.sh. Logs each call as "docker <arguments>" to $FAKE_LOG.
+# FAKE_ENV_LOG: each compose call also logs "<compose command>: <WSTACK_* variables, sorted>" there.
+# FAKE_ENV_NAMES_LOG: each compose call also logs "<compose command>: <every variable name it sees, sorted>" there,
+#   names only, no values.
+# FAKE_DOCKER_FAIL=<command>[,<command>...]: a call with one of these commands exits 1. A command is the first words
+#   of the call ("run", "rm", "volume rm"), or for docker compose the first words after the compose options ("up",
+#   "down", "up -d --build").
+# $HOME/.fake-docker.env: plain shell assignments of FAKE_* values, read first. A caller that runs docker under
+#   env -i (the compose calls of stack-up.sh, ruling R119) passes its values there. They stay out of the names log.
+# Canned output:
+#   compose ps -q <service>: fake-<service>-id
+#   compose ps --format json: $FAKE_PS_JSON
+#   inspect: $FAKE_HOLDER_RUNNING (default true) for a .State.Running format, else $FAKE_RESOLVER_IP
+#     (default 172.18.0.53; set it empty for an empty IP)
+#   run --entrypoint id: 1000
+#   compose up: one stdout and one stderr line, which stack-up.sh must never print
+set -euo pipefail
+fake_settings="${HOME:-}/.fake-docker.env"
+if [ -f "$fake_settings" ]; then source "$fake_settings"; fi
+echo "docker $*" >> "${FAKE_LOG:-/dev/null}"
+all_args="$*"
+first="${1:-}" second="${2:-}"
+if [ "$first" = compose ]; then
+  shift
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -p|-f|--project-directory|--env-file) shift 2 ;;
+      -*) shift ;;
+      *) break ;;
+    esac
+  done
+  first="${1:-}" second="${2:-}"
+  wstack_variables="$(env | grep '^WSTACK_' | sort | tr '\n' ' ' || true)"
+  echo "$first: $wstack_variables" >> "${FAKE_ENV_LOG:-/dev/null}"
+  echo "$first: $(compgen -e | sort | tr '\n' ' ')" >> "${FAKE_ENV_NAMES_LOG:-/dev/null}"
+  compose_command=yes
+fi
+IFS=, read -r -a fail_commands <<< "${FAKE_DOCKER_FAIL:-}"
+for fail in ${fail_commands[@]+"${fail_commands[@]}"}; do
+  if [[ "$* " == "$fail "* ]]; then
+    echo "fake docker: $fail failed" >&2
+    exit 1
+  fi
+done
+if [ "${compose_command:-}" = yes ]; then
+  case "$first" in
+    ps) if [ "$second" = -q ]; then echo "fake-$3-id"; else printf '%s\n' "${FAKE_PS_JSON:-}"; fi ;;
+    up) echo "fake compose output on stdout"; echo "fake compose output on stderr" >&2 ;;
+  esac
+  exit 0
+fi
+case "$first" in
+  inspect)
+    if [[ "$all_args" == *State.Running* ]]; then echo "${FAKE_HOLDER_RUNNING:-true}"
+    else echo "${FAKE_RESOLVER_IP-172.18.0.53}"; fi ;;
+  run) [[ "$all_args" != *"--entrypoint id "* ]] || echo 1000 ;;
+esac
+exit 0

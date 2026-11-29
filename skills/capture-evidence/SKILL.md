@@ -26,7 +26,7 @@ Capture raw screenshots and videos into `/tmp/wstack-evidence/<task_id>/raw/`. `
    curl -v "$url" 2>&1 | bash "${CLAUDE_PLUGIN_ROOT}/scripts/redact-log.sh" /dev/stdin "/tmp/wstack-evidence/<task_id>/check-1.log"
    ```
 
-2. Open the saved log. Confirm no token, cookie, or key remains. If one remains, delete the log and stop.
+2. Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/redact-log.sh" --check "/tmp/wstack-evidence/<task_id>/check-1.log"`. Exit 0 means the redactor finds nothing more to remove. Exit 1 prints the numbers of the lines that still hold a secret name with a value: delete the log and stop. The script knows only the listed secret names, so also read the log once for any other token, cookie, or key.
 
 The text log is the main evidence. The user reads the exact data from it.
 
@@ -47,6 +47,16 @@ Use the task slug for `<slug>`, so parallel tasks do not share a browser. To rea
 ### Terminal check
 
 Record the session with VHS. Save the recording as `.webm` or `.mp4` in the `raw/` folder. Never save it as `.gif`, because `compress-media.sh` rejects GIF files.
+
+### Stack check
+
+A check of kind `stack` runs the scenarios on a local stack. `<stack id>` is the id that `stack-build.sh` printed in "Order" step 1 of `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/verify.md`. Run the script, not the `run-stack` skill:
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/stack-run.sh" <stack id> --bundle "/tmp/wstack-evidence/<task_id>/stack" --fresh-bundle --task <task_id> --task-dir "$task_dir"
+```
+
+If the check names a feature file or a scenario, add `--feature <file>` or `--scenario <name>`. `--fresh-bundle` deletes the bundle of an earlier try. Exit 0 is a pass. Exit 1 is a fail. The evidence line points at the report: `- <check> → stack/report.html → pass|fail`. The other exit codes are in "Order" step 1 of `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/verify.md`.
 
 ## Compress
 

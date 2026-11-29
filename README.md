@@ -39,8 +39,11 @@ User commands:
 - `/wstack:start-task`: run the pipeline for one task.
 - `/wstack:run-retro`: weekly retro over every finished task that no retro read yet, with a drift check of the service contract of the current repository.
 - `/wstack:board`: show every open task session in groups, the ones that wait for you first. A task session is also called an RD. Each row has its `herdr workspace focus` command. Each row also shows the size of the task's changes, such as `2 files +4 -1`. The command writes a snapshot page `Board/board.html` in a Notion style next to the `Retros` folder. It also offers to close the workspaces of finished tasks. A worktree with changes stays. `/wstack:board --watch` opens a live monitor in a new herdr pane below your session. It refreshes every 3 seconds and shows, for each RD, its stage, the tool it calls now, and each running subagent with its tool. A Bash call shows only its description, never its command text. Outside herdr, the command prints the line to run in another terminal.
-- `/wstack:pause-work`: pause the work of any session. It writes a resume note, then stops the background agents, shells, and processes the session started. Run it before you close the computer.
-- `/wstack:resume-work`: resume from the newest resume note of the current folder. For a task, it prints `cd "<workspace_cwd>" && claude "/wstack:start-task --task <task_id>"`, so the task resumes in its own folder with its configuration values.
+- `/wstack:build-stack [--depth N] [--down] [--forget] [--uninstall-hooks]`: plan, approve, render, and start a local Docker stack of the current service and its contract neighbors. It asks you to approve each branch tree, the substitution table, and the pre-push hook. `--down` stops the stack. `--forget` removes its state. `--uninstall-hooks` removes the pre-push hook.
+- `/wstack:run-stack [--feature <file>] [--scenario <name>]`: run the cross-service scenarios against the stack. It prints the path of the report. A run of every scenario that passes writes the pass stamp. If an app changed since the build, it builds the stack again. If the stack is not up or a tree record is missing, it tells you to run `/wstack:build-stack`.
+- `/wstack:mode away on|off`, `quiet on|off`, `status`, `report`, `personal add <path>`: turn away mode and quiet mode on or off, show them, list the held steps, or add a personal repository. See "Away and quiet modes".
+- `/wstack:pause-work`: pause the work of any session. It writes a job folder that any agent can continue. Then it asks each background agent of the session for a checkpoint and stops the agents, shells, and processes of the session. Run it before you close the computer.
+- `/wstack:continue-work`: continue from the newest job folder or old pause note of the current folder. For a task, it prints `cd "<workspace_cwd>" && claude "/wstack:start-task --task <task_id>"`, so the task resumes in its own folder with its configuration values.
 - `/wstack:init-org`: scaffold the handover initiation file for an org. Run it once per org.
 - `/wstack:open-contract [<service>] [--note]`: open the HTML page of a service contract in the browser. With no service name, it opens the contract of the current repository. With `--note`, it opens the vault note in Obsidian. It renders the page again first when the page is missing or older than the contract. If no contract matches, it lists the rendered contracts. A session can also run it when you ask to see a contract.
 - `/wstack:draw-contract [<service>] [<what to draw>]`: draw a deep dive of a service contract with the diagram-design plugin. `<what to draw>` is `flow`, `sequence:<id>`, `states:<id>`, or `architecture`. With no value, it draws `flow`. The deep dive is an HTML file in the `diagrams/` folder next to the contract. The contract page links it. If the contract changed that part of the `diagrams` block after the drawing, the page marks the deep dive stale. If you ask to draw a contract, a session can also run it.
@@ -206,6 +209,14 @@ bash scripts/render-excalidraw.sh docs/diagrams/pipeline.excalidraw docs/diagram
 ```
 
 The script needs `playwright-cli` and network access to the jsDelivr CDN.
+
+## Away and quiet modes
+
+Away mode lets Claude keep working while you sleep. A risky step goes through only with a fresh `proceed` judgment from the `wstack:risk-judge` agent. Quiet mode holds every step that other people can see. Run `/wstack:mode status` to see both. Only you turn away mode on, turn quiet mode off, and add a personal repository. The design is `docs/superpowers/specs/2026-11-29-away-and-quiet-modes-design.md`.
+
+The kill switch is the file `~/.wstack/guard-off`. It turns the guard off, except for quiet mode. Remove it with `rm ~/.wstack/guard-off`.
+
+Quiet mode has limits. The guard reads one command text, not files or shell state. It misses three cases. One is a file that is written and then run. One is a group on other lines that is piped into a shell. One is `exec > >(bash)`.
 
 ## Tests
 

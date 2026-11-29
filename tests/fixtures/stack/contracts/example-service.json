@@ -1,0 +1,31 @@
+{
+  "app_name": "example-service",
+  "sections": {
+    "depends_on": {
+      "items": [
+        {
+          "text": "calls worker-a",
+          "refs": [
+            "src/main.py:10"
+          ],
+          "app": "worker-a",
+          "mapped_commit": "abcd1234"
+        },
+        {
+          "text": "calls worker-b",
+          "refs": [
+            "src/main.py:10"
+          ],
+          "app": "worker-b",
+          "mapped_commit": "abcd1234"
+        },
+        {
+          "text": "reads a shared bucket",
+          "refs": [
+            "src/main.py:10"
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -1,12 +1,14 @@
 ---
 name: pause-work
-description: Pause the work of this session. Write a resume note, then stop every background agent, shell, and process the session started.
+description: Pause the work of this session. Bring each background agent and shell to a clean stop, and write a job that any agent can continue.
 disable-model-invocation: true
 ---
 
 # pause-work
 
 Usage: `/wstack:pause-work [--task <task_id>]`. It works in any Claude Code session. Compacting a conversation does not stop background agents or shells, so run this skill before you close the computer.
+
+A pause writes a job. A job is a folder with a `job.md` file. A fresh agent with no memory of this session continues from that folder alone. The agent can be Claude or another tool. The pause stops only the subagents, shells, and processes of this session. Each other session runs its own `/wstack:pause-work`.
 
 ## Config
 
@@ -30,19 +32,57 @@ If a value is a relative path, make it absolute with `cd <value> && pwd`. If no 
 1. With `--task <task_id>`, this is a task pause. The task folder `$task_dir` is `$vault/$tasks_dir/<task_id>`. If it has no `spec.md`, tell the user and stop.
 2. Without `--task`, run `bash "$scripts/list-open-tasks.sh" --vault "$vault" --tasks-dir "$tasks_dir"`. Each line is `task_id`, `status`, `workspace_cwd`, and `folder`, split by tabs. Pick the lines whose `workspace_cwd` is the current directory (`pwd`). Of those, keep the tasks for which your context shows that you ran `/wstack:start-task --task <id>` (or its work mode) in this session. If you keep one task, this is a task pause for it, and `$task_dir` is its `folder`. If you keep more than one, ask the user which task to pause, or this session only. If you keep none but picked at least one line, ask the user once: "Pause task <id>, or this session only?" with each picked id, and follow the answer. A repository root can be the `workspace_cwd` of a task that this session never touched.
 3. If no line has the current directory as its `workspace_cwd`, this is a session pause.
-4. For a task pause, read the status: `(source "$scripts/lib/frontmatter.sh" && fm_get "$task_dir/spec.md" status)`. If status is `paused`, tell the user the task is already paused. If status is `delivered` or `cancelled`, tell the user the task is closed. In both cases do not write a note and do not change the status, but still run "Step 2" and report what you stopped.
+4. For a task pause, read the status: `(source "$scripts/lib/frontmatter.sh" && fm_get "$task_dir/spec.md" status)`. If status is `paused`, tell the user the task is already paused. If status is `delivered` or `cancelled`, tell the user the task is closed. In both cases do not write a task job and do not change the status. Go on as a session pause: start at "Step 1", then still run "Step 2" in its normal place and report what you stopped. The job goes to `~/.wstack/jobs/`, so each agent still gets the checkpoint message and a brief. The task status stays as it is.
 
-## Step 1: write the resume note first
+## Step 1: write the job
 
-Write the note before you stop anything, so a failed stop still leaves a note.
+Write the job before you stop anything, so a failed stop still leaves a job.
 
-- Task pause: `$task_dir/pause.md`.
-- Session pause: `~/.wstack/pauses/<current folder name>-<YYYYMMDD-HHMMSS>.md`. Create the folder with `mkdir -p ~/.wstack/pauses`. Take the time from `date +%Y%m%d-%H%M%S`.
+- Session pause: the job folder is `~/.wstack/jobs/<current folder name>-<YYYYMMDD-HHMMSS>/`. Take the time from `date +%Y%m%d-%H%M%S`.
+- Task pause: the job folder is `$task_dir/pause/`.
 
-The note holds these fields. Fill them from your own context and from git.
+For a session pause, create the folder in one Bash call:
+
+```sh
+mkdir -p ~/.wstack/jobs
+job_dir="$HOME/.wstack/jobs/<current folder name>-<YYYYMMDD-HHMMSS>"
+mkdir "$job_dir"
+mkdir "$job_dir/agents"
+```
+
+If the folder exists, the plain `mkdir` fails. Then take a new time and try again.
+
+A task `pause/` folder counts only while the task status is `paused`. Here the status is never `paused`, because "Find the context" step 4 refused that case. So an existing `$task_dir/pause/` is from a pause that did not finish. The block renames it to `pause-abandoned-<YYYYMMDD-HHMMSS>/` and keeps it as history. If it prints `renamed`, tell the user. For a task pause, create the folder in one Bash call. Start the call with `task_dir=<abs task folder>`.
+
+```sh
+job_dir="$task_dir/pause"
+abandoned_dir="$task_dir/pause-abandoned-$(date +%Y%m%d-%H%M%S)"
+if [ -d "$job_dir" ] && [ ! -e "$abandoned_dir" ]; then
+  mv "$job_dir" "$abandoned_dir"
+  echo "renamed $job_dir to $abandoned_dir"
+fi
+mkdir "$job_dir"
+mkdir "$job_dir/agents"
+```
+
+If the plain `mkdir` fails, run the block again.
+
+Write `$job_dir/job.md` from this template. Fill "## Job" and "## Read first" from your own context and from git. Write `pending` under the other sections. Later steps fill them.
 
 ```md
-# Pause
+# Job: <goal in a few words>
+
+## How to continue (any agent)
+
+1. Take the job: rename this folder to `<folder name>.continued-<YYYYMMDD-HHMMSS>`, so no one picks it up twice.
+2. Read this whole file.
+3. Compare the git state below with the repository. Report each difference. Do not reset, stash, or discard anything.
+4. Read each file under "Read first". Paths that start with `files/` or `agents/` are inside this folder.
+5. For each entry under "Stopped agents", read its brief. If it has a checkpoint, go on from the checkpoint. If not, run the brief again from the start. You can do the work yourself or give it to a new agent of your own.
+6. For each entry under "Stopped shells", run the command again in its folder.
+7. Go on with "Next steps" in order.
+
+## Job
 
 - time: <ISO time from `date -u +%Y-%m-%dT%H:%M:%SZ`>
 - folder: <the current folder, absolute path>
@@ -52,14 +92,49 @@ The note holds these fields. Fill them from your own context and from git.
 - in progress: <the step you were on>
 - next steps: <the next steps, in order>
 - git state: <for the current repository and for every worktree the session used: path, branch, HEAD, uncommitted paths from `git -C "<path>" status --porcelain`, or none>
-- read first on resume: <the plans, ledgers, and reports the session relied on, one path per line>
+
+## Read first
+
+<one path per line: repository paths absolute, copies as files/...>
+
+## Stopped agents
+
+## Stopped shells
+
+## Still running
+
+## Source agent context (optional)
 ```
 
-The line `- folder: <path>` must keep exactly that form. `resume-work` finds a session note by it. Leave the uncommitted work where it is. Do not commit, stash, or discard it.
+For a task pause, replace step 1 of "How to continue" with these two steps. Then number the next steps from 3.
+
+```md
+1. Take the job: rename this folder to `pause-<time>`, with the `time` field below and `:` replaced by `-`. In wStack, `/wstack:start-task --task <task_id>` does this rename and the status step below. An agent outside wStack does both by hand.
+2. In `<abs task folder>/spec.md`, set `status` to the `paused_from` value and clear `paused_from`.
+```
+
+- The line `- folder: <path>` must keep exactly that form. `continue-work` finds a session job by it.
+- Paths inside the job folder are relative to `job.md`. Paths outside it are absolute.
+- Leave the uncommitted work where it is. Do not commit, stash, or discard it.
 
 ## Step 2: stop background work
 
-1. List every background agent and background shell this session started. Use your own context. If the ListAgents tool is available, use it to find the subagents. Stop each one with the TaskStop tool. A compaction can remove the task ids from your context. Then tell the user to open `/tasks`. It lists everything running in the background. The user stops what they pick there.
+List every background agent and background shell this session started. Use your own context. If the ListAgents tool is available, use it to find the subagents. A compaction can remove the task ids from your context. Then tell the user to open `/tasks`. It lists everything running in the background. The user stops what they pick there.
+
+Do not stop a herdr task worker that this session launched. It goes under "Still running" with its pane name.
+
+### Stop agents at a clean spot
+
+1. If no background agent runs, go to "Stop shells and traced processes". Give each running agent a short name of letters, digits, and `-`. Its checkpoint file is `<abs job folder>/agents/<name>.md`.
+2. Send each running agent this message with the SendMessage tool: "Pause: write your partial results and your open steps to `<abs job folder>/agents/<name>.md`. Before you write it, stop your own background shells. Then stop."
+3. Wait for the checkpoints in one Bash call: `bash "$scripts/pause-wait.sh" 180 <each checkpoint file>`. It waits up to 3 minutes in total. If it exits 1, it prints the files that did not appear.
+4. Stop each agent with the TaskStop tool. Also stop an agent that wrote its checkpoint.
+5. Write `agents/<name>-brief.md` for every stopped agent. It holds the whole dispatch prompt and a list of each outside file the prompt names. "Step 3" copies those files. An agent with no checkpoint runs again from its brief alone.
+6. If a compaction removed a dispatch prompt from your context, read it from the agent's transcript. List the transcripts with `(source "$scripts/lib/transcripts.sh" && transcript_subagent_files "${CLAUDE_SESSION_ID}")`. The first user message of the transcript holds the prompt.
+
+### Stop shells and traced processes
+
+1. Leave a background shell that ends within the 3 minutes of the wait. Stop a longer one with the TaskStop tool. Note its command, its folder, and why it stopped.
 2. Look for processes the session started that outlive its tools: test runs, `playwright-cli` sessions, and dev servers. A path match alone is not a trace, because other sessions run in the same repository. A process is traced to this session only in one of two cases.
    - (a) Its parent chain reaches the Claude process of this session.
    - (b) This session started it with a named Bash call. Its command line matches that call. Its working folder is the current folder or a worktree this session used. To read the working folder, run `lsof -a -p <pid> -d cwd -Fn`. The line that starts with `n` holds it.
@@ -88,13 +163,47 @@ The line `- folder: <path>` must keep exactly that form. `resume-work` finds a s
 3. Stop the browser sessions of `playwright-cli`. Its browser daemon runs detached as `node …/cliDaemon.js <session>`, with no folder path, so the search above does not find it. Run `ps -axo pid=,command= | grep -F 'cliDaemon.js '`. The word after `cliDaemon.js` is the session name. Stop a session that this session opened. When `ps -p <pid>` prints nothing for a session named `wstack-width-<pid>` or `wstack-excalidraw-<pid>`, the script that opened it is gone. Stop that session too. Stop a session with `cd "$(mktemp -d)" && playwright-cli -s <session> close`, not with `kill`. Leave every other session alone.
 4. List every process and session you saw and did not stop.
 
-## Step 3: finish the note
+## Step 3: copy files
 
-If "Find the context" step 4 refused the task, skip this step. If not, do these:
+Copy each file outside the repository that the job needs. These are the outside files under "Read first" and the outside files that a brief names. Also read each checkpoint and each brief. Copy each absolute path that a checkpoint or a brief names outside the repository and outside the job folder. A checkpoint can name a scratch file that only the stopped agent can read. Run `bash "$scripts/job-copy.sh" "<abs job folder>" <file>...`. It copies text files into `files/` through the redactor. It prints one line per file, split by tabs: `copied`, the source, and `files/<name>`. Or it prints `not copied`, the source, and a reason.
 
-1. Read the git state again with `git -C "<path>" status --porcelain` and `rev-parse HEAD` for each path, and replace the `git state` line, because stopped work can change the files.
-2. Add two lines to the note: `- stopped: <each agent, shell, and process you stopped, or none>` and `- still running: <each process you saw and did not stop, with its pid, or none>`.
-3. For a task pause only, set the status and add a log line:
+- For a `copied` line, write `files/<name>` in place of the source path in `job.md`, in the brief, and in the checkpoint. Add each `files/<name>` under "Read first".
+- For a `not copied` line, keep the absolute path and add `(not copied: <reason>)`.
+- If it exits 1, stderr names the file whose redaction failed. List that file as not copied. Then run the script again for the files after it.
+- If it exits 2, fix the arguments and run it again.
+
+## Step 4: fill the source agent context
+
+Under "Source agent context (optional)", list your own private paths as absolute paths. Do not copy them. Only some agents can read them, and the job does not depend on them. For Claude, list these:
+
+- The transcripts, from `(source "$scripts/lib/transcripts.sh" && transcript_main_files "${CLAUDE_SESSION_ID}" && transcript_subagent_files "${CLAUDE_SESSION_ID}")`.
+- The memory files the session used.
+- The plan files the session used.
+
+## Step 5: finish job.md
+
+1. Read the git state again with `git -C "<path>" status --porcelain` and `rev-parse HEAD` for each path, and replace the `git state` field, because stopped work can change the files.
+2. Under "Stopped agents", write for each agent its name and what it was doing. Add `agents/<name>-brief.md`. If the checkpoint exists, also add `agents/<name>.md`.
+3. Under "Stopped shells", write for each shell the command, its folder, and why it stopped.
+4. Under "Still running", write each process and session that is still running, with its pid. A herdr task worker goes here with its pane name. If nothing runs, write `none`.
+5. Replace each `pending` that is left with `none`.
+6. Redact the job, for a task job and a session job alike. A task job sits in the vault, and a sync service can copy it. The block runs `redact-log.sh` over `job.md` and every file under `agents/`. It redacts each file into a temp file and moves the temp file into place only on success. Run it in one Bash call:
+
+   ```sh
+   job_dir="<abs job folder>"
+   { printf '%s\n' "$job_dir/job.md"; find "$job_dir/agents" -type f; } | while IFS= read -r redact_target; do
+     redacted_temp="$(mktemp)"
+     if bash "$scripts/redact-log.sh" "$redact_target" "$redacted_temp"; then
+       mv "$redacted_temp" "$redact_target"
+     else
+       rm -f "$redacted_temp"
+       echo "redaction failed: $redact_target"
+     fi
+   done
+   ```
+
+   For each `redaction failed` line, tell the user that the file is not redacted. Name the file.
+7. For a task pause only, set the status and add a log line:
 
 ```sh
 bash "$scripts/frontmatter-set.sh" "$task_dir/spec.md" paused_from "<status before the pause>"
@@ -103,6 +212,10 @@ bash "$scripts/frontmatter-set.sh" "$task_dir/spec.md" status paused
 
 Append `- <ISO time> pause <in progress>` to `$task_dir/run-log.md` under `## Steps`.
 
-## Step 4: tell the user
+## Step 6: prune old jobs
 
-Tell the user the note path, what you stopped, and anything still running. Give the resume command. For a session pause, it is `cd "<folder>" && claude "/wstack:resume-work <note path>"`, with the `folder` field of the note. For a task pause, it is `cd "<workspace_cwd>" && claude "/wstack:start-task --task <task_id>"`. `/wstack:resume-work` prints the same command for a task note. After a refusal, tell the user the reason and what you stopped.
+Run `bash "$scripts/prune-jobs.sh"`. It deletes continued jobs and resumed notes older than 14 days, and prints `deleted <path>` for each. It prints `stale <path>` for each open job older than 30 days. For each `stale <path>` line, ask the user to delete or keep that job. If the user says delete, run `rm -rf -- "<path>"` with the exact printed path. If `prune-jobs.sh` fails, report its error and go on. The job is already written.
+
+## Step 7: tell the user
+
+Tell the user the job folder, what you stopped, and anything still running. Give the continue command. For a session pause, it is `cd '<folder>' && claude '/wstack:continue-work <job folder>'`, with the `folder` field of `job.md`. For a task pause, it is `cd '<workspace_cwd>' && claude '/wstack:start-task --task <task_id>'`. Write each path as is inside the single quotes, with no backslash. Inside double quotes a backslash stays in the path, so the pasted path does not exist. `/wstack:continue-work` prints the same command for a task job. To continue with any other agent, give it the job folder. It reads `job.md` and follows "How to continue". After a refusal, also tell the user the reason, and that the task status stays as it is.

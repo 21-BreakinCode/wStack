@@ -1,0 +1,15 @@
+{
+  "app_name": "legacy-d",
+  "sections": {
+    "depends_on": {
+      "items": [
+        {
+          "text": "uses a file share",
+          "refs": [
+            "src/main.py:10"
+          ]
+        }
+      ]
+    }
+  }
+}

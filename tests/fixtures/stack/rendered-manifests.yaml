@@ -1,0 +1,41 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: worker-config
+data:
+  config.yaml: |
+    storage:
+      bucket: vault:secret/acme/worker-a/storage#bucket
+      project: vault:secret/acme/worker-a/storage#project
+      replicas: [1, 2]
+    archive:
+      bucket: acme-archive-dev
+  settings.json: '{"mode": "fast"}'
+  run.txt: just a plain text entry
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: worker-secret
+data:
+  token: dmF1bHQ6c2VjcmV0L2FjbWUvY2hhdCN0b2tlbg==
+stringData:
+  plain: acme-plain
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker-a
+spec:
+  template:
+    spec:
+      containers:
+        - name: app
+          env:
+            - name: STORAGE_HOST
+              value: storage.acme.example
+            - name: CHAT_TOKEN
+              value: vault:secret/acme/chat#token
+            - name: FROM_REF
+              valueFrom:
+                secretKeyRef: {name: worker-secret, key: token}

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Open a pull request with GitHub copies of the evidence attached (gh 2.99.0+, `gh pr create --attach`).
-# usage: pr-attach.sh --task-id <id> --title <t> --body-file <f> --max-mb <n> [--base <branch>] [--allow-ghes] [--repo <owner/repo> --local-only-repos <list>] <evidence files...>
+# usage: pr-attach.sh --task-id <id> --title <t> --body-file <f> --max-mb <n> [--base <branch>] [--head <branch>] [--allow-ghes] [--repo <owner/repo> --local-only-repos <list>] <evidence files...>
+# --head <branch>: that branch has an open pull request: prints its URL, exits 0, creates nothing (the quiet check runs first).
 # Copies go to $WSTACK_EVIDENCE_ROOT/<id>/gh/ (WSTACK_EVIDENCE_ROOT defaults to /tmp/wstack-evidence; tests override it).
 # Not github.com and no --allow-ghes: creates the PR without attachments, prints "attachments skipped: not github.com".
 # Repo in --local-only-repos: creates the PR without attachments, prints "attachments skipped: repo <repo> is in local_evidence_only_repos".
@@ -10,12 +11,13 @@
 # Each run starts with a fresh gh/ folder. Every gh copy gets a per-index prefix (01-, 02-, ...)
 # so two inputs never share an output path. '#' in a name becomes '_' (gh reads '#' as alt text).
 # Exit codes: 0 PR created (attachments may have failed), 1 bad input, 2 usage,
-# 3 PR not created (gh failed without printing a URL; no retry, to avoid a duplicate PR).
+# 3 PR not created (gh failed without printing a URL; no retry, to avoid a duplicate PR),
+# 4 held: quiet mode is on, so nothing was created.
 set -euo pipefail
 
 usage() { echo "usage: pr-attach.sh --task-id <id> --title <t> --body-file <f> --max-mb <n> [--base <b>] [--allow-ghes] <files...>" >&2; exit 2; }
 
-task_id=""; task_id_given=0; title=""; body_file=""; max_mb=""; base=""; allow_ghes=0; repo=""; local_only_repos=""
+task_id=""; head_branch=""; task_id_given=0; title=""; body_file=""; max_mb=""; base=""; allow_ghes=0; repo=""; local_only_repos=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --task-id) [ $# -ge 2 ] || usage; task_id="$2"; task_id_given=1; shift 2 ;;
@@ -23,6 +25,7 @@ while [ $# -gt 0 ]; do
     --body-file) [ $# -ge 2 ] || usage; body_file="$2"; shift 2 ;;
     --max-mb) [ $# -ge 2 ] || usage; max_mb="$2"; shift 2 ;;
     --base) [ $# -ge 2 ] || usage; base="$2"; shift 2 ;;
+    --head) [ $# -ge 2 ] || usage; head_branch="$2"; shift 2 ;;
     --allow-ghes) allow_ghes=1; shift ;;
     --repo) [ $# -ge 2 ] || usage; repo="$2"; shift 2 ;;
     --local-only-repos) [ $# -ge 2 ] || usage; local_only_repos="$2"; shift 2 ;;
@@ -47,6 +50,22 @@ if [ -d "$gh_dir" ]; then  # each run deletes gh/, so an input inside it would b
       "$gh_dir_real"/*) echo "pr-attach: input is inside the gh/ folder, which each run deletes: $evidence_file. Pass the top-level evidence files." >&2; exit 1 ;;
     esac
   done
+fi
+
+source "$script_dir/lib/modes.sh"
+if quiet_on; then
+  bash "$script_dir/risk-record.sh" --source quiet --cwd "$PWD" --command "pr-attach.sh --task-id $task_id --title $title" \
+    --category "pull request" --reason "quiet mode holds the pull request" --task "$task_id" >/dev/null || true
+  echo "held: quiet mode"
+  exit 4
+fi
+
+if [ -n "$head_branch" ]; then
+  open_pr_url="$(gh pr list --head "$head_branch" --state open --json number,url | jq -r '.[0].url // empty')"
+  if [ -n "$open_pr_url" ]; then
+    echo "$open_pr_url"
+    exit 0
+  fi
 fi
 
 create_args=(--title "$title" --body-file "$body_file")

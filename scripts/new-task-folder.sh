@@ -7,6 +7,7 @@ set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 source "$script_dir/lib/herdr.sh"
+source "$script_dir/lib/task-dir.sh"
 templates_dir="$script_dir/../templates"
 fail() { echo "new-task-folder: $1" >&2; exit 1; }
 
@@ -29,7 +30,7 @@ while [ "$#" -gt 0 ]; do
   shift 2
 done
 
-[[ "$slug" =~ ^[a-z][a-z0-9-]{0,31}$ ]] || fail "bad slug: $slug"
+slug_ok "$slug" || fail "bad slug: $slug"
 [[ "$date_stamp" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || fail "bad date: $date_stamp"
 case "$work_type" in code|ops|thinking|blog|video|contract) ;; *) fail "bad work type: $work_type" ;; esac
 [ -z "$repo" ] || [[ "$repo" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || fail "bad repo: $repo"

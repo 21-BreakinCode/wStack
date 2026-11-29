@@ -43,4 +43,10 @@ assert "a renamed path with non-ASCII characters is a hit" '[ "$(bash "$script" 
 assert "a clean repo exits 0" 'bash "$script" --repo "$clean" --base base >/dev/null'
 assert "a bad base exits 2" 'bash "$script" --repo "$repo" --base nope >/dev/null 2>&1; [ $? -eq 2 ]'
 assert "a folder that is not a git work tree exits 2" 'bash "$script" --repo "$work" --base base >/dev/null 2>&1; [ $? -eq 2 ]'
+printf '# Spec\n## Moves and renames\n- `spec.html` -> page.html\n- zzz-other -> x\n## Verification plan\n- evals -> y\n' >"$work/spec.md"
+printf '## Moves and renames\nNone\n' >"$work/spec-none.md"
+assert "--spec adds an old form from the moves section, without backticks" '{ bash "$script" --repo "$repo" --base base --spec "$work/spec.md" || true; } | grep -q "evals/g.md:2: spec.html"'
+assert "--spec ignores a line outside the moves section" '! { bash "$script" --repo "$repo" --base base --spec "$work/spec.md" || true; } | grep -q ": evals"'
+assert "--spec None adds no old form" 'bash "$script" --repo "$clean" --base base --spec "$work/spec-none.md" >/dev/null'
+assert "a missing --spec file exits 2" 'bash "$script" --repo "$repo" --base base --spec "$work/none.md" >/dev/null 2>&1; [ $? -eq 2 ]'
 finish

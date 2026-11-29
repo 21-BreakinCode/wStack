@@ -4,7 +4,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 source "$repo_root/scripts/lib/frontmatter.sh"
-resume_skill="$repo_root/skills/resume-work/SKILL.md"
+resume_skill="$repo_root/skills/continue-work/SKILL.md"
 pause_skill="$repo_root/skills/pause-work/SKILL.md"
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
@@ -28,7 +28,7 @@ run_restore() {  # <shell> <case> <status> <paused_from> [user_status]: sets rc 
   task_dir="$work_dir/$1-$2/my task"
   mkdir -p "$task_dir"
   printf -- '---\ntask_id: my-task\nstatus: %s\npaused_from: %s\n---\n\n# Spec\n' "$3" "$4" >"$task_dir/spec.md"
-  printf '# Pause\n' >"$task_dir/pause.md"
+  if [ "${pause_layout:-file}" = folder ]; then mkdir -p "$task_dir/pause"; printf '# Job\n' >"$task_dir/pause/job.md"; else printf '# Pause\n' >"$task_dir/pause.md"; fi
   local preset
   preset="scripts='$repo_root/scripts'; task_dir='$task_dir'"
   [ "$#" -lt 5 ] || preset="$preset; user_status='$5'"
@@ -49,6 +49,10 @@ for shell in $test_shells; do
   assert "$shell: an empty paused_from with no answer stops the block" '[ "$rc" != 0 ] && [ "$(fm_get "$task_dir/spec.md" status)" = paused ] && note_kept'
   run_restore "$shell" user paused '' drafting
   assert "$shell: the user status wins" '[ "$rc" = 0 ] && [ "$(fm_get "$task_dir/spec.md" status)" = drafting ] && renamed'
+  pause_layout=folder run_restore "$shell" job paused waiting-user
+  assert "$shell: a task job folder is renamed to pause-<time>" '[ "$rc" = 0 ] && [ "$(fm_get "$task_dir/spec.md" status)" = waiting-user ] && [ ! -e "$task_dir/pause" ] && [ -f "$task_dir/pause-$note_time/job.md" ]'
+  pause_layout=folder run_restore "$shell" jobtypo paused exectuing
+  assert "$shell: a typo keeps the task job folder" '[ "$rc" != 0 ] && [ -f "$task_dir/pause/job.md" ] && [ ! -e "$task_dir/pause-$note_time" ]'
 done
 
 # The parent of the shell that runs the trace block is the session. Its command line holds the folder, so it must not be listed.
@@ -68,5 +72,37 @@ for shell in $test_shells; do
   child_pid="$(sed -n 's/^child=//p' <<<"$trace_out")"
   assert "$shell: the trace lists a child of the session as traced" '[ -n "$child_pid" ] && grep -q "^traced $child_pid " <<<"$trace_out"'
   assert "$shell: the trace never lists the session process" '[ -n "$session_pid" ] && ! grep -qE "^(traced|other) $session_pid " <<<"$trace_out"'
+done
+
+# A task pause that did not finish leaves pause/ behind. The next pause renames it and writes a fresh pause/.
+task_folder_block="$(sh_block_after "$pause_skill" 'For a task pause, create the folder in one Bash call')"
+assert "task folder block is in the skill text" 'grep -qF "pause-abandoned-" <<<"$task_folder_block"'
+for shell in $test_shells; do
+  task_dir="$work_dir/$shell-abandoned/my task"
+  mkdir -p "$task_dir/pause/agents"; printf '# Job: old\n' >"$task_dir/pause/job.md"
+  rc=0; "$shell" -c "task_dir='$task_dir'
+$task_folder_block" >/dev/null 2>&1 || rc=$?
+  abandoned_jobs="$(find "$task_dir" -maxdepth 2 -path '*/pause-abandoned-*/job.md' | wc -l | tr -d ' ')"
+  assert "$shell: an unfinished pause/ becomes pause-abandoned-<time> and a fresh pause/ is made" '[ "$rc" = 0 ] && [ -d "$task_dir/pause/agents" ] && [ ! -e "$task_dir/pause/job.md" ] && [ "$abandoned_jobs" = 1 ]'
+done
+
+# The redact block runs over job.md and every file under agents/, and reports a file it cannot redact.
+redact_block="$(sh_block_after "$pause_skill" 'Redact the job, for a task job and a session job alike')"
+assert "redact block is in the skill text" 'grep -qF "redact-log.sh" <<<"$redact_block"'
+for shell in $test_shells; do
+  job_dir="$work_dir/$shell-redact/live job"
+  mkdir -p "$job_dir/agents" "$job_dir-empty/agents"
+  printf -- '- folder: /x/app\nAuthorization: Bearer abc123\n' >"$job_dir/job.md"
+  printf 'url https://x.test/?password=hunter2\n' >"$job_dir/agents/reviewer.md"
+  printf 'api_key: zzz\n' >"$job_dir/agents/locked.md"; chmod 000 "$job_dir/agents/locked.md"
+  redact_out="$("$shell" -c "scripts='$repo_root/scripts'
+$(sed "s|<abs job folder>|$job_dir|g" <<<"$redact_block")" 2>&1)" || true
+  chmod 600 "$job_dir/agents/locked.md"
+  assert "$shell: job.md and agents/ are redacted in place" 'grep -qF "[REDACTED]" "$job_dir/job.md" && ! grep -qF "abc123" "$job_dir/job.md" && grep -qxF -- "- folder: /x/app" "$job_dir/job.md" && ! grep -qF "hunter2" "$job_dir/agents/reviewer.md"'
+  assert "$shell: a file that cannot be redacted is reported and kept" 'grep -qF "redaction failed: $job_dir/agents/locked.md" <<<"$redact_out" && grep -qF "zzz" "$job_dir/agents/locked.md"'
+  printf 'token: abc\n' >"$job_dir-empty/job.md"
+  rc=0; "$shell" -c "scripts='$repo_root/scripts'
+$(sed "s|<abs job folder>|$job_dir-empty|g" <<<"$redact_block")" >/dev/null 2>&1 || rc=$?
+  assert "$shell: an empty agents/ folder is fine" '[ "$rc" = 0 ] && ! grep -qF "abc" "$job_dir-empty/job.md"'
 done
 finish

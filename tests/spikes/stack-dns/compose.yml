@@ -1,0 +1,24 @@
+networks:
+  stack:
+    ipam:
+      config:
+        - subnet: 172.29.53.0/24
+
+services:
+  resolver:
+    image: coredns/coredns:1.12.0@sha256:40384aa1f5ea6bfdc77997d243aec73da05f27aed0c5e9d65bfa98933c519d97
+    command: ["-conf", "/Corefile"]
+    volumes:
+      - ./Corefile:/Corefile:ro
+    networks:
+      stack:
+        ipv4_address: 172.29.53.2
+
+  probe:
+    image: busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+    command: ["sleep", "300"]
+    dns: 172.29.53.2
+    networks:
+      - stack
+    depends_on:
+      - resolver

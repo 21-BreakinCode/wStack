@@ -30,7 +30,9 @@ Run `bash tests/run-all.sh` once. It runs every `tests/test_*.sh` file at the to
 
 ## Skill rules
 
-- `start-task`, `pause-work`, `resume-work`, `run-retro`, `board`, `init-org`, `init-service`, `create-handover`, and `wrap-up-handovers` are user-invoked (`disable-model-invocation: true`).
+- `start-task`, `pause-work`, `continue-work`, `run-retro`, `board`, `init-org`, `init-service`, `create-handover`, and `wrap-up-handovers` are user-invoked (`disable-model-invocation: true`).
+- `mode` is also user-invoked (`disable-model-invocation: true`).
+- `build-stack` and `run-stack` are also user-invoked (`disable-model-invocation: true`).
 - `build-review-page`, `capture-evidence`, and `deliver-task` are helper skills (`user-invocable: false`).
 
 ## Documents

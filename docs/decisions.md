@@ -22,6 +22,173 @@ Effect on plan: A guard hook can use `ask` to stop a dangerous command even in b
 
 Note: the first start in a new folder shows a trust prompt ("Is this a project you trust?"). Accepting it writes a trust entry to `~/.claude.json` for that folder.
 
+## S-h: Does the `ask` prompt show a long reason in full?
+
+Command: `tests/spikes/clean-env.sh claude --plugin-dir tests/spikes/guard-long-reason --permission-mode bypassPermissions` in a tmux pane (own socket `-L wstack-test`), then the prompt `run: echo WSTACK_SPIKE`. The hook `ask.sh` asks with a reason of 41 lines: a title line and 40 table rows, numbered 01 to 40, with 5 columns each. I answered No, so the echo never ran.
+
+Output:
+```
+ │ Hook PreToolUse:Bash requires confirmation for this command:
+ │ Substitution table:
+ │ 01 | svc-01 | resource-01 | substitute-01 | gap-01
+ │ ...
+ │ 09 | svc-09 | resource-09 | substitute-09 | gap-09
+ │ … (+30 more lines)
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+```
+
+Result: `reason-truncated`. The prompt shows the title line and rows 01 to 09. Then it shows the marker `… (+30 more lines)`. Rows 10 to 40 are not visible. PageDown and Down did nothing to the reason (Down only moved the Yes/No cursor). Ctrl+O did not expand it either.
+
+Effect on plan: A long table does not fit in the prompt. Tasks 15 and 16 use the fallback of spec section 8, gate step 7: the reason carries a short summary and the path of a file that holds the full table.
+
+## S-e: Does a resolver container work behind Docker's embedded DNS?
+
+Command: `tests/spikes/stack-dns/run.sh` (Docker Compose v5.5.0 on OrbStack 29.8.2, project `wstack-spike-dns`). The compose file has a CoreDNS resolver and a busybox probe on one user-defined network. The probe has `dns: 172.29.53.2`. The Corefile has `log`, a `template ANY ANY deny.example` block with `rcode NXDOMAIN`, and `forward . 1.1.1.1`. The script starts the resolver and reads its IP with `docker inspect`. Then it starts the probe. The probe runs `nslookup` for `resolver`, `deny.example`, and `example.com`. The script runs `docker compose down -v` on exit.
+
+Output (trimmed):
+```
+resolver ip: 172.29.53.2
+--- nslookup resolver
+Server:		127.0.0.11
+Name:	resolver
+Address: 172.29.53.2
+--- nslookup deny.example
+** server can't find deny.example: NXDOMAIN
+--- nslookup example.com
+Name:	example.com
+Address: 172.66.147.243
+--- resolver log
+[INFO] 172.29.53.3:36495 - 34244 "A IN deny.example. udp 30 false 512" NXDOMAIN qr,aa,rd 30 0.000329661s
+[INFO] 172.29.53.3:55301 - 34245 "AAAA IN deny.example. udp 30 false 512" NXDOMAIN qr,aa,rd 30 0.000284329s
+[INFO] 172.29.53.3:34754 - 38638 "A IN example.com. udp 29 false 512" NOERROR qr,rd,ra 83 0.009370845s
+```
+
+Result: `resolver-works`. CoreDNS passed, so dnsmasq was not tried.
+- The probe still has `nameserver 127.0.0.11` (Docker's embedded DNS). The `dns:` IP is its upstream.
+- The container name `resolver` resolves to `172.29.53.2` through the embedded DNS.
+- `deny.example` gets NXDOMAIN, for both A and AAAA.
+- `example.com` resolves through the forward.
+- The resolver log shows A and AAAA queries for `deny.example` and `example.com`. The source is the probe IP, `172.29.53.3`. So the log tells which service asked.
+- The CoreDNS image has no shell, so the Corefile comes from a read-only bind mount.
+
+Pinned images (a later task builds `images.json` from these):
+- `coredns/coredns:1.12.0@sha256:40384aa1f5ea6bfdc77997d243aec73da05f27aed0c5e9d65bfa98933c519d97`
+- `busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec`
+
+Effect on plan:
+- The fixed subnet (`172.29.53.0/24`) and the fixed resolver IP (`172.29.53.2`) are spike scaffolding only. The real stack does not use them.
+- Proven: a `dns:` upstream on a user-defined network works behind the embedded DNS, and the resolver log shows which container asked.
+- Not proven: the real flow of spec section 9. Each stack gets a Docker-chosen subnet, so two stacks do not collide (spec section 3). `up` starts the infra and reads the resolver IP with `docker inspect`. Then it starts the services with that IP, for example `dns: ${RESOLVER_IP}`. The builder tests this with two stacks side by side.
+- The `template` pattern in the Corefile is a plain regex that is not anchored. It also matches `deny.example.com`. The real deny list needs anchored patterns.
+
+## S-b: Does one mitmproxy process record, stub, and fault-inject on several listeners?
+
+Command: `tests/spikes/stack-recorder/run.sh` (Docker Compose v5.5.0 on OrbStack 29.8.2, project `wstack-spike-recorder`). The compose file has three backends `a`, `b`, and `c`. Each runs a 12-line Python script on `python:3.9-slim` that answers 200 with its name. It also has one mitmproxy container. The control file holds `{"9002": {"status": 503, "count": 1}}`. The script calls ports 9001, 9002, and 9003 twice each, then calls `/stub/orders` on 9001. Then it runs `docker compose stop -t 30 recorder` and reads the HAR. A `/stub/..%2Fx` call goes to 9001 before a recorder restart, so the restart drops it from the HAR. The script runs `docker compose down -v` on exit.
+
+mitmproxy flags (the compose `command`):
+```
+mitmdump --mode reverse:http://a:8000@9001 --mode reverse:http://b:8000@9002 --mode reverse:http://c:8000@9003 -s /addon.py --set hardump=/out/http.har
+```
+
+Output (trimmed):
+```
+codes: 9001=200 9001=200 9002=503 9002=200 9003=200 9003=200
+stub body: {"stub":"orders-sample","total":3}
+traversal status: 400
+fault file after: {"9002": {"status": 503, "count": 0}}
+har entries: 7
+PASS: all criteria met
+```
+
+Result: `recorder-works`.
+- Repeating `--mode reverse:<url>@<port>` gives one listener per backend. All three work in one process.
+- The addon reads the listener port from `flow.client_conn.sockname[1]`. It is the proxy-side port of the client connection. The 503 hit only port 9002, so the value is right.
+- The addon reads `/control/fault.json` on each request. The first call to 9002 got 503. It wrote back `count: 0`. The second call got 200.
+- `--set hardump=/out/http.har` works in 12.3.1. The HAR file appears only after a graceful stop. `docker compose stop -t 30` (SIGTERM) is enough. The HAR holds 7 entries: 6 proxied calls and 1 stub call.
+- A stub answered by the addon (`flow.response` set in the `request` hook) never reaches a backend, and it still gets a HAR entry.
+- The addon serves `/stub/<name>` from `/stubs/<name>.json`. It refuses a name that holds `..` or `/` with 400.
+- The container user cannot write a bind mount that the host user owns, unless the folder is world-writable. The script makes the control and out folders `chmod 777` in a temp folder.
+- A `restart` keeps the old container log. Here `mitmdump` printed no log lines to the container log at all, so a wait on log lines never works. The script waits with a bare socket connect to each listener from inside the container. A bare connect makes no HAR entry.
+
+Pinned images (a later task builds `images.json` from these):
+- `mitmproxy/mitmproxy:12.3.1@sha256:2711066c855659b5af8b1dbb84494ed3eff69b42ece439c60b4fe09a2db829d4`
+- `python:3.9-slim@sha256:2d97f6910b16bd338d3060f261f53f144965f755599aab1acda1e13cf1731b1b`
+
+Effect on plan:
+- The recorder design of the spec holds. One mitmproxy container gives one listener per connection, stubs from files, faults from a control file, and a HAR.
+- The stack must stop the recorder with a grace time before it reads the HAR. A kill loses the file.
+- Spike-only shortcuts, which the real stack does not copy: the fixed host ports 9001 to 9003, the bind-mounted control and out folders, and the recorder restart that drops the readiness calls from the HAR. The real stack publishes container ports only (spec section 3). It writes the HAR into the per-stack tmpfs volume.
+- Not run: `delay` and `drop` faults. Only the status fault ran.
+- Not proven: HTTPS, request bodies, and many parallel calls. The fault file has no lock, so two parallel requests to one port race on the count.
+
+## S-a: Does a container render a values template against the real Vault, then helm, into a tmpfs volume?
+
+Command: `tests/spikes/stack-render/run.sh <env-repo> packages/example-service packages/example-service/values-development.yml.tpl` (OrbStack 29.8.2, arm64). `VAULT_ADDR` was set, and `~/.vault-token` held a real token. The user approved this real Vault read on 2026-11-28. The script does these steps:
+1. It creates a tmpfs volume (`--opt type=tmpfs --opt device=tmpfs --opt o=size=64m`) and a holder container that keeps the volume mounted.
+2. Static pass: it starts `vault server -dev` on an internal network. It scans the template for `secret (print "<path>")` and the `.Data.data.<field>` names in each block. It seeds the value `wstack-placeholder` at each path and field. Then consul-template renders the template, and `helm template` renders the chart, into `/render/static`.
+3. Real pass: consul-template renders against the real Vault into `/render/real`. Then `helm template` runs.
+4. yq turns each manifest set into JSON and parses each ConfigMap data entry as YAML. `keys.py` lists the key paths of both passes and compares them. The paths are ConfigMap entries and the leaf paths inside them, Secret `data` and `stringData` key names, and Deployment env var names. The static pass holds placeholders only, so `keys.py` prints its key paths in full. A real key path can hold a Vault value, so the real pass prints only its count. A path that only the real pass has prints as an 8-character sha256 prefix.
+5. `leaks.py` reads every value of every Vault path that the template reads. It counts the values of 8 or more characters that occur in the script's terminal log. It also checks their base64, JSON-escaped, and URL-encoded forms, each line of a multi-line value, and the token.
+6. If a step fails, the script prints the exit code and a fixed label only. The labels are `permission denied`, `secret missing`, `vault unreachable`, `template error`, `unknown error`, `helm error`, and `yq error`. A container gets the render label with `grep -q` on known phrases in the error file. No line of tool output reaches the terminal.
+7. A trap removes the containers, the network, the volume, and the log.
+
+The real consul-template container gets the token only as a read-only file mount: `-v ~/.vault-token:/vault-token:ro` and the flag `-vault-agent-token-file=/vault-token`. It gets `VAULT_ADDR` as an env var. It runs with `-once -log-level=warn -vault-renew-token=false -vault-retry=false`.
+
+Output (trimmed, made-up names):
+```
+vault blocks: 17, unique paths: 11
+volume /render: tmpfs tmpfs
+seeded 11 paths
+static render: ok, unresolved <no value> lines: 1
+static helm template: ok, 18 objects
+real render: ok, unresolved <no value> lines: 1
+real helm template: ok, 18 objects
+static keys: 62
+  configmap/example-service-config/config.yaml
+  configmap/example-service-config/config.yaml:db.user
+  ...
+real keys: 62
+compare: same
+leak check: start
+leak check: 34 values checked, 6 skipped because the values template holds them, 0 found in log
+PASS: real key set equals static key set, no Vault value in the log
+```
+
+Result: `container-render-works`.
+- The consul-template container reached the real Vault from OrbStack. The host fallback of spec section 6 was not needed, so the script does not have it.
+- The token file mount works. consul-template needs only command-line flags. The address comes from `VAULT_ADDR`.
+- The real key set equals the static key set: 62 key paths in each pass, 0 differ. The ConfigMap gives 52 paths: 1 file entry and 51 leaf paths inside that file. The 4 Secrets give 5 key names. The Deployments give 5 env var names.
+- The token read all 11 paths. No block failed.
+- Leak check: 40 values have 8 or more characters, counting the token. 0 of them occur in the log. The values template text also holds 6 of the 40 values, for example a project ID and a service account type. These 6 are already in the values template, so they are not Vault-only, and the check skips them. In the first run the check had no skip rule. It counted 3 of those 6 as found, because they occur inside key names.
+- The tmpfs volume lived in the OrbStack Linux VM memory. OrbStack runs containers in a Linux VM, as Docker Desktop does. `/proc/mounts` in a container shows `tmpfs` at `/render`. No step wrote a rendered file to a host path. ASSUME: macOS can page the VM memory to its swap file. Not checked.
+- Error path, checked against a local fake Vault and fake templates: each failure printed one line with the exit code and a label. The runs gave `template error`, `helm error`, `secret missing`, `permission denied`, and `vault unreachable`. A fake value shaped as a YAML map gave `compare: differ`, and the real-only path printed as `sha256 9eb995ae`. A fake value that holds `: ` made the real `config.yaml` invalid YAML, and the run stopped with `yq error`.
+- After the last container that mounts a tmpfs volume stops, the volume loses its files. A probe wrote a file in one container and listed it in a second container. Output: `without holder: missing`, `with holder: /render/f`, `after holder removed: missing`. So the script runs a holder container for the whole run.
+- The values template is not plain consul-template text. It pipes values to `b64enc` and `toJson`. consul-template 0.43.1 stops with `function "b64enc" not defined`. It has these Sprig functions only as `sprig_b64enc` and `sprig_toJson`. So the script renames the two in a copy of the template inside the volume. One action reads a variable of the env repo's deploy tool, `$.<Tool>.Namespace`. consul-template renders it as `<no value>`.
+- The chart needs `image.tag`, and the values template does not set it. The script passes `--set image.tag=wstack-spike`. ASSUME: the deploy tool sets it from the version file beside the chart.
+- One block reads a whole secret map (`.Data.data | toJson`) into a Secret entry. The static pass seeds one placeholder field there. The key listing compares only the Secret key name, not the JSON keys inside it.
+
+Pinned images (a later task builds `images.json` from these):
+- `hashicorp/consul-template:0.43.1@sha256:59228ff7d5b1273fc1a6ddfcd07f85abf442be0445cdb2fc0f0331bace797135`
+- `hashicorp/vault:2.2.2@sha256:dfa48c2fa2b0099ccb47681ec5c4804bf5aec9d6879ecfee07ad4b92a5427ad6`
+- `alpine/helm:4.3.2@sha256:a3b9d617c0c30a6c488cebb429c4ba83995a26dc2184599af5fd408a361b2e67`
+- `mikefarah/yq:4.30.8@sha256:cf6de587e3bf4e80e4395d82a6892e7897f5b5fb402e8243854d0bd7e0fa5bd1`
+- `python:3.9-slim@sha256:2d97f6910b16bd338d3060f261f53f144965f755599aab1acda1e13cf1731b1b`
+
+Effect on plan:
+- The render of spec section 6 works in containers. The plan keeps the container path and drops the host pipe until a service needs it.
+- The stack needs a holder container that mounts the tmpfs volume from render until `--down`. Without it, the rendered files are gone before the services start.
+- The render needs a function map from the deploy tool's template names to consul-template names. This template needs 2 names. Other values templates can need more.
+- The render needs the values that the deploy tool adds, such as `image.tag`. The rollout note of each service lists them.
+- The render needs the deploy tool's template data, for example the namespace. If a `<no value>` line remains, the stack fails the render.
+- A dev Vault with placeholders gives the expected key set without the cluster and without real secrets. The key gate (spec section 7) can use it.
+- The skip of values that the values template holds is a rule of this spike's leak check only. Redaction (spec section 12) replaces every Vault value, also a value that the values template text holds. The env repo is private, so a value in its template is not public. Redaction then also masks the part of a key name that holds such a value.
+- The render and the key listing print an exit code and a fixed label on a failure, never tool output. consul-template, helm, and yq errors can quote a value. The real key set prints only as a count, because a key path can hold a value.
+- yq 4.30.8 does not scope `as $x` bindings per node. In a probe, `.name as $c | .env[]` listed the env var of one container under both container names. So the key listing runs in `python:3.9-slim`, and yq only converts YAML to JSON.
+- Not proven: the compare with the development ConfigMap in the cluster. Ruling R2 replaced it with the static key set. Also not run against the real Vault: a path that the token cannot read, and the host fallback pipe.
+- Spike-only shortcuts, which the real stack does not copy: the fixed `image.tag`, and the full-text rename of `b64enc` and `toJson`.
+
 ## S2: Playwright CLI basics
 
 Command (every call used the named session `s2`, with PATH set to Node 26.13.1):

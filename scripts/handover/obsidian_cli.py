@@ -28,3 +28,10 @@ def run_cli(*args: str) -> str:
     if completed.returncode != 0:
         raise ObsidianCliError(completed.stderr.strip() or f"`obsidian {args[0]}` exited {completed.returncode}")
     return parse_cli_output(completed.stdout)
+
+
+def cli_move(from_rel: str, to_rel: str) -> None:
+    """Move one note by its vault path. A name lookup can pick another note with the same name (ruling RK7b)."""
+    output = run_cli("move", "path=" + from_rel, "to=" + to_rel)
+    if not output.startswith("Moved:"):
+        raise ObsidianCliError(output or "empty output from obsidian move")

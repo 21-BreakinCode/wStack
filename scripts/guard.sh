@@ -6,19 +6,81 @@ emit() {  # <decision> <reason>
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"%s","permissionDecisionReason":"%s"}}\n' "$1" "$2"
 }
 
+emit_json() {  # <decision> <reason>: emit, with JSON escapes for new lines and paths
+  jq -cn --arg decision "$1" --arg reason "$2" \
+    '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: $decision, permissionDecisionReason: $reason}}'
+}
+
+safe_git() {  # git that starts no program from the repo config (ruling R14)
+  git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"
+}
+
 if ! command -v jq >/dev/null 2>&1; then
+  # Away mode never asks. This tests the flag file itself: modes.sh needs dirname, which can be missing too.
+  if [ -e "$HOME/.wstack/away" ]; then emit deny "wStack guard cannot parse the command: install jq"; exit 0; fi
   emit ask "wStack guard cannot parse the command: install jq"
   exit 0
 fi
+scripts_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$scripts_dir/lib/modes.sh"
 
 input="$(cat)"
 tool_name="$(printf '%s' "$input" | jq -r '.tool_name // ""' 2>/dev/null || true)"
 command_text="$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null || true)"
 cwd="$(printf '%s' "$input" | jq -r '.cwd // "."' 2>/dev/null || echo .)"
+agent_type="$(printf '%s' "$input" | jq -r '.agent_type // ""' 2>/dev/null || true)"  # set only inside a subagent
+set -f  # word splitting below must not glob
+records_reason="wStack: approval records change only through the approval scripts"
+mode_files_reason="wStack: mode files change only through wstack-mode.sh and risk-record.sh"
+personal_reason="wStack: only the user adds a personal repository"
+held_note="It waits in the held list."
 
+# Away mode: a step that needs the user's own yes is recorded in the held list and denied.
+hold_for_consent() {  # <command> <category> <reason>
+  local reason="$3"
+  bash "$scripts_dir/risk-record.sh" --source consent --cwd "$cwd" --command "$1" --category "$2" \
+    --reason "away mode holds a step that needs the user's own yes" >/dev/null 2>&1 \
+    || reason="${reason//$held_note/The record in the held list failed, so note this step yourself.}"
+  emit_json deny "${reason%$'\n'}"
+}
+
+# The kill switch: rm ~/.wstack/guard-off to turn the guard back on. It comes after rule 7 (ruling RF3h), and a Bash
+# command meets it after the quiet mode check, so it never lets Claude change a mode or a held step through.
+
+# Rule 7: a Write or Edit of a mode file. Rule 5 (spec sections 5 and 15): a Write or Edit into an approval record folder.
+if [ "$tool_name" = "Write" ] || [ "$tool_name" = "Edit" ]; then
+  file_path="$(printf '%s' "$input" | jq -r '.tool_input.file_path // ""' 2>/dev/null || true)"
+  case "$file_path" in
+    "~"|"~/"*) file_path="$HOME${file_path#\~}" ;;
+    /*) ;;
+    *) file_path="$cwd/$file_path" ;;
+  esac
+  # Collapse ".", "..", and "//" as plain text: the file may not exist yet, so realpath can fail.
+  resolved_path="" IFS=/
+  for part in $file_path; do
+    case "$part" in ""|.) ;; ..) resolved_path="${resolved_path%/*}" ;; *) resolved_path+="/$part" ;; esac
+  done
+  # Ruling RF6c (6): a case-insensitive volume finds ~/.WSTACK/AWAY as ~/.wstack/away.
+  lower_path="$(printf '%s' "$resolved_path" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
+  case "$lower_path" in
+    */.wstack/away|*/.wstack/quiet|*/.wstack/guard-off|*/.wstack/personal-repos.txt|*/risk-contract.json)
+      if away_on; then emit deny "$mode_files_reason"; else emit ask "$mode_files_reason"; fi
+      exit 0 ;;
+  esac
+  guard_off && exit 0
+  case "$resolved_path" in
+    */.wstack/stacks/*/confirmed/*|*/.wstack/stacks/*/stamp.json)  # the pre-push hook trusts stamp.json (RF6c (5))
+      if away_on; then
+        hold_for_consent "$tool_name $file_path" "an approval record change" \
+          "wStack away mode: an approval record change needs the user's own yes. $held_note"
+      else
+        emit ask "$records_reason"
+      fi ;;
+  esac
+  exit 0
+fi
 [ "$tool_name" = "Bash" ] || exit 0
 [ -n "$command_text" ] || exit 0
-set -f  # word splitting below must not glob
 
 start='(^|[^[:alnum:]_.-])'
 space='[[:space:]]+'
@@ -27,8 +89,11 @@ optional_quote='["'"'"'"'"'"']?'
 # words that may stand in front of a command: env assignments, wrappers, shell keywords, "bash -c"
 command_prefix='(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|command|sudo|nice|time|exec|eval|then|do|else|\{|!|bash|sh|zsh|-c)[[:space:]]+)*'
 cf_flags='([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*'
+deploy_commands=("npm publish" "gh release create" "docker push" "terraform apply" "kubectl apply" "helm install" \
+  "helm upgrade" "vercel --prod" "vercel deploy --prod" "pnpm publish" "yarn publish" "yarn npm publish" "cargo publish" \
+  "fly deploy" "firebase deploy" "wrangler deploy" "cf workers deploy")
 
-default_branch="$(git -C "$cwd" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
+default_branch="$(safe_git -C "$cwd" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
 default_branch="${default_branch#origin/}"
 if [ -n "$default_branch" ]; then default_branches=("$default_branch"); else default_branches=(main master); fi
 
@@ -65,7 +130,7 @@ push_is_risky() {  # <words...>, starting at the word "git"
   [ "$seen_push" = 1 ] || return 1
   if [ "$positional" -le 1 ] || [ "$refspec_is_current" = 1 ]; then  # no refspec, HEAD, or @: pushes the current branch
     case "$repo_dir" in /*) ;; *) repo_dir="$cwd/$repo_dir" ;; esac
-    current="$(git -C "$repo_dir" symbolic-ref --short HEAD 2>/dev/null || true)"
+    current="$(safe_git -C "$repo_dir" symbolic-ref --short HEAD 2>/dev/null || true)"
     for bare in "${default_branches[@]}"; do
       [ "$current" = "$bare" ] && return 0
       [ "$switches_to_default" = 1 ] && return 0  # an earlier segment switched to the default branch
@@ -136,9 +201,7 @@ judge_segment() {
   elif [[ "$segment" =~ ${start}[^[:space:]]*evidence-delete\.sh${optional_quote}([[:space:]]|$) && "$segment" != *"--dry-run"* ]]; then
     reason="an R2 evidence delete (evidence-delete.sh runs cf delete commands)"
   else
-    for deploy_command in "npm publish" "gh release create" "docker push" "terraform apply" \
-      "kubectl apply" "helm install" "helm upgrade" "vercel --prod" "vercel deploy --prod" \
-      "pnpm publish" "yarn publish" "yarn npm publish" "cargo publish" "fly deploy" "firebase deploy" "wrangler deploy" "cf workers deploy"; do
+    for deploy_command in "${deploy_commands[@]}"; do
       if [[ "$segment" =~ ${start}${deploy_command// /$space} ]]; then
         reason="a deploy or publish ($deploy_command)"
         return 0
@@ -158,15 +221,325 @@ judge_segment() {
   return 0
 }
 
+# Prints the category of a step that other people can see, or nothing (design "The guard in each mode").
+# quiet_check.py reads the whole command with shlex. It prints "unreadable" when it cannot read the command.
+quiet_category() {  # <command text>
+  printf '%s' "$1" | python3 "$scripts_dir/lib/quiet_check.py" "${deploy_commands[@]}"
+}
+
+# Rule 1 (spec section 5): the reason for a tree approval, from plan.json and git. Never fetches.
+tree_approval_reason() {  # <segment>
+  local word stack_id="" tree="" task_id="" seen_script=0 next="" plan app branch sha default counts status_lines state reason_text
+  local -a words=()
+  # xargs splits the words with their shell quotes, without running them.
+  while IFS= read -r word; do words+=("$word"); done < <(printf '%s\n' "$1" | xargs printf '%s\n' 2>/dev/null || true)
+  for word in ${words[@]+"${words[@]}"}; do
+    if [ "$seen_script" = 0 ]; then [ "${word##*/}" = "stack-confirm-tree.sh" ] && seen_script=1; continue; fi
+    case "$next" in task) task_id="$word"; next=""; continue ;; skip) next=""; continue ;; esac
+    case "$word" in
+      --task) next=task ;;
+      --task-dir) next=skip ;;
+      *) if [ -z "$stack_id" ]; then stack_id="$word"; elif [ -z "$tree" ]; then tree="$word"; fi ;;
+    esac
+  done
+  plan="$HOME/.wstack/stacks/$stack_id/plan.json"
+  # The stack id pattern below is stack_state.STACK_ID.
+  [[ "$stack_id" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] && [ -n "$tree" ] && [ -f "$plan" ] || { echo "unknown tree"; return 0; }
+  app="$(jq -r --arg tree "$tree" '[(.services // {} | to_entries[] | select(.value.chosen_tree == $tree) | .key),
+    (.env_repo // {} | select(.chosen_tree == $tree) | .app)] | .[0] // empty' "$plan" 2>/dev/null || true)"
+  [ -n "$app" ] || { echo "unknown tree"; return 0; }  # git runs only on a tree that plan.json names
+  sha="$(safe_git -C "$tree" rev-parse --short HEAD 2>/dev/null || true)"
+  [ -n "$sha" ] || { echo "unknown tree"; return 0; }
+  branch="$(safe_git -C "$tree" symbolic-ref --short -q HEAD 2>/dev/null || echo "(detached)")"
+  default="$(safe_git -C "$tree" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
+  default="${default#origin/}"
+  counts="$(safe_git -C "$tree" rev-list --left-right --count "origin/$default...HEAD" 2>/dev/null || echo "? ?")"
+  state=dirty  # also when git status fails
+  if status_lines="$(safe_git --no-optional-locks -C "$tree" status --porcelain 2>/dev/null)" && [ -z "$status_lines" ]; then state=clean; fi
+  reason_text="wStack stack $stack_id: approve tree $tree of $app: branch $branch, sha $sha, ${counts##*[[:space:]]} ahead / ${counts%%[[:space:]]*} behind origin/${default:-?}, $state"
+  [ -z "$task_id" ] || reason_text+=$'\n'"task-scoped for task $task_id: covers later fast-forward commits on $branch until the task ends"
+  printf '%s\n' "$reason_text"
+}
+
+# Rule 2 (spec section 8, rulings R33 and R58): the reason for a substitution table approval. Reads the table file only.
+subs_approval_reason() {  # <segment>
+  local word stack_id sha table_file table_text digest line rows=0 seen_script=0
+  local -a words=() args=()
+  local mismatch="wStack: table file does not match the hash"
+  while IFS= read -r word; do words+=("$word"); done < <(printf '%s\n' "$1" | xargs printf '%s\n' 2>/dev/null || true)
+  for word in ${words[@]+"${words[@]}"}; do
+    if [ "$seen_script" = 1 ]; then args+=("$word"); elif [ "${word##*/}" = "stack-confirm-subs.sh" ]; then seen_script=1; fi
+  done
+  # The plain form: one call in command position with at most two literal words after it, so the guard reads
+  # the words that the script gets. Any other form gets a reason that names no precondition.
+  if [ "$seen_script" = 0 ] || [ "${#args[@]}" -gt 2 ] || [[ ! "$1" =~ $subs_script_call ]] \
+    || [[ "$1" == *stack-confirm-subs.sh*stack-confirm-subs.sh* || "${args[*]-}" == *[\$\`]* ]]; then
+    echo "wStack: a substitution approval in a form the guard cannot read. Run stack-confirm-subs.sh <id> <sha> as a plain command"
+    return 0
+  fi
+  stack_id="${args[0]-}" sha="${args[1]-}"
+  table_file="$HOME/.wstack/stacks/$stack_id/substitutions.md"
+  # the pattern of stack_state.STACK_ID
+  if [[ ! "$stack_id" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || [ ! -f "$table_file" ]; then echo "$mismatch"; return 0; fi
+  # One read for the hash and the rows. The x keeps the trailing new lines that $( ) drops.
+  table_text="$(cat "$table_file" && printf x)" || { echo "$mismatch"; return 0; }
+  table_text="${table_text%x}"
+  digest="$(printf '%s' "$table_text" | shasum -a 256 2>/dev/null || true)"
+  [ "$digest" = "$sha  -" ] || { echo "$mismatch"; return 0; }
+  printf '%s\n' "wStack stack $stack_id: approve these substitutions ($sha), full table: $table_file"
+  # The prompt shows 9 lines (spike S-h). Rows 1 and 2 are the header and the separator.
+  while IFS= read -r line; do
+    [[ "$line" == "|"* ]] || continue
+    rows=$((rows + 1))
+    [ "$rows" -lt 3 ] || [ "$rows" -gt 11 ] || printf '%s\n' "${line//[[:cntrl:]]/ }"
+  done <<< "$table_text"
+  [ "$rows" -le 11 ] || printf '%s\n' "(+$((rows - 11)) more rows in the file)"
+}
+
+# Rule 3 (spec sections 14 and 15, ruling R128): the reason for a stack hook install or uninstall, naming each repository.
+stack_hooks_reason() {  # <segment>: prints the reason, or nothing for a call that changes no hook
+  local word action="" stack_id="" seen_script=0 scope listed
+  local -a words=()
+  while IFS= read -r word; do words+=("$word"); done < <(printf '%s\n' "$1" | xargs printf '%s\n' 2>/dev/null || true)
+  for word in ${words[@]+"${words[@]}"}; do
+    if [ "$seen_script" = 0 ]; then [ "${word##*/}" = "stack-hooks.sh" ] && seen_script=1; continue; fi
+    if [ -z "$action" ]; then action="$word"; else stack_id="$word"; break; fi
+  done
+  [ "$action" != list ] || return 0
+  if [ "$seen_script" = 1 ] && [ -z "$action" ]; then return 0; fi  # no arguments: the script prints its usage
+  case "$action" in
+    install|uninstall) ;;
+    *) echo "wStack: a stack-hooks.sh call that the guard cannot read: the repositories could not be listed"; return 0 ;;
+  esac
+  scope="stack $stack_id"; [ -n "$stack_id" ] || scope="every stack"
+  # The guard's own copy of the script, in its own process group, stopped after 3 s with everything it started.
+  if listed="$(perl -e 'my $pid = fork; defined $pid or exit 1; if (!$pid) { setpgrp(0, 0); exec @ARGV or exit 127 }
+      $SIG{ALRM} = sub { kill "KILL", -$pid; exit 124 }; alarm 3; waitpid($pid, 0); exit($? & 127 ? 1 : $? >> 8)' \
+      -- bash "$scripts_dir/stack-hooks.sh" list "$action" ${stack_id:+"$stack_id"} 2>/dev/null)"; then
+    listed="${listed//$'\n'/, }"
+    echo "wStack $scope: $action the pre-push hook in these repositories: ${listed:-none}"
+  else
+    echo "wStack $scope: $action the pre-push hook: the repositories could not be listed"
+  fi
+}
+
+# Rule 4 folders (ruling R153): adds the target of a cd or pushd segment to $push_dirs. A target that is not a literal
+# (a variable, a substitution, "-", or a stack number), or a segment that xargs cannot read, sets $unknown_folder.
+# A relative target counts from the hook cwd and from the target of the cd before it.
+add_cd_folder() {  # <segment>
+  local words_text word dir="" seen_cd=0
+  words_text="$(printf '%s\n' "$1" | xargs printf '%s\n' 2>/dev/null)" || { unknown_folder=1; return 0; }
+  while IFS= read -r word; do
+    if [ "$seen_cd" = 0 ]; then case "$word" in cd|pushd) seen_cd=1 ;; esac; continue; fi
+    case "$word" in -L|-P|-e|-@|-n|--) ;; *) dir="$word"; break ;; esac
+  done <<< "$words_text"
+  case "$dir" in  # a glob, a brace list, ~- and ~user expand in the shell, so the guard cannot read them (ruling R154)
+    "") dir="$HOME" ;;
+    *'$'*|*'`'*|-|[-+][0-9]*|*[*?[{]*) unknown_folder=1; return 0 ;;
+    "~"|"~/"*) dir="$HOME${dir#\~}" ;;
+    "~"*) unknown_folder=1; return 0 ;;
+    /*) ;;
+    *) push_dirs+="$cwd/$dir"$'\n'; dir="$last_folder/$dir" ;;
+  esac
+  push_dirs+="$dir"$'\n'; last_folder="$dir"
+}
+
+# Rule 4 (spec sections 14 and 15, rulings R129, R131, R153): a push that skips the stack pre-push check asks if any
+# folder the command visits is a stack repository: the hook cwd, each cd or pushd target ($push_dirs), and its own -C.
+bypass_push_reason() {  # <segment>: prints the reason, or nothing
+  local words_text word repo_dir="" seen_git=0 next="" is_push=0 folders="$push_dirs" folder common_dir status
+  local index="$HOME/.wstack/stacks/index.json" unknown="a folder the guard cannot read"
+  [ -f "$index" ] || return 0
+  # Shell-quote-aware words, as rule 1 reads them. A segment that xargs cannot read asks, with an unknown folder.
+  words_text="$(printf '%s\n' "$1" | xargs printf '%s\n' 2>/dev/null)" || unknown_folder=1
+  while IFS= read -r word; do
+    if [ -n "$next" ]; then [ "$next" = C ] && repo_dir="$word"; next=""; continue; fi
+    if [ "$seen_git" = 0 ]; then [ "${word##*/}" = git ] && seen_git=1 && repo_dir=""; continue; fi
+    case "$word" in -C) next=C ;; -c) next=value ;; -*) ;; push) is_push=1; break ;; *) seen_git=0 ;; esac
+  done <<< "${words_text:-}"
+  [ "$is_push" = 1 ] || [ "$unknown_folder" = 1 ] || return 0
+  case "$repo_dir" in
+    "") ;;
+    *'$'*|*'`'*) unknown_folder=1 ;;
+    /*) folders+="$repo_dir"$'\n' ;;
+    *) while IFS= read -r folder; do [ -z "$folder" ] || folders+="$folder/$repo_dir"$'\n'; done <<< "$push_dirs" ;;
+  esac
+  [ "$unknown_folder" = 0 ] || { echo "wStack: a push that skips the stack pre-push check in $unknown, a stack repository"; return 0; }
+  while IFS= read -r folder; do  # only "not a key" passes, so an index that jq cannot read asks
+    common_dir="$(safe_git -C "${folder:-/nonexistent}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || continue
+    status=0; jq -e --arg dir "$common_dir" 'has($dir)' "$index" >/dev/null 2>&1 || status=$?
+    [ "$status" = 1 ] || { echo "wStack: a push that skips the stack pre-push check in $common_dir, a stack repository"; return 0; }
+  done <<< "$folders"
+}
+
+# Prints the text with one segment per line, then an x that keeps trailing new lines through $( ).
+# tr is linear: bash 3.2 takes seconds for ${text//[&|;()<>]/...} on a command with hundreds of separators.
+split_segments() {  # <text>
+  printf '%sx' "$1" | LC_ALL=C tr '&|;()<>' '\n\n\n\n\n\n\n' || printf '%sx' "${1//[&|;()<>]/$'\n'}"
+}
+
 switches_to_default=0
-separated="${command_text//[&|;()<>]/$'\n'}"
+separated="$(split_segments "$command_text")" && separated="${separated%x}"
 # The exemption holds only when every segment reads: text in one segment can reach another through a pipe or a loop variable.
 if [ "$exemption_allowed" = 1 ]; then
-  while IFS= read -r segment; do
-    [[ "$segment" =~ ^[[:space:]]*(done|fi|\})?[[:space:]]*$ ]] && continue
-    is_read_only_segment "$segment" || { exemption_allowed=0; break; }
-  done <<< "$separated"
+  # A separator inside quotes splits nothing, so grep -E "a|gh pr merge" is one segment. Only this check reads the copy.
+  # quiet_check.py makes it in linear time; bash 3.2 takes seconds on a long line. If the call fails, no exemption.
+  if exemption_segments="$(printf '%s' "$command_text" | python3 "$scripts_dir/lib/quiet_check.py" --exemption-segments)"; then
+    while IFS= read -r segment; do
+      [[ "$segment" =~ ^[[:space:]]*(done|fi|\})?[[:space:]]*$ ]] && continue
+      is_read_only_segment "$segment" || { exemption_allowed=0; break; }
+    done <<< "$exemption_segments"
+  else
+    exemption_allowed=0
+  fi
   [ "$exemption_allowed" = 0 ] || exit 0
+fi
+# Rulings RF3i and RF3j: only the wstack:risk-judge agent records a judgment, so Claude cannot write its own proceed.
+# Another caller passes only with a read-only call or a literal consent or quiet source, in the words the shell gives
+# the script (quiet_check.py reads them). A judgment opens steps in away mode, as a mode file does, so this check comes
+# before the kill switch.
+record_check=""
+if [ "$agent_type" != wstack:risk-judge ]; then  # the exact type (ruling RF6c (1))
+  # Without quotes, backslashes, and $, so the text test also finds risk-rec''ord.sh.
+  unquoted_text="$(printf '%s' "$command_text" | LC_ALL=C tr -d "\\\\\"'\$")" || unquoted_text="$command_text"
+  if [[ "$unquoted_text" == *risk-record.sh* || "$unquoted_text" == *risk_contract.py* ]]; then
+    record_check="$(printf '%s' "$command_text" | python3 "$scripts_dir/lib/quiet_check.py" --record-check)" || record_check=held
+  fi
+fi
+if [ -n "$record_check" ]; then
+  if away_on; then emit deny "wStack away mode: only the wstack:risk-judge agent records a judgment"; exit 0; fi
+  emit ask "wStack: only the wstack:risk-judge agent records a judgment"
+  exit 0
+fi
+# The judge records its judgment with a plain risk-record.sh call: one line, one command, no command substitution.
+# It only writes the risk contract, so the step text quoted in it is not judged (design "The judge agent").
+if [[ "$command_text" != *'`'* && "$command_text" != *'$('* \
+  && "$command_text" =~ ^[[:space:]]*((bash|sh)[[:space:]]+)?${optional_quote}([^[:space:]]*/)?risk-record\.sh${optional_quote}[[:space:]] ]] \
+  && record_segments="$(printf '%s' "$command_text" | python3 "$scripts_dir/lib/quiet_check.py" --exemption-segments)" \
+  && [[ "$record_segments" != *$'\n'* ]]; then
+  exit 0
+fi
+# Ruling RF6c (2): the judge's plain record call above only writes the local contract, so quiet mode never holds it.
+# Quiet mode comes before the kill switch, so the switch never lets a visible step through.
+held_category=""
+if quiet_on; then
+  held_category="$(quiet_category "$command_text")" || held_category="unreadable"  # a failed check holds the step
+  [ "$held_category" != unreadable ] || held_category="unreadable command"
+fi
+if [ -n "$held_category" ]; then
+  held_reason="wStack quiet mode: held $held_category. It waits in the held list: run wstack-mode.sh report."
+  bash "$scripts_dir/risk-record.sh" --source quiet --cwd "$cwd" --command "$command_text" --category "$held_category" \
+    --reason "quiet mode holds a step that other people can see" >/dev/null 2>&1 \
+    || held_reason="wStack quiet mode: held $held_category. The record in the held list failed, so note this step yourself."
+  emit deny "$held_reason"
+  exit 0
+fi
+# Rule 7 (design decision 5, rulings RF3a, RF3b, RF3e to RF3h): wstack-mode.sh with an argument runs unasked only as
+# one of four fixed calls, the whole segment in literal words. Away on, quiet off, and a personal add name their own
+# reason. Any other call is a form the guard cannot read. The mode files and the .wstack folder change only through the
+# two mode scripts. Rule 7 comes before the kill switch, so the switch never lets Claude change a mode (ruling RF3h).
+mode_script_call="^[[:space:]]*${command_prefix}${optional_quote}([^[:space:]]*/)?(wstack-mode|risk-record)\.sh${optional_quote}([[:space:]]|$)"
+mode_call="wstack-mode\.sh${optional_quote}[[:space:]]+[^[:space:]]"
+free_mode_call="^[[:space:]]*((bash|sh)[[:space:]]+)?${optional_quote}([^[:space:]]*/)?wstack-mode\.sh${optional_quote}[[:space:]]+(away[[:space:]]+off|quiet[[:space:]]+on|status|report([[:space:]]+--since[[:space:]]+[0-9][0-9TZ:.+-]*)?)[[:space:]]*$"
+mode_word="${optional_quote}[[:space:]]+${optional_quote}"
+away_call="wstack-mode\.sh${mode_word}away${optional_quote}([[:space:]]|$)"
+away_off_call="wstack-mode\.sh${mode_word}away${mode_word}off${optional_quote}([[:space:]]|$)"
+quiet_off_call="wstack-mode\.sh${mode_word}quiet${mode_word}off${optional_quote}([[:space:]]|$)"
+personal_call="wstack-mode\.sh${mode_word}personal${optional_quote}([[:space:]]|$)"
+# The base names count as words only next to .wstack in the text (ruling RF3g): cd ~/.wstack && touch away.
+mode_file_word='(^|[^[:alnum:]_.-])(away|quiet|guard-off|personal-repos\.txt|risk-contract\.json)([^[:alnum:]_.-]|$)'
+wstack_folder_move="${start}(rm|mv)[[:space:]].*\.wstack/?${optional_quote}([[:space:]]|$)"  # rm -rf ~/.wstack (RF3h)
+text_outside_mode_scripts="" mode_reasons="" held_mode_reasons="" held_mode_categories=""
+add_mode_reason() { [[ "$mode_reasons" == *"$1"* ]] || mode_reasons+="$1"$'\n'; }
+add_held_mode() {  # <reason> <category>: a mode change only the user makes. Away mode holds it (rulings RF3b, RF3e).
+  [[ "$held_mode_reasons" == *"$1"* ]] && return 0
+  held_mode_reasons+="$1"$'\n'
+  held_mode_categories+="${held_mode_categories:+, }$2"
+}
+while IFS= read -r segment; do
+  [[ "$segment" =~ $mode_script_call && "$segment" != *'`'* ]] || text_outside_mode_scripts+="$segment"$'\n'
+  [[ ! "$segment" =~ $wstack_folder_move ]] || add_mode_reason "$mode_files_reason"
+  if [[ "$segment" =~ $mode_call && ! "$segment" =~ $free_mode_call ]]; then
+    if [[ "$segment" =~ $quiet_off_call ]]; then add_held_mode "wStack: only the user turns quiet mode off" "quiet mode off"
+    elif [[ "$segment" =~ $personal_call ]]; then add_held_mode "$personal_reason" "a personal repository add"
+    elif [[ "$segment" =~ $away_call && ! "$segment" =~ $away_off_call ]]; then add_mode_reason "wStack: only the user turns away mode on"
+    else add_mode_reason "wStack: the guard cannot read this wstack-mode.sh call, so only the user runs it"
+    fi
+  fi
+done <<< "$separated"
+text_outside_mode_scripts="$(printf '%sx' "$text_outside_mode_scripts" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
+text_outside_mode_scripts="${text_outside_mode_scripts%x}"
+case "$text_outside_mode_scripts" in
+  *.wstack/away*|*.wstack/quiet*|*.wstack/guard-off*|*.wstack/personal-repos.txt*|*risk-contract.json*)
+    add_mode_reason "$mode_files_reason" ;;
+esac
+if [[ "$text_outside_mode_scripts" == *.wstack* && "$text_outside_mode_scripts" =~ $mode_file_word ]]; then
+  add_mode_reason "$mode_files_reason"
+fi
+# The kill switch lets every step through, except a visible step in quiet mode and a rule 7 step.
+if guard_off && [ -z "$mode_reasons$held_mode_reasons" ]; then exit 0; fi
+# An approval script in command position. Rule 5 exempts such a segment. Rule 2 shows table rows only for it.
+script_call_start="^[[:space:]]*${command_prefix}${optional_quote}([^[:space:]]*/)?stack-confirm-"
+approval_script_call="${script_call_start}(tree|subs)\.sh${optional_quote}([[:space:]]|$)"
+subs_script_call="${script_call_start}subs\.sh${optional_quote}([[:space:]]|$)"
+# Rule 2 triggers on the name anywhere, so every segment that rule 5 exempts as a subs call asks (ruling R32).
+# consent_categories: one line for each rule that needs the user's own yes, for away mode.
+stack_reasons="" subs_calls=0 subs_segment="" subs_reasons="" consent_categories=""
+add_gate() {  # <reason> <category>: a rule that needs the user's own yes (rulings R130 and RF3)
+  stack_reasons+="$1"$'\n'
+  [[ "$consent_categories" == *"$2"* ]] || consent_categories+="$2"$'\n'
+}
+# Rule 4 reads each cd and pushd only in a command that can skip the pre-push check, so other commands pay nothing.
+push_dirs="$cwd"$'\n' last_folder="$cwd" unknown_folder=0
+cd_command='^[[:space:]]*((then|do|else|\{|!|builtin|command)[[:space:]]+)*(cd|pushd)([[:space:]]|$)'
+if [[ "$command_text" == *--no-verify* || "$command_text" == *WSTACK_STACK_CHECK* ]]; then
+  while IFS= read -r segment; do
+    [[ ! "$segment" =~ $cd_command ]] || add_cd_folder "$segment"
+  done <<< "$separated"
+fi
+while IFS= read -r segment; do
+  if [[ "$segment" =~ ${start}[^[:space:]]*stack-confirm-tree\.sh${optional_quote}([[:space:]]|$) ]]; then
+    add_gate "$(tree_approval_reason "$segment")" "a tree approval"
+  fi
+  [[ "$segment" =~ ${start}[^[:space:]]*stack-confirm-subs\.sh${optional_quote}([[:space:]]|$) ]] && subs_calls=$((subs_calls + 1)) && subs_segment="$segment"
+  if [[ "$segment" =~ ${start}[^[:space:]]*stack-hooks\.sh${optional_quote}([[:space:]]|$) ]]; then
+    gate_reason="$(stack_hooks_reason "$segment")"
+    [ -z "$gate_reason" ] || add_gate "$gate_reason" "a stack hook change"
+  fi
+  if [[ "$segment" == *push* ]] && [[ "$segment" == *--no-verify* || "$command_text" == *WSTACK_STACK_CHECK* ]]; then
+    gate_reason="$(bypass_push_reason "$segment")"
+    [ -z "$gate_reason" ] || add_gate "$gate_reason" "a push that skips the stack check"
+  fi
+done <<< "$separated"
+# Ruling R57: a second table would start past the 9 lines that the prompt shows, so more calls show no rows.
+if [ "$subs_calls" -gt 1 ]; then
+  subs_reasons="wStack: one substitution approval per command (this command has $subs_calls)"$'\n'
+elif [ "$subs_calls" = 1 ]; then
+  subs_reasons="$(subs_approval_reason "$subs_segment")"$'\n'
+fi
+[ "$subs_calls" = 0 ] || consent_categories+="a substitution approval"$'\n'
+# Rule 5: a command that names the record folder outside the approval scripts.
+# Rule 6 (spec section 12, ruling R15): raw Docker output while a stack is up. Global flags count, as for cf.
+docker_word="${cf_flags}${space}${optional_quote}"
+raw_docker_command="${start}docker(${docker_word}(container|compose)${optional_quote}|-compose)?${docker_word}(logs|exec|cp|inspect|attach)${optional_quote}([^[:alnum:]_-]|$)"
+compose_run_command="${start}docker(${docker_word}compose${optional_quote}|-compose)${docker_word}run${optional_quote}([^[:alnum:]_-]|$)"
+text_outside_approvals="" runs_raw_docker=0 docker_reason=""
+while IFS= read -r segment; do
+  [[ "$segment" =~ $raw_docker_command || "$segment" =~ $compose_run_command ]] && runs_raw_docker=1
+  # A backtick runs a command inside the segment, so that segment is never exempt. "$(" is split on "(" above.
+  [[ "$segment" =~ $approval_script_call && "$segment" != *'`'* ]] || text_outside_approvals+="$segment"$'\n'
+done <<< "$separated"
+if [[ "$text_outside_approvals" == *.wstack/stacks/* \
+  && ( "$text_outside_approvals" == *confirmed* || "$text_outside_approvals" == *stamp.json* ) ]]; then
+  add_gate "$records_reason" "an approval record change"
+fi
+if [ "$runs_raw_docker" = 1 ]; then
+  while IFS= read -r plan_file; do
+    jq -e '.status == "up"' "$plan_file" >/dev/null 2>&1 || continue
+    docker_reason="wStack: a stack is up; use scripts/stack-logs.sh for redacted logs"$'\n'
+    stack_reasons+="$docker_reason"
+    break
+  done < <(find "$HOME/.wstack/stacks" -mindepth 2 -maxdepth 2 -name plan.json 2>/dev/null)
 fi
 reason=""
 while IFS= read -r segment; do
@@ -174,6 +547,43 @@ while IFS= read -r segment; do
   [ -z "$reason" ] || break
 done <<< "$separated"
 
+# Away mode (design "The guard in each mode"): the guard never asks. It allows or denies, then exits.
+away_decision() {
+  local category categories="" consent_lines="" judgment held_reason
+  while IFS= read -r category; do
+    [ -n "$category" ] || continue
+    consent_lines+="wStack away mode: $category needs the user's own yes. $held_note"$'\n'
+    categories+="${categories:+, }$category"
+  done <<< "$consent_categories"
+  while IFS= read -r held_reason; do
+    [ -z "$held_reason" ] || consent_lines+="$held_reason. $held_note"$'\n'
+  done <<< "$held_mode_reasons"
+  [ -z "$held_mode_categories" ] || categories+="${categories:+, }$held_mode_categories"
+  if [ -n "$categories" ]; then hold_for_consent "$command_text" "$categories" "$consent_lines$mode_reasons$docker_reason"; exit 0; fi
+  local other_lines="$mode_reasons$docker_reason"
+  if [ -n "$other_lines" ]; then emit_json deny "${other_lines%$'\n'}"; exit 0; fi
+  [ -n "$reason" ] || exit 0
+  # A judgment is bound to the exact command text and folder. A failed or corrupt lookup counts as none.
+  # lookup prints the decision only: a judge entry holds only at level 2 (in quiet mode) and stops only at level 3.
+  judgment="$(bash "$scripts_dir/risk-record.sh" lookup --cwd "$cwd" --command "$command_text" 2>/dev/null)" || judgment=none
+  case "$judgment" in
+    proceed) emit_json allow "wStack away mode: a proceed judgment covers $reason" ;;
+    hold) emit_json deny "wStack away mode: hold (level 2): $reason" ;;
+    stop) emit_json deny "wStack away mode: stop (level 3): $reason" ;;
+    *) emit_json deny "wStack away mode: no risk judgment for this step in folder $cwd. Run the wstack:risk-judge agent on it with that folder, then run it again." ;;
+  esac
+  exit 0
+}
+if away_on; then away_decision; fi
+stack_reasons+="$mode_reasons$held_mode_reasons"
+
+if [ -n "$stack_reasons$subs_reasons" ]; then  # stack rules (1, 2, 5, 6, 7) show their own reasons, and any other risk
+  [ -z "$reason" ] || stack_reasons+="wStack guard: $reason. This step cannot be undone."$'\n'
+  # Rule 2 comes last: the prompt shows 9 lines (spike S-h), so its table rows never hide another reason.
+  stack_reasons+="$subs_reasons"
+  emit_json ask "${stack_reasons%$'\n'}"
+  exit 0
+fi
 [ -n "$reason" ] || exit 0
 
 emit ask "wStack guard: $reason. This step cannot be undone. Ask the user first."

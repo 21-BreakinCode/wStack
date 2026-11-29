@@ -29,14 +29,18 @@ A non-undoable step is one the spec lists under `## Non-undoable steps`. A merge
 
 Execute never pushes `wstack/<slug>` and never opens the pull request. The Deliver stage does both. When the spec lists `open a pull request` under `## Deliver targets`, the user's approval of the spec removes the stop of Deliver for those two actions. A merge always asks.
 
-Before a non-undoable step, stop:
+Read the mode once: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh" status` and read its `away:` and `quiet:` lines.
+
+In away mode, do not stop yet. Dispatch the `wstack:risk-judge` agent with the command, the folder, and the task id. A `proceed` line stands in for the user's yes: run the step, and name the judgment in `run-log.md`. A `hold` or `stop` line is a stop for the user. Stop as below, and do not go around the step.
+
+Outside away mode, stop before a non-undoable step:
 
 1. Write a `stop` line in `run-log.md` with the reason.
 2. Append a stop item with `"stage":"execute"` and the reason, as "Stop items" in `SKILL.md` says.
 3. Set `status` to `waiting-user` in `spec.md`.
 4. Tell the user the step and the reason. Ask for a yes or no. End the reply. Wait.
 
-If the guard hook asks or denies a command, treat it as a non-undoable step and stop the same way.
+If the guard hook asks or denies a command outside away mode, treat it as a non-undoable step and stop the same way. In away mode, a deny with the text `away mode: no risk judgment for this step` goes to the judge as above. Any other ask or deny is a stop.
 
 Stop also when the spec is wrong or unclear. Stop the same way with the reason `spec unclear: <question>`. In step 4, ask the question instead of a yes or no.
 

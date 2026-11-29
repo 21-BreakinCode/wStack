@@ -21,6 +21,8 @@ None
 
 ## Verification plan
 
+<!-- A skip the user allows gets one line in this form: "- allowed skip: <text that the skip line holds>: <reason>" -->
+
 ## Non-undoable steps
 
 ## Deliver targets

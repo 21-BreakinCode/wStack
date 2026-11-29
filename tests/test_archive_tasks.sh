@@ -102,6 +102,23 @@ out_dotless="$(FAKE_VAULT="$vault_dotless" python3 "$archive" --vault "$vault_do
 dest_dotless="$vault_dotless/Tasks/_archive/2026-W48/2026-11-20-l"
 assert "a file with no dot in its name moves as a file" 'grep -q "^moved 2026-11-20-l -> " <<<"$out_dotless" && [ -f "$dest_dotless/LICENSE" ] && [ -f "$dest_dotless/docs/NOTES" ] && [ -f "$dest_dotless/docs/a.md" ] && [ ! -e "$vault_dotless/Tasks/2026-11-20-l" ]'
 
+vault_ids="$(make_vault v11 true)"
+make_task "$vault_ids" old-task delivered 2026-W48
+make_task "$vault_ids" 2026-11-20-m delivered 2026-W48
+make_task "$vault_ids" 2026-11-20-n delivered 2026-W48
+for bad_id in old-task .. . a..b 2026-11-20-M _archive; do
+  rc_id=0; err_id="$(FAKE_VAULT="$vault_ids" python3 "$archive" --vault "$vault_ids" --tasks-dir Tasks --week 2026-W48 "$bad_id" 2>&1)" || rc_id=$?
+  assert "the task id $bad_id exits 1 and moves nothing" '[ "$rc_id" = 1 ] && grep -qxF "archive-tasks: bad task id: $bad_id" <<<"$err_id" && [ -f "$vault_ids/Tasks/old-task/spec.md" ] && [ ! -e "$vault_ids/Tasks/_archive" ]'
+done
+printf '2026-11-20-m\n' >"$work_dir/allowed.txt"
+rc_allowed=0; err_allowed="$(FAKE_VAULT="$vault_ids" python3 "$archive" --vault "$vault_ids" --tasks-dir Tasks --week 2026-W48 --allowed-file "$work_dir/allowed.txt" 2026-11-20-m 2026-11-20-n 2>&1)" || rc_allowed=$?
+assert "an id missing from --allowed-file exits 1 and moves nothing" '[ "$rc_allowed" = 1 ] && grep -qxF "archive-tasks: task id not in --allowed-file: 2026-11-20-n" <<<"$err_allowed" &&
+  [ -f "$vault_ids/Tasks/2026-11-20-m/spec.md" ] && [ -f "$vault_ids/Tasks/2026-11-20-n/spec.md" ] && [ ! -e "$vault_ids/Tasks/_archive" ]'
+rc_no_list=0; FAKE_VAULT="$vault_ids" python3 "$archive" --vault "$vault_ids" --tasks-dir Tasks --week 2026-W48 --allowed-file "$work_dir/none.txt" 2026-11-20-m >/dev/null 2>&1 || rc_no_list=$?
+assert "a missing --allowed-file exits 1 and moves nothing" '[ "$rc_no_list" = 1 ] && [ -f "$vault_ids/Tasks/2026-11-20-m/spec.md" ]'
+out_allowed="$(FAKE_VAULT="$vault_ids" python3 "$archive" --vault "$vault_ids" --tasks-dir Tasks --week 2026-W48 --allowed-file "$work_dir/allowed.txt" 2026-11-20-m 2>&1)"
+assert "an id in --allowed-file moves" 'grep -q "^moved 2026-11-20-m -> " <<<"$out_allowed" && [ -f "$vault_ids/Tasks/_archive/2026-W48/2026-11-20-m/spec.md" ]'
+
 rc_empty_dir=0; err_empty_dir="$(python3 "$archive" --vault "$vault_dotless" --tasks-dir "" --week 2026-W48 2026-11-20-l 2>&1)" || rc_empty_dir=$?
 assert "an empty --tasks-dir exits 1 with a clear message" '[ "$rc_empty_dir" = 1 ] && grep -q "tasks-dir" <<<"$err_empty_dir" && [ ! -e "$vault_dotless/_archive" ]'
 

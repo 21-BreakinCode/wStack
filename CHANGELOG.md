@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.13.0 - 2026-11-29
+
+- **feat:** `/wstack:build-stack` builds a local stack of a service and its contract neighbors in Docker. It uses the real development configuration in a tmpfs volume, emulators, and stubs, and asks once for each tree and substitution table.
+- **feat:** `/wstack:run-stack` runs the cross-service scenarios of the vault slice. It writes a redacted evidence bundle and a report. Only a full run with no coverage gap writes a pass stamp.
+- **feat:** A git pre-push hook blocks a push of a stack branch whose tree has no pass stamp. `WSTACK_STACK_CHECK=skip` bypasses it.
+- **feat:** Every published port of a stack binds 127.0.0.1 only.
+- **feat:** `/wstack:mode away` lets work go on while you sleep. The `wstack:risk-judge` agent judges each risky step, a step with an undo goes on, and a step with no undo stops. `/wstack:mode report` lists every judgment.
+- **feat:** `/wstack:mode quiet` holds every step that other people see, such as a push, a pull request, or a comment, while local work goes on.
+- **feat:** `/wstack:pause-work` asks each background agent for a checkpoint and stops the work of the session. It writes a job folder in `~/.wstack/jobs/`. Any agent, Claude or another tool, can continue the job.
+- **breaking:** `/wstack:resume-work` is now `/wstack:continue-work`. It reads job folders and the old pause notes.
+- **change:** Checks that skill text made in prose are scripts now: `review-check.sh` for the review gate, `find-test-skips.sh` for allowed skips, and a shared move in the handover archive.
+- **fix:** `redact-log.sh` redacts a `name=value` pair at the start of a line.
+- **fix:** The handover archive moves a note by path and writes the archived text only after the move succeeds.
+
 ## 0.12.4 - 2026-11-28
 
 - **fix:** Inline code on the contract page has a light background in light and dark mode.

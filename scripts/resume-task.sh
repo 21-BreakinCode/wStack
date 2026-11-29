@@ -10,6 +10,7 @@ set -euo pipefail
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 source "$script_dir/lib/frontmatter.sh"
 source "$script_dir/lib/herdr.sh"
+source "$script_dir/lib/task-dir.sh"
 source "$script_dir/lib/transcripts.sh"
 fail() { echo "resume-task: $1" >&2; exit "${2:-1}"; }
 
@@ -17,8 +18,8 @@ fail() { echo "resume-task: $1" >&2; exit "${2:-1}"; }
 task_dir="$2"
 [[ "$task_dir" = /* ]] && [ -f "$task_dir/spec.md" ] || fail "no spec.md in task dir: $task_dir"
 task_id="$(fm_get "$task_dir/spec.md" task_id)"
-slug="${task_id:11}"
-[[ "$slug" =~ ^[a-z][a-z0-9-]{0,31}$ ]] || fail "bad slug in task_id: $task_id"
+slug="$(slug_of "$task_id")"
+slug_ok "$slug" || fail "bad slug in task_id: $task_id"
 
 if agent_json="$(herdr_cmd agent get "$slug" 2>/dev/null)"; then
   live_workspace_id="$(json_field "$agent_json" '.result.agent.workspace_id')" || fail "agent $slug has no workspace id" 5

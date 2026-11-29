@@ -2,6 +2,17 @@
 # Remove secrets from an API log. This script is the security boundary for evidence logs.
 set -euo pipefail
 
+# --check <log>: exit 1 and print the numbers of the lines that redaction would change, never the text.
+if [ "${1:-}" = "--check" ]; then
+  [ $# -eq 2 ] && [ -r "$2" ] && [ ! -d "$2" ] || { echo "usage: redact-log.sh --check <log>" >&2; exit 1; }
+  redacted_copy="$(mktemp)"
+  trap 'rm -f "$redacted_copy"' EXIT
+  bash "$0" "$2" "$redacted_copy"
+  changed_lines="$(awk 'NR == FNR { original[FNR] = $0; next } original[FNR] != $0 { print FNR }' "$2" "$redacted_copy")"
+  [ -z "$changed_lines" ] || { printf '%s\n' "$changed_lines"; exit 1; }
+  exit 0
+fi
+
 [ $# -eq 2 ] || { echo "usage: redact-log.sh <in> <out>" >&2; exit 2; }
 input="$1"; output="$2"
 [ -r "$input" ] && [ ! -d "$input" ] || { echo "input not found: $input" >&2; exit 1; }
@@ -22,11 +33,11 @@ number_end='([^0-9.eE]|$)'
 LC_ALL=C sed -E \
   -e "s/(^|[^A-Za-z0-9_-])(${counter_names})([[:space:]]*:[[:space:]]*[0-9]{1,6}([[:space:]]+[A-Za-z]+)?[[:space:]]*\$)/\1\2${mark}\4/I" \
   -e "s/(^|[^A-Za-z0-9_-])(token)([[:space:]]*:[[:space:]]*[0-9]{1,6}[[:space:]]+[A-Za-z]+[[:space:]]*\$)/\1\2${mark}\3/I" \
-  -e "s/([?&;#[:space:]\"](${counter_names}))(=[0-9]{1,6}([&[:space:]\"']|\$))/\1${mark}\4/Ig" \
-  -e "s/([?&;#[:space:]\"](${counter_names}))(=[0-9]{1,6}([&[:space:]\"']|\$))/\1${mark}\4/Ig" \
+  -e "s/((^|[?&;#[:space:]\"])(${counter_names}))(=[0-9]{1,6}([&[:space:]\"']|\$))/\1${mark}\5/Ig" \
+  -e "s/((^|[?&;#[:space:]\"])(${counter_names}))(=[0-9]{1,6}([&[:space:]\"']|\$))/\1${mark}\5/Ig" \
   -e "s/(\"(${counter_names})\")([[:space:]]*:[[:space:]]*[0-9]{1,6}${number_end})/\1${mark}\4/Ig" \
   -e "s/(^|[^A-Za-z0-9_-])((${secret_names})[[:space:]]*:)[[:space:]]*.*/\1\2 [REDACTED]/I" \
-  -e "s/([?&;#[:space:]\"](${secret_names})=)[^&[:space:]\"']*/\1[REDACTED]/Ig" \
+  -e "s/((^|[?&;#[:space:]\"])(${secret_names})=)[^&[:space:]\"']*/\1[REDACTED]/Ig" \
   -e "s/(\"(${secret_names})\"[[:space:]]*:[[:space:]]*)\"([^\"\\\\]|\\\\.)*\"/\1\"[REDACTED]\"/Ig" \
   -e "s/(\"(${secret_names})\"[[:space:]]*:[[:space:]]*)(-?[0-9][0-9.eE+-]*|true|false)/\1\"[REDACTED]\"/Ig" \
   -e "s/(Bearer[[:space:]]+)[A-Za-z0-9._~+\/=-]+/\1[REDACTED]/Ig" \

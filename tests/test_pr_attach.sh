@@ -5,6 +5,7 @@ source "$repo_root/tests/_assert.sh"
 script="$repo_root/scripts/pr-attach.sh"
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
+export HOME="$work_dir/home"; mkdir -p "$HOME/.wstack"
 export PATH="$repo_root/tests/fixtures/bin:$PATH"
 export WSTACK_EVIDENCE_ROOT="$work_dir/evidence"
 export FAKE_LOG="$work_dir/gh.log"
@@ -100,7 +101,11 @@ run --repo "" --local-only-repos "" >/dev/null
 assert "no repo and empty list: attaches" 'grep -q -- "--attach" "$FAKE_LOG"'
 
 deliver="$repo_root/skills/deliver-task/SKILL.md"
-assert "deliver leaves logs out of the body for a local-only repo" 'grep -qF "If the repository is in \`local_evidence_only_repos\`, leave the text logs out of the body" "$deliver"'
+assert "deliver calls repo-is-local-only.sh to leave logs out of the body, with no prose check beside it" 'grep -qF "repo-is-local-only.sh\" \"<repo>\" \"<local_evidence_only_repos>\"\`. Exit 0 means the repository is listed: leave the text logs out of the body" "$deliver" && ! grep -qF "If the repository is in \`local_evidence_only_repos\`" "$deliver"'
+assert "deliver calls pr-attach with --head and no gh pr list before it" 'grep -F "pr-attach.sh\" --task-id" "$deliver" | grep -qF -- "--head wstack/<slug>" && ! sed -n "/^### Pull request/,/^### Obsidian note/p" "$deliver" | grep -qF "gh pr list"'
+assert "deliver passes repo, list, and pr number to evidence-delete" 'grep -F "evidence-delete.sh" "$deliver" | grep -qF -- "--repo \"<repo>\" --local-only-repos \"<local_evidence_only_repos>\" --pr <number>"'
+assert "deliver gates on review-check.sh --check-only" 'grep -qF "review-check.sh\" gate \"\$task_dir\" --check-only" "$deliver"'
+assert "verify gates on review-check.sh and reviewer counts through it" 'grep -qF "review-check.sh\" gate \"\$task_dir\"" "$repo_root/skills/start-task/references/verify.md" && grep -qF "review-check.sh\" counts" "$repo_root/agents/reviewer.md" && grep -qF "redact-log.sh\" --check" "$repo_root/skills/capture-evidence/SKILL.md"'
 assert "deliver relays the attachments skipped line" 'grep -qF "If the output says \`attachments skipped\`, say why in the report." "$deliver"'
 assert "deliver passes the repo to pr-attach" 'grep -F "pr-attach.sh" "$deliver" | grep -qF -- "--local-only-repos"'
 
@@ -112,4 +117,34 @@ for bad_id in "" ".." "a/b" "2026-01-01-a b" "../2026-01-01-x"; do
   assert "bad task id '$bad_id' exits $expected" '[ "$status" -eq "$expected" ]'
   assert "bad task id '$bad_id' runs no gh and keeps files" '[ ! -s "$FAKE_LOG" ] && [ -d "$WSTACK_EVIDENCE_ROOT/keep" ]'
 done
+: > "$FAKE_LOG"
+touch "$HOME/.wstack/quiet"
+quiet_status=0
+out="$(run)" || quiet_status=$?
+assert "quiet: exit 4" '[ "$quiet_status" -eq 4 ]'
+assert "quiet: held line" '[[ "$out" == *"held: quiet mode"* ]]'
+assert "quiet: no gh call" '[ ! -s "$FAKE_LOG" ]'
+assert "quiet: one quiet entry, category pull request" '[ "$(jq -r "[.[] | select(.source == \"quiet\" and .category == \"pull request\")] | length" "$HOME/.wstack/risk-contract.json")" = 1 ]'
+bad_status=0
+bash "$script" --task-id bad --title T --body-file "$work_dir/body.md" --max-mb 5 >/dev/null 2>&1 || bad_status=$?
+assert "quiet: bad input still exits 1" '[ "$bad_status" -eq 1 ]'
+rm -f "$HOME/.wstack/quiet" "$HOME/.wstack/risk-contract.json"
+
+# --head: an open pull request on the branch is reused, and no second one is made
+: > "$FAKE_LOG"
+status=0
+out="$(FAKE_PR_LIST='[{"number":7,"url":"https://github.com/o/r/pull/7"}]' run --head wstack/demo)" || status=$?
+assert "head: open pr exits 0 and prints its url" '[ "$status" -eq 0 ] && [[ "$out" == *"https://github.com/o/r/pull/7"* ]]'
+assert "head: lists open prs of that branch" 'grep -q "pr list --head wstack/demo --state open" "$FAKE_LOG"'
+assert "head: no pr create and no attach" '! grep -q "pr create" "$FAKE_LOG" && ! grep -q -- "--attach" "$FAKE_LOG"'
+: > "$FAKE_LOG"
+out="$(run --head wstack/demo)"
+assert "head: no open pr creates one" 'grep -q "pr create" "$FAKE_LOG" && [[ "$out" == *"/pull/1"* ]]'
+: > "$FAKE_LOG"
+touch "$HOME/.wstack/quiet"
+quiet_status=0
+out="$(FAKE_PR_LIST='[{"number":7,"url":"https://github.com/o/r/pull/7"}]' run --head wstack/demo)" || quiet_status=$?
+assert "head: quiet mode still exits 4 and looks up nothing" '[ "$quiet_status" -eq 4 ] && [ ! -s "$FAKE_LOG" ]'
+rm -f "$HOME/.wstack/quiet" "$HOME/.wstack/risk-contract.json"
+
 finish

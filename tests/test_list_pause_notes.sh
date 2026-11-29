@@ -27,4 +27,16 @@ assert "folder with a space is found" '[ "$(/bin/bash "$script" "/w/my app")" = 
 assert "app2 lists only its own note" '[ "$(/bin/bash "$script" /w/app2)" = "$pauses/app2-20261124-100000.md" ]'
 rc=0; /bin/bash "$script" relative 2>/dev/null || rc=$?
 assert "relative folder rejected" '[ "$rc" = 2 ]'
+
+jobs="$HOME/.wstack/jobs"
+mkdir -p "$jobs/my repo-20261129-100000" "$jobs/my repo-20261129-100000.continued-20261129-110000" "$jobs/other-20261129-100000"
+printf -- '- folder: /tmp/x/my repo\n' >"$jobs/my repo-20261129-100000/job.md"
+printf -- '- folder: /tmp/x/my repo\n' >"$pauses/my repo-20261128-100000.md"
+printf -- '- folder: /tmp/x/my repo\n' >"$jobs/my repo-20261129-100000.continued-20261129-110000/job.md"
+printf -- '- folder: /tmp/x/other\n' >"$jobs/other-20261129-100000/job.md"
+out="$(/bin/bash "$script" "/tmp/x/my repo")"
+assert "jobs and old notes of the folder list newest first" '[ "$out" = "$jobs/my repo-20261129-100000/job.md
+$pauses/my repo-20261128-100000.md" ]'
+assert "a continued job is skipped" '! grep -q continued <<<"$out"'
+assert "a job of another folder is skipped" '! grep -q other <<<"$out"'
 finish

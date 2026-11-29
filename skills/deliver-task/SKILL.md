@@ -17,7 +17,7 @@ The Bash blocks in this skill hold placeholders such as `<task folder>`. Write t
 Two things start Deliver. Verify starts it with `status` as `verifying` and `result` as `pass`. The router starts it with `status` as `awaiting-deliver-approval`, or as `waiting-user` after a Deliver stop.
 
 1. If `status` is `awaiting-deliver-approval` or `waiting-user`, go to "After the user answers".
-2. Otherwise, if `result` in `review.md` is not `pass`, stop. Tell the user that Verify is not done.
+2. Otherwise run `bash "$scripts/review-check.sh" gate "$task_dir" --check-only`. It recomputes the gate and sets nothing. If it exits non-zero, stop. Tell the user that Verify is not done, and give the stderr text.
 3. If `report.md` is not in the task folder, copy `${CLAUDE_PLUGIN_ROOT}/templates/report.md` there and set its `task_id`.
 
 ## Sort the targets
@@ -42,20 +42,25 @@ A remaining target is a target in the spec's `## Deliver targets`, by its Target
 
 Run all remaining targets that need no approval first. Then handle the ones that need approval.
 
+Read the mode once, before the first target: run `bash "$scripts/wstack-mode.sh" status` and read its `away:` and `quiet:` lines.
+
+In quiet mode, a target that other people can see is held. Do not ship it. The scripts and the guard record each hold themselves. Append the Target name of each held target to the `held` list of `report.md`. A hold shows as the exit 4 of `pr-attach.sh`, the quiet line of `evidence-upload.sh`, or a guard deny with the quiet text. After the last target, set `status` to `waiting-user`, append one stop item with `"stage":"deliver"` and the reason `quiet mode held: <targets>`, and stop. The user turns quiet mode off and resumes the task. Deliver then ships the held targets the normal way.
+
+`pr-attach.sh` exit 4 means held: quiet mode is on, so the pull request target is held.
+
 ## Ship a target that needs no approval
 
 ### Pull request
 
 1. Work in `workspace_cwd`. Take `<slug>` from the task id without its date prefix.
-2. Check for an open pull request: `gh pr list --head wstack/<slug> --state open --json number,url`. If the list holds one, use its `url` and go to step 7.
-3. Run `git push -u origin wstack/<slug>`. If it fails, stop as in "Stop".
-4. Write the pull request body to `$task_dir/pr-body.md`: the goal, what changed, the review result, and the evidence links from `review.md`. Use the `capture-evidence` skill's rule for text logs: put them in the body as text. If the repository is in `local_evidence_only_repos`, leave the text logs out of the body.
-5. Run `bash "$scripts/pr-attach.sh" --task-id <task_id> --title "<title>" --body-file "$task_dir/pr-body.md" --max-mb <pr media limit> --repo "<repo>" --local-only-repos "<local_evidence_only_repos>" <evidence files>`. Take both values as Verify does for `evidence-upload.sh`. For a listed repository, `pr-attach.sh` attaches nothing and says why. The evidence files are the top-level media files in `/tmp/wstack-evidence/<task_id>/`, never the files in its subfolders. `pr-attach.sh` makes the GitHub copies. Add `--base <default branch>` when the repository default is not what `gh` picks.
-6. Act on the exit code.
+2. Run `git push -u origin wstack/<slug>`. If it fails, stop as in "Stop".
+3. Write the pull request body to `$task_dir/pr-body.md`: the goal, what changed, the review result, and the evidence links from `review.md`. Use the `capture-evidence` skill's rule for text logs: put them in the body as text. Run `bash "$scripts/repo-is-local-only.sh" "<repo>" "<local_evidence_only_repos>"`. Exit 0 means the repository is listed: leave the text logs out of the body.
+4. Run `bash "$scripts/pr-attach.sh" --task-id <task_id> --title "<title>" --body-file "$task_dir/pr-body.md" --max-mb <pr media limit> --head wstack/<slug> --repo "<repo>" --local-only-repos "<local_evidence_only_repos>" <evidence files>`. Take both values as Verify does for `evidence-upload.sh`. If `wstack/<slug>` already has an open pull request, the script prints its URL and creates nothing. For a listed repository, `pr-attach.sh` attaches nothing and says why. The evidence files are the top-level media files in `/tmp/wstack-evidence/<task_id>/`, never the files in its subfolders. `pr-attach.sh` makes the GitHub copies. Add `--base <default branch>` when the repository default is not what `gh` picks.
+5. Act on the exit code.
    - Exit 0: take the pull request URL from the last URL in the output. If the output says `attachment upload failed`, say so in the report. If the output says `attachments skipped`, say why in the report.
-   - Exit 3: the pull request does not exist. Stop as in "Stop". A retry starts again at step 1, so step 2 checks for an open pull request first. Never create a second pull request.
+   - Exit 3: the pull request does not exist. Stop as in "Stop". A retry runs `pr-attach.sh --head` again, which finds an open pull request first. Never create a second pull request.
    - Exit 1 or 2: read stderr. Stop as in "Stop".
-7. Record the target: `bash "$scripts/frontmatter-set.sh" --append "$task_dir/report.md" targets '{"target":"open a pull request","url":"<url>","undo":"gh pr close <number>"}'`.
+6. Record the target: `bash "$scripts/frontmatter-set.sh" --append "$task_dir/report.md" targets '{"target":"open a pull request","url":"<url>","undo":"gh pr close <number>"}'`. `<number>` is the number at the end of the URL.
 
 ### Obsidian note
 
@@ -137,7 +142,8 @@ The contract text does not change here. It changes after the merge, as "Pending 
 
 If no remaining target needs approval, go to "Finish".
 
-1. Write the short report in your reply: each remaining target that needs approval, what it does, and how to undo it, or that it cannot be undone. For a merge, name the pull request and say that other people can see a merge before a revert. If `r2_bucket` is set and the repository is not in the local-only list, also say that a yes to the merge deletes `evidence/<task_id>/` in `<r2_bucket>` after the merge.
+0. If the mode shows `away: on`, dispatch the `wstack:risk-judge` agent for each of these targets. Give it the target's command, `workspace_cwd`, and the task id. For the merge target, give the judge every command of the target before the merge runs. The first command is the merge. If `r2_bucket` is set, the second command is the evidence delete of "Merge" step 3. If each command gets a `proceed` line, the merge target ships. Otherwise the whole target is a stop, and none of its commands runs. A `proceed` line stands in for the user's yes. Ship that target as "After the user answers" does for a yes, and name the judgment in the report. A `hold` or `stop` line is a stop for the user: go on with steps 1 to 5 for that target.
+1. Write the short report in your reply: each remaining target that needs approval, what it does, and how to undo it, or that it cannot be undone. For a merge, name the pull request and say that other people can see a merge before a revert. If `r2_bucket` is set and `bash "$scripts/repo-is-local-only.sh" "<repo>" "<local_evidence_only_repos>"` exits 1, also say that a yes to the merge deletes `evidence/<task_id>/` in `<r2_bucket>` after the merge.
 2. Run `bash "$scripts/frontmatter-set.sh" "$task_dir/report.md" approval_needed true`.
 3. Write a `stop` line in `run-log.md`. Append one stop item for each of these targets, with `"stage":"deliver"`, its `"target"`, and the reason `<target> needs approval`, as "Stop items" in the start-task skill says.
 4. Set `status` to `awaiting-deliver-approval` in `spec.md`.
@@ -154,7 +160,7 @@ This rule runs the same way in the same session and in a resumed task. If `statu
 
 1. Find the pull request number with `gh pr list --head wstack/<slug> --state open --json number,url`.
 2. Run `gh pr merge <number> --merge`. Always use `--merge`. Never squash.
-3. If the merge works, delete the evidence in R2. Skip this if `r2_bucket` is empty or the repository is in the local-only list: `bash "$scripts/evidence-delete.sh" --task-id <task_id> --bucket "<r2_bucket>"`. The merge question named this delete, so the yes to the merge covers it. The guard still asks before the merge and before the delete.
+3. If the merge works and `r2_bucket` is not empty, delete the evidence in R2: `bash "$scripts/evidence-delete.sh" --task-id <task_id> --bucket "<r2_bucket>" --repo "<repo>" --local-only-repos "<local_evidence_only_repos>" --pr <number>`. The script skips a listed repository (exit 0, `skipped:` line). It refuses unless the pull request state is `MERGED` (exit 1). The merge question named this delete, so the yes to the merge covers it. The guard still asks before the merge and before the delete.
 4. Record the target: `{"target":"merge","url":"<pull request url>","undo":"gh pr revert <number>, other people can see the merge first"}`.
 
 ### Other targets

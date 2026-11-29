@@ -158,15 +158,13 @@ Subagent prompt:
 > Filename: unchanged.
 >
 > Steps:
-> 1. Read the source file.
-> 2. Rewrite the frontmatter `tags` list: prefix every tag with `archived/`,
->    except a tag that already starts with `archived/`, and except
->    `status/archived`. If `status/archived` is absent, append it.
-> 3. If a frontmatter `status:` field is present, remove it.
-> 4. `mkdir -p "<destination>"`.
-> 5. Move the file: `obsidian move file="<name>" to="<move_to>"`.
->    Read the output for `Error:`. The CLI exits 0 even on failure.
-> 6. Do NOT rename the file. Do NOT touch any other file.
+> 1. Run this one command. It moves the file, wraps the tags, and removes
+>    `status:`. It exits 1 and prints one line per failure.
+>    ```sh
+>    PYTHONPATH="${CLAUDE_PLUGIN_ROOT}/scripts" python3 "${CLAUDE_PLUGIN_ROOT}/scripts/handover/archive.py" --vault "<vault>" "<source>"
+>    ```
+> 2. If it exits 1, report the failure line and stop. Do not retry by hand.
+> 3. Do NOT rename the file. Do NOT touch any other file.
 >
 > Report: `{ source, destination, tags_before, tags_after }`.
 
