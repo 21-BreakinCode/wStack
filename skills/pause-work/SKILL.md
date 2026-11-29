@@ -165,9 +165,9 @@ Do not stop a herdr task worker that this session launched. It goes under "Still
 
 ## Step 3: copy files
 
-Copy each file outside the repository that the job needs. These are the outside files under "Read first" and the outside files that a brief names. Run `bash "$scripts/job-copy.sh" "<abs job folder>" <file>...`. It copies text files into `files/` through the redactor. It prints one line per file, split by tabs: `copied`, the source, and `files/<name>`. Or it prints `not copied`, the source, and a reason.
+Copy each file outside the repository that the job needs. These are the outside files under "Read first" and the outside files that a brief names. Also read each checkpoint and each brief. Copy each absolute path that a checkpoint or a brief names outside the repository and outside the job folder. A checkpoint can name a scratch file that only the stopped agent can read. Run `bash "$scripts/job-copy.sh" "<abs job folder>" <file>...`. It copies text files into `files/` through the redactor. It prints one line per file, split by tabs: `copied`, the source, and `files/<name>`. Or it prints `not copied`, the source, and a reason.
 
-- For a `copied` line, write `files/<name>` in place of the source path in `job.md` and in the brief.
+- For a `copied` line, write `files/<name>` in place of the source path in `job.md`, in the brief, and in the checkpoint. Add each `files/<name>` under "Read first".
 - For a `not copied` line, keep the absolute path and add `(not copied: <reason>)`.
 - If it exits 1, stderr names the file whose redaction failed. List that file as not copied. Then run the script again for the files after it.
 - If it exits 2, fix the arguments and run it again.
