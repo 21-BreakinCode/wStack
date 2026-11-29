@@ -216,7 +216,7 @@ Away mode lets Claude keep working while you sleep. A risky step goes through on
 
 The kill switch is the file `~/.wstack/guard-off`. It turns the guard off, except for quiet mode. Remove it with `rm ~/.wstack/guard-off`.
 
-Quiet mode has limits. The guard reads one command text, not files or shell state. So it does not catch a file that is written and then run, a group on other lines that is piped into a shell, or `exec > >(bash)`.
+Quiet mode has limits. The guard reads one command text, not files or shell state. It misses three cases. One is a file that is written and then run. One is a group on other lines that is piped into a shell. One is `exec > >(bash)`.
 
 ## Tests
 

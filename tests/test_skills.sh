@@ -166,6 +166,6 @@ assert "mode skill: only the user turns on away, turns off quiet, or adds a pers
 assert "execute: away mode sends a non-undoable step to the risk judge" 'grep -qF "wstack:risk-judge" "$repo_root/skills/start-task/references/execute.md"'
 deliver_skill="$repo_root/skills/deliver-task/SKILL.md"
 assert "deliver: away mode uses the judge, quiet mode holds and lists held targets" 'grep -qF "wstack:risk-judge" "$deliver_skill" && grep -qF "quiet mode held: <targets>" "$deliver_skill" && grep -qF "held: []" "$repo_root/templates/report.md"'
-assert "deliver: pr-attach exit 4 means held" 'grep -qF "Exit 4" "$deliver_skill"'
+assert "deliver: pr-attach exit 4 means held" 'grep -qF "\`pr-attach.sh\` exit 4 means held" "$deliver_skill" && grep -qF "wstack-mode.sh\" status" "$deliver_skill" && ! grep -qF -- "--source quiet" "$deliver_skill"'
 assert "CLAUDE.md lists mode as user-invoked" 'grep -F "disable-model-invocation" "$repo_root/CLAUDE.md" | grep -qF "\`mode\`"'
 finish
