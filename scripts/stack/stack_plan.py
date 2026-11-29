@@ -159,18 +159,33 @@ def _choose_lines(app: str, trees: list) -> list:
     return lines
 
 
-def _choose_trees(entries: dict, root: str, root_tree: str, choices: list):
-    """Add chosen_tree and needs_approval to each entry. Return the new entries and the choose lines."""
+def _default_tree(trees: list):
+    """The path of the one tree on the origin/HEAD branch that is clean and at origin/<branch>, or None. The
+    substitution table hash holds the env tree, its branch, and the values key set with its Vault paths, so a
+    config change still asks the user (spec sections 5 and 8)."""
+    fits = [tree["path"] for tree in trees if tree["branch"] is not None and tree["branch"] == tree["default_branch"]
+            and not tree["dirty"] and tree["ahead"] == 0 and tree["behind"] == 0]
+    return fits[0] if len(fits) == 1 else None
+
+
+def _choose_trees(entries: dict, root: str, root_tree: str, choices: list, env_app: str):
+    """Add chosen_tree and needs_approval to each entry. Return the new entries, the choose lines, and the note
+    lines. The env repo's default tree needs no choice and no approval. Running services keep both."""
     wanted = _parse_choices(choices, set(entries) - {root})
     wanted[root] = root_tree
-    chosen_entries, lines = {}, []
+    chosen_entries, lines, notes = {}, [], []
     for app, entry in entries.items():
-        chosen = _pick(app, entry["trees"], wanted.get(app))
+        trees = entry["trees"]
+        default = _default_tree(trees) if app == env_app and app not in wanted else None
+        chosen = default or _pick(app, trees, wanted.get(app))
         if chosen is None:
-            lines += _choose_lines(app, entry["trees"])
+            lines += _choose_lines(app, trees)
+        if default and len(trees) > 1:
+            branch = next(tree["branch"] for tree in trees if tree["path"] == default)
+            notes.append("stack-plan: %s: default tree %s: on %s, clean, at origin/%s" % (app, default, branch, branch))
         chosen_entries[app] = dict(entry, chosen_tree=chosen,
-                                   needs_approval=_needs_approval(entry["trees"], chosen))
-    return chosen_entries, lines
+                                   needs_approval=not default and _needs_approval(trees, chosen))
+    return chosen_entries, lines, notes
 
 
 def _diff_line(env_tree: str, ref, values: str) -> str:
@@ -232,7 +247,8 @@ def plan_stack(org: str, root: str, root_tree: str, depth: int, work_dir: str, c
     entries, errors = _list_repos(apps, mapping)
     if errors:
         return 1, errors
-    entries, choose_lines = _choose_trees(entries, root, root_tree, choices)
+    entries, choose_lines, note_lines = _choose_trees(entries, root, root_tree, choices,
+                                                     None if env_app in graph["services"] else env_app)
     if choose_lines:
         return 4, choose_lines
     services = {app: dict(entries[app], slice_dir=mapping[app]["slice_dir"], drift=_drift(app, root, contracts))
@@ -250,7 +266,7 @@ def plan_stack(org: str, root: str, root_tree: str, depth: int, work_dir: str, c
             "services": services, "env_repo": env_repo, "edges": _edges(graph, contracts),
             "unreadable_contracts": _unreadable_contracts(work_dir)}
     write_json_atomic(state_dir(sid) / "plan.json", plan)
-    return 0, [sid]
+    return 0, note_lines + [sid]
 
 
 def main(argv: list) -> int:

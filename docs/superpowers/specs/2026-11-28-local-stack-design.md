@@ -109,7 +109,7 @@ Other choices the user made:
 2. The neighbors are the apps in the root's `depends_on` items that have `app`, plus every mapped contract whose `depends_on` names the root. `--depth N` repeats the walk from each new service. The default depth is 1.
 3. The root slice's `stack.yaml` can list apps under `outside:`. Those apps never join the stack at any depth, and the walk does not continue through them. A call to an outside app is a stub edge, and a call from it is an outside edge. Only the root slice's `outside:` counts.
 4. Contract `consumers` items have no `app` field. A consumer enters the stack only through its own `depends_on` edge.
-5. The env repo is a mapped app, but it does not run. Each slice names it in `stack.yaml` (section 4). It goes through the same tree approval as a running service.
+5. The env repo is a mapped app, but it does not run. Each slice names it in `stack.yaml` (section 4). It goes through the same tree approval as a running service, except for its default tree (section 5).
 6. The drift report shows, per service tree: branch, HEAD, commits ahead and behind `origin/HEAD`, dirty state, HEAD against the edge's `mapped_commit`, and HEAD against the contract's `verified_commit`. For the env repo, it also shows the diff of each slice's values template against the slice's `compare_ref`. An example `compare_ref` is the branch that the development environment deploys from. Drift is a report, not a stop.
 
 ### 3. Trees and worktrees
@@ -170,6 +170,7 @@ render:                              # what the deploy tool adds (spike S-a)
 ### 5. Branch and tree approval
 
 - Records are needed for every tree that is not on its `origin/HEAD` branch (the root included), and for every service with more than one tree. Two services on feature branches is a normal case: two asks, and both can be approved.
+- Env repo default tree: a default tree is on the `origin/HEAD` branch, is clean, and has HEAD at `origin/<that branch>`. If exactly one env repo tree is a default tree, the plan picks it with no choice and no record. It prints one line that names the tree. A running service never gets this default. The table hash holds the env tree, its branch, the values keys, and their Vault paths (section 8). A new Vault path or field then asks the user again.
 - The skill runs `stack-confirm-tree.sh <stack id> <tree path>` once per such tree. The guard (`scripts/guard.sh`) asks on every such command. The guard computes the reason from git itself: app, tree path, branch, sha, commits ahead and behind `origin/<default>`, and dirty state. FACT: spike S1 in `docs/decisions.md` shows that a guard `ask` prompts in bypassPermissions mode and shows the reason text.
 - Approval writes `confirmed/tree-<sha1 of tree path>` with the tree path, branch, sha, and scope.
 - Two scopes:

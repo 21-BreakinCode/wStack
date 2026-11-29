@@ -189,4 +189,25 @@ assert "R149: the plan of the stack that is up is unchanged" '[ "$(cat "$plan_fi
 printf 'not json' > "$plan_file"
 run_plan --vault "$vault" --tree "$root_tree" --choose "worker-a=$second_tree"
 assert "R149: an unreadable plan.json is not up, so a new plan replaces it" '[ "$status" = 0 ] && [ "$(pj "p[\"status\"]")" = planned ]'
+
+# The env repo default tree: the one tree on the origin/HEAD branch, clean, and at origin/<branch>.
+env_main="$HOME/ws/env-repo"
+g -C "$env_main" worktree add -q -b feat/env "$HOME/worktrees/env-repo/second" main
+run_plan --vault "$vault" --tree "$root_tree" --choose "worker-a=$second_tree"
+assert "env default: a dirty main tree is no default, so two env trees exit 4" \
+  '[ "$status" = 4 ] && [ "$(echo "$out" | sed -n 1p)" = "choose env-repo" ]'
+g -C "$env_main" checkout -q -- packages/worker-a/values-development.yml.tpl
+run_plan --vault "$vault" --tree "$root_tree" --choose "worker-a=$second_tree"
+assert "env default: a clean main tree at origin/main is picked with one line, then the stack id" \
+  '[ "$status" = 0 ] && [ "$out" = "stack-plan: env-repo: default tree $env_main: on main, clean, at origin/main
+$expected_id" ]'
+assert "env default: the default tree needs no tree approval" \
+  '[ "$(pj "[p[\"env_repo\"][k] for k in (\"chosen_tree\", \"needs_approval\")]")" = "[\"$env_main\", false]" ]'
+assert "env default: a running service with two trees keeps its approval" '[ "$(pj "p[\"services\"][\"worker-a\"][\"needs_approval\"]")" = true ]'
+g -C "$env_main" commit -q --allow-empty -m local
+run_plan --vault "$vault" --tree "$root_tree" --choose "worker-a=$second_tree"
+assert "env default: a main tree ahead of origin/main is no default, so exit 4" \
+  '[ "$status" = 4 ] && [ "$(echo "$out" | sed -n 1p)" = "choose env-repo" ]'
+run_plan --vault "$vault" --tree "$root_tree" --choose "worker-a=$second_tree" --choose "env-repo=$env_main"
+assert "env default: a chosen env tree that is no default needs approval" '[ "$status" = 0 ] && [ "$(pj "p[\"env_repo\"][\"needs_approval\"]")" = true ]'
 finish
