@@ -26,8 +26,10 @@ def edge_classes(plan: dict, all_edges: list) -> list:
 
 
 def _passed_kinds(edge_pair: tuple, results: list) -> set:
+    """An injected row is no happy coverage: the real side of its edges did not run (ruling R158)."""
     return {row["kind"] for row in results
-            if row.get("result") == "pass" and list(edge_pair) in [list(e) for e in row.get("edges", [])]}
+            if row.get("result") == "pass" and list(edge_pair) in [list(e) for e in row.get("edges", [])]
+            and not (row["kind"] == "happy" and row.get("injected"))}
 
 
 def coverage_gaps(edges: list, results: list) -> list:

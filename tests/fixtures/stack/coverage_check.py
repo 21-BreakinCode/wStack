@@ -40,6 +40,10 @@ gaps = cov.coverage_gaps(edges, without_failure)
 check("missing failure listed", [(g["from"], g["to"]) for g in gaps] == [("worker-a", "example-service")])
 failed = [dict(r, result="fail") if r is results[0] else r for r in results]
 check("failed row does not count", len(cov.coverage_gaps(edges, failed)) == 1)
+injected = [dict(r, injected=True) if r["edges"] == [["worker-a", "example-service"]] else r for r in results]
+check("R158: an injected happy row is no happy coverage, an injected failure row counts",
+      [(g["from"], g["to"], g["missing"]) for g in cov.coverage_gaps(edges, injected)]
+      == [("worker-a", "example-service", ["happy"])])
 
 scopes = cov.repo_scopes(plan, all_edges, edges, results)
 check("example-service full", scopes["example-service"]["scope"] == "full")
