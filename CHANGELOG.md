@@ -11,6 +11,7 @@
 - **feat:** If exactly one env repo tree is clean and at `origin/<branch>` on `origin/HEAD`, the build picks it with no question.
 - **feat:** If a slice command or entrypoint does not hold the image CMD, `stack-up` prints a warning.
 - **fix:** A slice folder with neither `stack.yaml` nor `compose.yml` counts as no slice.
+- **feat:** A slice can declare `cdn: { bucket: <name> }`. The stack then serves that bucket of the storage emulator over HTTPS at `${WSTACK_CDN_HOST}`, with a throwaway local CA in `/render/cdn/`.
 
 ## 0.13.1 - 2026-11-29
 
