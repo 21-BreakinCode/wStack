@@ -46,6 +46,10 @@ PLACEHOLDER_FIELD = "placeholder"
 LIST_INDEX = re.compile(r"\[\d+\]")
 SECRET_RANGE = "secret-range"  # an open range .Data.data.<field> right inside a with secret block
 RENDER_PARTS = ("functions", "values", "data")
+# A Vault value such as service_account (lowercase letters, _ and -, under 20 characters) stays in key and group
+# names, so a name such as gcs_service_account_json_path still matches stack.yaml. Values and logs redact it as before.
+# shortcut: a short all-lowercase secret word can show in a key name; add a field allow list if one does.
+PLAIN_IDENTIFIER = re.compile(r"[a-z_-]{1,19}")
 
 
 class BadCall(Exception):
@@ -382,7 +386,8 @@ def _redact(text: str, redactable: list) -> str:
 
 
 def _redacted_keys(keys: dict, redactable: list) -> dict:
-    """keys with each Vault value in a key name or group name replaced by [<ref>]."""
+    """keys with each Vault value in a key name or group name replaced by [<ref>], except a plain identifier."""
+    redactable = [(ref, value) for ref, value in redactable if not PLAIN_IDENTIFIER.fullmatch(value)]
     return {"files": {_redact(group, redactable): {_redact(path, redactable): entry for path, entry in paths.items()}
                       for group, paths in keys["files"].items()},
             "env": {_redact(name, redactable): entry for name, entry in keys["env"].items()}}

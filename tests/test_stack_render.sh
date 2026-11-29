@@ -340,6 +340,20 @@ assert "a Secret key is vault" '[ "$(key_field "worker-secret/token" token sourc
 assert "an env key is marked by its value" '[ "$(key_field env STORAGE_HOST markers)" = "[\"host\"]" ]'
 assert "a key name that holds a vault value is redacted" \
   '[ "$(key_field "$config_group" "storage.[vault:secret/acme/worker-a/storage#bucket]" source)" = "\"literal\"" ]'
+# redacted_names <key name>: the key name and its group name after _redacted_keys, with a Vault field type of
+# "service_account" (a plain identifier) and a Vault field key of "Ab3xY9-made-up" (not one)
+redacted_names() { python3 -I -c 'import json, sys; sys.path.insert(0, sys.argv[1]); from stack_render import _redacted_keys
+keys = {"files": {"sa/" + sys.argv[2]: {sys.argv[2]: {}}}, "env": {}}
+redactable = [("vault:secret/acme/sa#key", "Ab3xY9-made-up"), ("vault:secret/acme/sa#name", "twenty_letters_plain"),
+              ("vault:secret/acme/sa#type", "service_account")]
+files = _redacted_keys(keys, redactable)["files"]
+print(" ".join([list(files)[0], list(list(files.values())[0])[0]]))' "$repo_root/scripts/stack" "$1"; }
+assert "a key name keeps a Vault value that is a plain lowercase identifier" \
+  '[ "$(redacted_names gcs_service_account_json_path)" = "sa/gcs_service_account_json_path gcs_service_account_json_path" ]'
+assert "a key name still redacts a Vault value with a digit or an uppercase letter" \
+  '[ "$(redacted_names token_Ab3xY9-made-up)" = "sa/token_[vault:secret/acme/sa#key] token_[vault:secret/acme/sa#key]" ]'
+assert "a key name still redacts a lowercase Vault value of 20 characters" \
+  '[ "$(redacted_names x_twenty_letters_plain)" = "sa/x_[vault:secret/acme/sa#name] x_[vault:secret/acme/sa#name]" ]'
 assert "short secret fields are listed by name" \
   '[ "$(python3 -c "import json,sys; print(json.dumps(json.load(open(sys.argv[1]))[\"worker-a\"][\"short_secret_fields\"]))" "$keys_file")" = "[\"vault:secret/acme/worker-a/storage#project\"]" ]'
 assert "keys.json holds no vault value" \
