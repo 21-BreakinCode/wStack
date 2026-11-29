@@ -343,7 +343,7 @@ Redaction, three layers:
 
 A secret value shorter than 8 characters cannot be redacted safely by value. The render report names each such field.
 
-`report.md` and `results.json` go through the redact step too, so the final gate sees them as redacted text. `report.html` comes from the redacted `report.md`.
+`report.md` and `results.json` go through layer 1 of the redact step too, so the final gate sees them as redacted text. Layer 2 does not run on them: its name rule would cut a table row at a key path such as `db-secret/production_password:`. Their texts are names, refs, scenario headers, and runner output that `results.json` holds too. `report.html` comes from the redacted `report.md`.
 
 Public text is not a secret form. `stack-run.sh` writes `public-texts.txt` in the state folder. It holds the org deny list, each key and text of each slice's `stack.yaml`, and the literal text of each values template. The redact step and the final gate skip each form of those texts, because a person wrote them. A Vault value that reaches a file only through a Vault read is in none of them, so it stays secret. The render also leaves out the fields of a GCP service-account key that are the same for every key: `type`, `universe_domain`, `auth_uri`, `token_uri`, and `auth_provider_x509_cert_url`.
 

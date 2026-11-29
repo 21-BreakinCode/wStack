@@ -152,12 +152,14 @@ status=0
 python3 "$report_py" report "$stack_id" "$bundle_dir" "$work_dir/results.json" "$work_dir/report" || status=$?
 [ "$status" -le 1 ] || { echo "stack-run: the report failed: $bundle_dir"; exit 1; }
 is_ready="$status"
-# report.md and results.json go through the same redact step as the collected files, so the scan below sees them as
-# redacted text. report.html comes from the redacted report.md.
+# report.md and results.json get the value pass of the redact step, so the scan below sees them as redacted text.
+# Not the name rule: it cuts a table row at a key path such as db-secret/production_password: and report.html then
+# fails. Each text in them is a name, a ref, a scenario header, or runner output that is in results.json too.
+# report.html comes from the redacted report.md.
 step_args=(-v "$bundle_dir:/bundle")
 redact_step results.json none value cat < "$work_dir/report/results.json" \
   || { echo "stack-run: the redact step failed for results.json: $bundle_dir"; exit 1; }
-redact_step report.md none text cat < "$work_dir/report/report.md" \
+redact_step report.md none value cat < "$work_dir/report/report.md" \
   || { echo "stack-run: the redact step failed for report.md: $bundle_dir"; exit 1; }
 render_status=0
 render_out="$("$BASH" "$script_dir/render-page.sh" "$bundle_dir/report.md" "$bundle_dir/report.html" 2>&1 >/dev/null)" \

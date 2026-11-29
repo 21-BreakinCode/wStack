@@ -184,4 +184,27 @@ while IFS= read -r line; do
   esac
 done <<< "$check_out"
 assert "the driver ran 29 checks" '[ "$(printf "%s\n" "$check_out" | grep -c "^PASS\|^FAIL")" = 29 ]'
+echo "== report.md keeps every table cell through the redact step of stack-run.sh"
+# report_passes <file>: the passes that stack-run.sh gives the redact step of one report file
+report_passes() { sed -n "s/^redact_step $1 none \([a-z]*\) .*/\1/p" "$repo_root/scripts/stack-run.sh"; }
+# redact_as <passes> <in> <out>: the passes of redact_step_script in lib/stack-evidence.sh, on the host
+redact_as() {
+  python3 -I "$repo_root/scripts/stack/stack_redact.py" redact "$work_dir/table-secrets.list" < "$2" > "$3.value"
+  if [ "$1" = value ]; then mv "$3.value" "$3"; else bash "$repo_root/scripts/redact-log.sh" "$3.value" "$3"; fi
+}
+table_secret="made-up-db-pass-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
+printf 'vault:secret/acme/db#password\t%s\n' "$table_secret" > "$work_dir/table-secrets.list"
+printf '%s\n' '| service | remote resource | status | substitute |' '|---|---|---|---|' \
+  "| worker-a | config/production.yml: db-secret/production_password: $table_secret | replaced | none |" > "$work_dir/table.md"
+# cells_of <file>: the cell count of the row of worker-a
+cells_of() { grep -F '| worker-a |' "$1" | awk -F'|' '{ print NF - 2 }'; }
+redact_as text "$work_dir/table.md" "$work_dir/table-text.md"
+assert "repro: the name rule of the text passes cuts the row of a key path that holds production_password:" \
+  '[ "$(cells_of "$work_dir/table-text.md")" != 4 ]'
+assert "stack-run.sh gives report.md and results.json the value pass only" \
+  '[ "$(report_passes report.md)" = value ] && [ "$(report_passes results.json)" = value ]'
+redact_as "$(report_passes report.md)" "$work_dir/table.md" "$work_dir/table-out.md"
+assert "report.md keeps every cell of a row with a key path that holds production_password:" \
+  '[ "$(cells_of "$work_dir/table-out.md")" = 4 ] && grep -qF "db-secret/production_password: [vault:secret/acme/db#password] | replaced |" "$work_dir/table-out.md"'
+assert "a real Vault value in a report cell is still redacted" '! grep -qF "$table_secret" "$work_dir/table-out.md"'
 finish
