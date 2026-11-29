@@ -87,6 +87,6 @@ Retry-limit stop:
 
 Any other stop (a missing file, a missing tool, a failed evidence upload, or `stack approval needed`):
 
-- Stack approval needed, and the user says to go on: run each `next:` command of the reason, in order. The guard asks the user on each one. For a `choose <app>` line, add the `--choose <app>=<tree path>` that the user named to the `stack-build.sh` call. Then set `status` to `verifying` and run the Order again from step 1.
+- Stack approval needed, and the user says to go on: run each `next:` command of the reason, in order. The guard asks the user on each one. If a command exits non-zero, stop again with the reason `stack approval needed: <the command>: <its output>`. For a `choose <app>` line, add the `--choose <app>=<tree path>` that the user named to the `stack-build.sh` call. Then set `status` to `verifying` and run the Order again from step 1.
 - The user fixed the cause: set `status` to `verifying` and run the Order again from the step that stopped.
 - Cancel: set `status` to `cancelled`.

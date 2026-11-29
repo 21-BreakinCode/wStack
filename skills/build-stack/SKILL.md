@@ -28,12 +28,10 @@ The guard asks the user before each `stack-hooks.sh uninstall`.
 
 Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/stack-build.sh" --vault "<vault>" --tree "<tree>"`. If the user gave `--depth N`, add it. The first line is `stack id: <stack id>`. Act on the exit code:
 
-- 0: the stack is up. Tell the user the stack id, and that `/wstack:run-stack` runs the scenarios.
+- 0: the stack is up. Tell the user the stack id, and that `/wstack:run-stack` runs the scenarios. Show each `no hook:` line: no push from that repository is checked.
 - 4: each `choose <app>` block lists the trees of one app. Ask the user which tree to use for each app, with AskUserQuestion. Add one `--choose <app>=<tree path>` for each answer, and run the loop again.
-- 3: each `next: <command>` line is one approval. Show the table file of the output to the user before a `stack-confirm-subs.sh` command. Run each command in order. The guard asks the user on each one. Then run the loop again with the same flags.
+- 3: each `next: <command>` line is one approval. Show the table file of the output to the user before a `stack-confirm-subs.sh` command. Run each command in order. The guard asks the user on each one. If a command exits non-zero, print its output and stop. When every command exits 0, run the loop again with the same flags.
 - 1 or 2: print the output and stop.
-
-If `stack-hooks.sh install` exits 4, it refused to install the hook. Print its output, add `--skip-hooks`, and go on. The stack works without the hook.
 
 ## A command that waits for the user
 

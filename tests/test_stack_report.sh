@@ -34,7 +34,8 @@ drift = {"trees": [{"app": "example-service", "branch": "feat/x", "head": "a" * 
          "values_diff": {"values/dev.yaml": "1 file changed, 2 insertions(+)"}}
 commits = {"example-service": {"path": "/trees/example-service", "branch": "feat/x", "sha": "a" * 40, "dirty": False}}
 table = "| service | remote resource |\n|---|---|\n| worker-a | made-up-table-row |\n"
-print(report_md(results, gaps, table, drift, commits, LIMITS, [("worker-b", "legacy-d")], [("client-c", "worker-a")]),
+print(report_md(results, gaps, table, drift, commits, LIMITS, [("worker-b", "legacy-d")], [("client-c", "worker-a")],
+                ["/ws/worker-a: core.hooksPath is set to .husky in /ws/worker-a/.git, so git ignores /ws/worker-a/.git/hooks"]),
       end="")
 PY
 )"
@@ -59,6 +60,8 @@ assert "the substitution table sits in the limits section, before the fixed limi
   '[ "$(line_no "## Limits")" -lt "$(line_no made-up-table-row)" ] && [ "$(line_no made-up-table-row)" -lt "$(line_no "- Local evidence")" ]'
 assert "R145: the limits list an edge from a caller outside the stack" \
   '[ "$(line_no "- client-c -> worker-a: a caller outside the stack, not proved")" -gt "$(line_no "- Injected faults")" ] && [ "$(line_no "- client-c -> worker-a: a caller")" -lt "$(line_no "## Drift report")" ]'
+assert "R155: the limits list each repository with no pre-push hook, with the reason" \
+  '[ "$(line_no "- no pre-push hook, so no push from it is checked: /ws/worker-a: core.hooksPath is set to .husky")" -gt "$(line_no "## Limits")" ] && [ "$(line_no "- no pre-push hook, so no push")" -lt "$(line_no "## Drift report")" ]'
 assert "an injected row shows injected" '[[ "$(row_of order_worker_down)" == *"| injected |" ]]'
 assert "a row that is not injected does not show injected" '[[ "$(row_of order_round_trip)" == *"| - |" ]]'
 assert "a scenario row holds given, when, then, result, edges, and substitutes" \

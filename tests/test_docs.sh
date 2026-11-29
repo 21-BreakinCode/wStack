@@ -51,6 +51,10 @@ assert "R148: build-stack runs no build step script itself" \
   '! grep -qE "stack-(plan|render|confirm-tree)\.sh|stack_(table|records)\.py" "$build_skill"'
 assert "R148: the build-stack flags take the id from --id, and --forget uninstalls the hooks first (R134)" \
   'grep -qF "stack-build.sh\" --tree \"<tree>\" --id" "$build_skill" && grep -F -- "- \`--forget\`: " "$build_skill" | grep -qE "uninstall <stack id>.*, then .*<stack id> --forget"'
+assert "R155: build-stack and verify.md stop when a next command exits non-zero, and build-stack has no --skip-hooks" \
+  'grep -F -- "- 3: " "$build_skill" | grep -qF "If a command exits non-zero, print its output and stop." && grep -qF "If a command exits non-zero, stop again with the reason \`stack approval needed: <the command>: <its output>\`." "$repo_root/skills/start-task/references/verify.md" && ! grep -qF -- "--skip-hooks" "$build_skill"'
+assert "R155: run-stack rebuilds once per call" \
+  'grep -F -- "- 5: " "$run_skill" | grep -qF "If step 2 exits 5 again, print the output and stop."'
 assert "R150: run-stack takes the id from --id and runs the build loop on exit 5" \
   'grep -qF "stack-build.sh\" --tree \"<tree>\" --id" "$run_skill" && grep -F -- "- 5: " "$run_skill" | grep -qF "The build loop"'
 verify_md="$repo_root/skills/start-task/references/verify.md"

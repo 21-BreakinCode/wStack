@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: stack-build.sh --vault <vault> --tree <path> [--depth N] [--choose <app>=<tree path>]... [--skip-hooks]
+# Usage: stack-build.sh --vault <vault> --tree <path> [--depth N] [--choose <app>=<tree path>]...
 #                       [--task <task id> --task-dir <dir>]
 #        stack-build.sh --tree <path> --id
 # Runs the whole build of the stack whose root tree holds <path> (spec section 1, ruling R148). It prints
@@ -9,10 +9,12 @@
 #   1. A stack that is up, with each tree id equal to built.json and the holder container running: exit 0, up to
 #      date, after a check of the tree records. Any other up stack: stack-up.sh --down (local and wStack-owned).
 #   2. stack-plan.sh. Without --depth, the depth of the last plan. An app without --choose keeps its last tree.
+#      Then exit 1 if git cannot compute the tree id of a chosen tree, so built.json never holds null (R155).
 #   3. The tree records: a next line per missing record (stack_records.py missing-trees, with the task flags).
 #   4. The static render and table: a next line if the table is not approved.
-#   5. The hooks: a next line if stack-hooks.sh list install names a repository without a recorded hook.
-#      --skip-hooks skips this step, after the install refused.
+#   5. The hooks: a next line if stack-hooks.sh list install names a repository without a recorded hook. A
+#      repository whose install would refuse gets a "no hook: <repo>: <reason>" line instead, also in no-hook.txt
+#      for the run report (R155). While one refuses, the others get no install either, because it installs all or none.
 #   6. Exit 3 here if steps 3 to 5 printed a next line, so no Vault read comes before those approvals.
 #   7. The real render and the full table: a next line if the table is not approved, then exit 3.
 #   8. stack-up.sh with the task flags.
@@ -24,18 +26,19 @@ set -euo pipefail
 
 usage() {
   echo "usage: stack-build.sh --vault <vault> --tree <path> [--depth N] [--choose <app>=<tree path>]..." \
-    "[--skip-hooks] [--task <task id> --task-dir <dir>] | stack-build.sh --tree <path> --id" >&2
+    "[--task <task id> --task-dir <dir>] | stack-build.sh --tree <path> --id" >&2
   exit 2
 }
 bad_call() { echo "stack-build: $1" >&2; exit 2; }
 step_failed() { if [ "$1" = 2 ]; then exit 2; fi; exit 1; }
 
-vault="" tree="" depth="" task_id="" task_dir="" is_id=no is_skip_hooks=no choices=()
+vault="" tree="" depth="" task_id="" task_dir="" is_id=no choices=()
 while [ $# -gt 0 ]; do
-  case "$1" in
-    --id) is_id=yes; shift; continue ;;
-    --skip-hooks) is_skip_hooks=yes; shift; continue ;;
-  esac
+  if [ "$1" = --id ]; then
+    is_id=yes
+    shift
+    continue
+  fi
   [ $# -ge 2 ] || usage
   case "$1" in
     --vault) vault="$2" ;;
@@ -177,19 +180,42 @@ esac
 planned_id="$(printf '%s\n' "$plan_out" | tail -n 1)"
 [ "$planned_id" = "$stack_id" ] || echo "stack id: $planned_id"
 stack_id="$planned_id"
+state_dir="$stacks_root/$stack_id"
+no_tree_ids="$(python3 -I -c '
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from stack_coverage import current_tree_ids
+plan = json.load(open(sys.argv[2], encoding="utf-8"))
+for app, built_id in current_tree_ids(plan).items():
+    if built_id is None:
+        tree = ((plan.get("services") or {}).get(app) or plan.get("env_repo") or {}).get("chosen_tree")
+        print("stack-build: git cannot compute the tree id of %s (%s): make each file in it readable" % (tree, app))
+' "$stack_dir" "$state_dir/plan.json")"
+[ -z "$no_tree_ids" ] || { printf '%s\n' "$no_tree_ids"; exit 1; }
 
 add_tree_lines
 "$BASH" "$script_dir/stack-render.sh" "$stack_id" --static || step_failed $?
 add_table_line static --static
-if [ "$is_skip_hooks" = no ]; then
-  eligible="$("$BASH" "$script_dir/stack-hooks.sh" list install "$stack_id")" || exit 2
-  recorded="$("$BASH" "$script_dir/stack-hooks.sh" list uninstall "$stack_id")" || exit 2
-  while IFS= read -r common_dir; do
-    if [ -n "$common_dir" ] && ! printf '%s\n' "$recorded" | grep -qxF -- "$common_dir"; then
-      next_lines+=("bash \"$script_dir/stack-hooks.sh\" install $stack_id")
-      break
-    fi
-  done <<< "$eligible"
+eligible="$("$BASH" "$script_dir/stack-hooks.sh" list install "$stack_id")" || exit 2
+recorded="$("$BASH" "$script_dir/stack-hooks.sh" list uninstall "$stack_id")" || exit 2
+refused="$("$BASH" "$script_dir/stack-hooks.sh" list refused "$stack_id")" || exit 2
+no_hook_lines=() is_install_needed=no
+while IFS=$'\t' read -r common_dir reason; do
+  if [ -n "$common_dir" ]; then no_hook_lines+=("${common_dir%/.git}: $reason"); fi
+done <<< "$refused"
+while IFS= read -r common_dir; do
+  if [ -z "$common_dir" ] || printf '%s\n' "$recorded" | grep -qxF -- "$common_dir"; then continue; fi
+  if [ -z "$refused" ]; then
+    is_install_needed=yes
+  elif ! printf '%s\n' "$refused" | cut -f1 | grep -qxF -- "$common_dir"; then
+    no_hook_lines+=("${common_dir%/.git}: the install stops while another repository refuses")
+  fi
+done <<< "$eligible"
+if [ "$is_install_needed" = yes ]; then next_lines+=("bash \"$script_dir/stack-hooks.sh\" install $stack_id"); fi
+rm -f "$state_dir/no-hook.txt"
+if [ "${#no_hook_lines[@]}" -gt 0 ]; then
+  printf 'stack-build: no hook: %s\n' "${no_hook_lines[@]}"
+  printf '%s\n' "${no_hook_lines[@]}" > "$state_dir/no-hook.txt"
 fi
 stop_for_approvals
 

@@ -143,8 +143,6 @@ assert "no real render before the approvals: no keys.json and no Vault token mou
   '[ ! -e "$state_dir/keys.json" ] && [ -e "$state_dir/keys-static.json" ] && ! grep -q "vault-token" "$FAKE_LOG"'
 assert "exit 3 runs no compose call and writes no record" \
   '! grep -q "^docker compose" "$FAKE_LOG" && [ -z "$(ls "$state_dir/confirmed" 2>/dev/null)" ]'
-build "${choose[@]}" --skip-hooks
-assert "--skip-hooks drops the hook line" '[ "$status" = 3 ] && ! next_lines | grep -q "stack-hooks.sh"'
 
 echo "== exit 0: run each next line, then the second run ends with the stack up, and the tree choice stays"
 build "${choose[@]}"
@@ -194,4 +192,23 @@ g -C "$root_tree" commit -q -am two
 build "${task_flags[@]}"
 assert "a fast-forward commit in the task rebuilds with no approval" \
   '[ "$status" = 0 ] && [[ "$out" == *"stack-up: stack $stack_id is down"* ]] && [[ "$out" == *"stack-up: stack $stack_id is up"* ]] && [ -z "$(next_lines)" ]'
+
+echo "== R155: a repository whose hook install refuses gets no next line"
+"$BASH" "$repo_root/scripts/stack-up.sh" "$stack_id" --down >/dev/null
+"$BASH" "$repo_root/scripts/stack-hooks.sh" uninstall "$stack_id" >/dev/null
+g -C "$HOME/ws/example-service" config core.hooksPath .husky
+build "${task_flags[@]}"
+root_common="$HOME/ws/example-service/.git"
+no_hook_line="$HOME/ws/example-service: core.hooksPath is set to .husky in $root_common, so git ignores $root_common/hooks"
+assert "R155: core.hooksPath (husky) prints a no hook line, writes no-hook.txt, and the build goes on to up" \
+  '[ "$status" = 0 ] && [ -z "$(next_lines)" ] && [[ "$out" == *"stack-build: no hook: $no_hook_line"* ]] && [ "$(cat "$state_dir/no-hook.txt")" = "$no_hook_line" ] && [ "$(plan_status)" = up ]'
+g -C "$HOME/ws/example-service" config --unset core.hooksPath
+
+echo "== R155: a tree that git cannot read stops the build"
+printf 'x' > "$root_tree/unreadable.txt"
+chmod 000 "$root_tree/unreadable.txt"
+build "${task_flags[@]}"
+assert "R155: exit 1 names the tree, and built.json holds no null" \
+  '[ "$status" = 1 ] && [[ "$out" == *"stack-build: git cannot compute the tree id of $root_tree (example-service)"* ]] && ! grep -q null "$state_dir/built.json"'
+chmod 600 "$root_tree/unreadable.txt"
 finish

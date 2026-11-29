@@ -215,6 +215,13 @@ assert "core.hooksPath set: exit 4 and print the value (R111)" '[ "$status" -eq 
 make_plan stack-mixed worker-b repo-none feature-none worker-a repo-zzhp feature-hp
 status=0; bash "$installer" install stack-mixed >/dev/null 2>&1 || status=$?
 assert "a refusal in one repository changes nothing in the others (R112)" '[ "$status" -eq 4 ] && [ ! -e "$(hooks_dir repo-none)/pre-push" ]'
+common_hp="$(common_of "$work_dir/repo-zzhp")"
+status=0; output="$(bash "$installer" list refused stack-mixed 2>&1)" || status=$?
+odd_output="$(bash "$installer" list refused stack-odd 2>&1)"
+assert "list refused names each refusing repository with its reason, and writes nothing (R155)" \
+  '[ "$status" -eq 0 ] && [ "$output" = "$common_hp	core.hooksPath is set to $work_dir/elsewhere in $common_hp, so git ignores $common_hp/hooks" ] && [ "$odd_output" = "$(common_of "$work_dir/repo-odd")	$(hooks_dir repo-odd)/pre-push is not a wStack or pre-commit hook" ] && [ ! -e "$(hooks_dir repo-none)/pre-push" ]'
+status=0; bash "$installer" list refused >/dev/null 2>&1 || status=$?
+assert "list refused with no stack id exits 2 (R155)" '[ "$status" -eq 2 ]'
 
 status=0; bash "$installer" install no-such-stack >/dev/null 2>&1 || status=$?
 assert "unknown stack id exits 2 (R112)" '[ "$status" -eq 2 ]'

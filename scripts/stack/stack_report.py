@@ -110,15 +110,16 @@ def _drift(drift: dict) -> list:
 
 
 def report_md(results: list, gaps: list, table_md: str, drift: dict, commits: dict, limits, stub_edges=(),
-              outside_edges=()) -> str:
+              outside_edges=(), no_hooks=()) -> str:
     """The report page in the order of spec section 12. Every injected scenario row shows injected. The limits list
-    each edge from a caller outside the stack (ruling R145)."""
+    each edge from a caller outside the stack (ruling R145), and each '<repo>: <reason>' with no pre-push hook (R155)."""
     sections = [
         _summary(results, gaps),
         _coverage(gaps, stub_edges),
         _scenarios(results),
         [table_md.rstrip("\n"), ""] + [f"- {limit}" for limit in limits]  # a blank line ends a Markdown table
-        + [f"- {_edge_text([edge])}: a caller outside the stack, not proved" for edge in outside_edges or []],
+        + [f"- {_edge_text([edge])}: a caller outside the stack, not proved" for edge in outside_edges or []]
+        + [f"- no pre-push hook, so no push from it is checked: {line}" for line in no_hooks],
         _drift(drift),
         [_table(("app", "path", "branch", "sha", "dirty"),
                 [(app, tree.get("path"), tree.get("branch") or "detached", tree.get("sha"), tree.get("dirty"))
@@ -239,7 +240,13 @@ def write_report(stack_id: str, bundle_dir: str, results_path: str) -> int:
     stub_edges, outside_edges = ([(edge["from"], edge["to"]) for edge in edges if edge.get("class") == kind]
                                  for kind in ("stub", "outside"))
     commits = load_json(os.path.join(bundle_dir, "commits.json"), {})
-    text = report_md(results, gaps, render_md(rows), drift_of(plan), commits, LIMITS, stub_edges, outside_edges)
+    try:  # stack-build.sh writes it (ruling R155)
+        with open(os.path.join(str(state_dir(stack_id)), "no-hook.txt"), encoding="utf-8") as handle:
+            no_hooks = [line.rstrip("\n") for line in handle if line.strip()]
+    except FileNotFoundError:
+        no_hooks = []
+    text = report_md(results, gaps, render_md(rows), drift_of(plan), commits, LIMITS, stub_edges, outside_edges,
+                     no_hooks)
     write_json_atomic(os.path.join(bundle_dir, "results.json"), results)
     with open(os.path.join(bundle_dir, "report.md"), "w", encoding="utf-8") as handle:
         handle.write(text)
