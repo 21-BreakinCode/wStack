@@ -329,10 +329,11 @@ add_cd_folder() {  # <segment>
     if [ "$seen_cd" = 0 ]; then case "$word" in cd|pushd) seen_cd=1 ;; esac; continue; fi
     case "$word" in -L|-P|-e|-@|-n|--) ;; *) dir="$word"; break ;; esac
   done <<< "$words_text"
-  case "$dir" in
+  case "$dir" in  # a glob, a brace list, ~- and ~user expand in the shell, so the guard cannot read them (ruling R154)
     "") dir="$HOME" ;;
-    *'$'*|*'`'*|-|[-+][0-9]*) unknown_folder=1; return 0 ;;
+    *'$'*|*'`'*|-|[-+][0-9]*|*[*?[{]*) unknown_folder=1; return 0 ;;
     "~"|"~/"*) dir="$HOME${dir#\~}" ;;
+    "~"*) unknown_folder=1; return 0 ;;
     /*) ;;
     *) push_dirs+="$cwd/$dir"$'\n'; dir="$last_folder/$dir" ;;
   esac
@@ -474,7 +475,7 @@ add_gate() {  # <reason> <category>: a rule that needs the user's own yes (rulin
 }
 # Rule 4 reads each cd and pushd only in a command that can skip the pre-push check, so other commands pay nothing.
 push_dirs="$cwd"$'\n' last_folder="$cwd" unknown_folder=0
-cd_command='^[[:space:]]*((then|do|else|\{|!)[[:space:]]+)*(cd|pushd)([[:space:]]|$)'
+cd_command='^[[:space:]]*((then|do|else|\{|!|builtin|command)[[:space:]]+)*(cd|pushd)([[:space:]]|$)'
 if [[ "$command_text" == *--no-verify* || "$command_text" == *WSTACK_STACK_CHECK* ]]; then
   while IFS= read -r segment; do
     [[ ! "$segment" =~ $cd_command ]] || add_cd_folder "$segment"
