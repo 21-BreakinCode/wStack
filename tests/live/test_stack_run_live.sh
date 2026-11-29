@@ -311,6 +311,8 @@ run bash "$run_sh" "$stack_id" --feature "$features/zz_jobs.py" --bundle "$jobs_
 job_log() { find "$jobs_bundle/logs/jobs" -name "*-$1.log" 2>/dev/null | head -n 1; }
 assert "the jobs scenario passes, as a partial run with exit 1, within 120 s" \
   '[ "$status" = 1 ] && [ "$(results_value "$jobs_bundle" worker_jobs_run "r[\"result\"]")" = pass ] && [ $((SECONDS - jobs_started)) -lt 120 ]'
+assert "a scenario that calls only stack.run is not marked injected" \
+  '[ "$(results_value "$jobs_bundle" worker_jobs_run "r[\"injected\"]")" = False ]'
 assert "the watcher printed one line per job" \
   '[[ "$out" == *": worker-a exit 3"* ]] && [[ "$out" == *": worker-a no exit code"* ]] && [[ "$out" == *": refused"* ]]'
 assert "the bundle keeps a redacted log of each job that ran, with the label in place of the secret" \

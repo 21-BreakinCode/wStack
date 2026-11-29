@@ -148,6 +148,7 @@ second = stack.run("worker-a", ["yarn", "op:chk"], service="worker-api", env={"O
 thread.join()
 print("second name:", seen["name"], json.dumps(seen["request"]["service"]), json.dumps(seen["request"]["env"]))
 print("jobs keep env names, not values:", json.dumps(stack.jobs[-1]["env"]), "made-up-day" not in json.dumps(stack.jobs))
+print("stack.run alone is not injected:", stack.injected)
 print("second:", json.dumps(second, sort_keys=True))
 stack._start_scenario()
 print("jobs after a new scenario:", stack.jobs)
@@ -173,6 +174,8 @@ assert "the next request is number 2 and passes the service and env" \
   'grep -qxF "second name: abcd1234-2.request.json \"worker-api\" {\"OP_DAY\": \"made-up-day\"}" <<< "$helper_checks"'
 assert "stack.jobs keeps the env names only, never a value" \
   'grep -qxF "jobs keep env names, not values: [\"OP_DAY\"] True" <<< "$helper_checks"'
+assert "a scenario that calls only stack.run is not marked injected" \
+  'grep -qxF "stack.run alone is not injected: False" <<< "$helper_checks"'
 assert "a refused request returns exit_code None and the reason" \
   'grep -qxF "second: {\"exit_code\": null, \"output\": \"stack.run refused: made-up reason\"}" <<< "$helper_checks"'
 assert "a new scenario empties stack.jobs" 'grep -qxF "jobs after a new scenario: []" <<< "$helper_checks"'
