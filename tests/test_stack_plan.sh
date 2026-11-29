@@ -146,4 +146,15 @@ run_plan --vault "$vault" --tree "$root_tree" --depth 0
 edges_of() { pj "\" \".join(e[\"from\"] + \">\" + e[\"to\"] for e in p[\"edges\"] if e[\"class\"] == \"$1\")"; }
 assert "R145: a call from a mapped app outside the stack into it is an outside edge; calls out stay stub edges" \
   '[ "$status" = 0 ] && [ "$(edges_of outside)" = "client-c>example-service worker-a>example-service" ] && [ "$(edges_of stub)" = "example-service>worker-a example-service>worker-b" ] && [ -z "$(edges_of real)" ]'
+
+# R149: the plan of a stack that is up stays as it is.
+python3 -c 'import json, sys; p = json.load(open(sys.argv[1])); p["status"] = "up"; json.dump(p, open(sys.argv[1], "w"))' "$plan_file"
+plan_before="$(cat "$plan_file")"
+run_plan --vault "$vault" --tree "$root_tree" --depth 0
+assert "R149: a plan over a stack that is up exits 2 and names the down command" \
+  '[ "$status" = 2 ] && [ "$err" = "stack-plan: stack $expected_id is up: run stack-up.sh $expected_id --down first" ]'
+assert "R149: the plan of the stack that is up is unchanged" '[ "$(cat "$plan_file")" = "$plan_before" ]'
+printf 'not json' > "$plan_file"
+run_plan --vault "$vault" --tree "$root_tree" --choose "worker-a=$second_tree"
+assert "R149: an unreadable plan.json is not up, so a new plan replaces it" '[ "$status" = 0 ] && [ "$(pj "p[\"status\"]")" = planned ]'
 finish

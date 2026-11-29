@@ -10,7 +10,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stack_graph import _called_apps, walk  # noqa: E402
 from stack_slice import lint  # noqa: E402
-from stack_state import stack_id, state_dir, write_json_atomic  # noqa: E402
+from stack_state import load_json, stack_id, state_dir, write_json_atomic  # noqa: E402
 from stack_trees import _git, list_trees  # noqa: E402
 
 USAGE = "usage: stack_plan.py <org> <root_app> <root_tree> <depth> <work_dir> [<app>=<tree path>]..."
@@ -198,7 +198,8 @@ def _edges(graph: dict, contracts: dict) -> list:
 
 
 def plan_stack(org: str, root: str, root_tree: str, depth: int, work_dir: str, choices: list):
-    """Return (exit code, stdout lines). Exit 0 writes plan.json. Raises BadCall for exit 2."""
+    """Return (exit code, stdout lines). Exit 0 writes plan.json. Raises BadCall for exit 2, also instead of writing
+    over the plan of a stack that is up."""
     mapping, contracts = _read_inputs(work_dir)
     graph = walk(root, contracts, depth)
     errors, env_sources = _lint_slices(graph["services"], mapping)
@@ -217,6 +218,12 @@ def plan_stack(org: str, root: str, root_tree: str, depth: int, work_dir: str, c
     env_repo = dict(entries[env_app], app=env_app,
                     compare_diff=_compare_diff(entries[env_app]["chosen_tree"], env_sources))
     sid = stack_id(root, entries[root]["chosen_tree"])
+    try:
+        old_plan = load_json(state_dir(sid) / "plan.json", {})
+    except ValueError:  # an unreadable plan is not up, so the new plan replaces it
+        old_plan = {}
+    if isinstance(old_plan, dict) and old_plan.get("status") == "up":  # ruling R149
+        raise BadCall("stack %s is up: run stack-up.sh %s --down first" % (sid, sid))
     plan = {"stack_id": sid, "status": "planned", "org": org, "root": root, "depth": depth,
             "services": services, "env_repo": env_repo, "edges": _edges(graph, contracts),
             "unreadable_contracts": _unreadable_contracts(work_dir)}

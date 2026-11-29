@@ -89,6 +89,19 @@ assert "invalid UTF-8: upload exits 0" '[ "$bad_status" -eq 0 ]'
 assert "invalid UTF-8: secret redacted" '! LC_ALL=C grep -q "sk-bad" "$bad_dir/cut.txt"'
 assert "invalid UTF-8: both files uploaded" '[ "$(grep -c "^cf r2 objects put" "$FAKE_LOG")" = 2 ]'
 
+# R151: the stack bundle uploads one folder deep, under evidence/<task_id>/stack/
+fresh_log
+bundle_parent="$work_dir/stack evidence"; mkdir -p "$bundle_parent/stack/logs"
+echo top > "$bundle_parent/top.txt"
+echo '<p>report</p>' > "$bundle_parent/stack/report.html"
+printf 'Authorization: Bearer sk-live-999\n' > "$bundle_parent/stack/my report.md"
+echo log > "$bundle_parent/stack/logs/worker-a.log"
+out="$(bash "$upload" --task-id "$task_id" --dir "$bundle_parent" --bucket bkt --domain ev.example.com --repo o/r --local-only-repos "")"
+assert "R151: a bundle file uploads under evidence/<task_id>/stack/" 'grep -q "^cf r2 objects put evidence/$task_id/stack/report.html --bucket-name bkt --file $bundle_parent/stack/report.html " "$FAKE_LOG"'
+assert "R151: its URL keeps the slash and encodes the name" '[[ "$out" == *"https://ev.example.com/evidence/$task_id/stack/report.html"* && "$out" == *"/evidence/$task_id/stack/my%20report.md"* ]]'
+assert "R151: top-level files still upload, and a deeper folder stays local" '[ "$(grep -c "^cf r2 objects put" "$FAKE_LOG")" = 3 ] && grep -q "^cf r2 objects put evidence/$task_id/top.txt " "$FAKE_LOG" && ! grep -q "logs/" "$FAKE_LOG"'
+assert "R151: a bundle text file is redacted before the upload" '! grep -q "sk-live" "$bundle_parent/stack/my report.md"'
+
 # R25(a): bad task ids stop before any cf call
 for bad_id in "" ".." "2000-01-02-a/b" "2000-01-02-a b" "../x" "2000-01-02-Demo" "demo"; do
   fresh_log

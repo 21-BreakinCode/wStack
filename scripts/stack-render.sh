@@ -6,7 +6,8 @@
 # read-only, and writes keys.json. With --static: against a throwaway dev Vault seeded with placeholders,
 # into a throwaway volume, and writes keys-static.json. It reads no real Vault.
 # Tool output can quote a Vault value, so a failure prints only an exit code and a fixed label.
-# Exit 0 rendered, 1 render failure (after the volume and the holder are removed), 2 bad call.
+# Exit 0 rendered, 1 render failure (after the volume and the holder are removed), 2 bad call, 3 without --static:
+# the static table is not approved (ruling R149).
 set -euo pipefail
 
 usage() { echo "usage: stack-render.sh <stack id> [--static]" >&2; exit 2; }
@@ -26,6 +27,10 @@ token_file="$HOME/.vault-token"
 if [ "$mode" = real ]; then
   [ -n "${VAULT_ADDR:-}" ] || bad_call "VAULT_ADDR is not set"
   [ -s "$token_file" ] || bad_call "$token_file is missing or empty"
+  # Ruling R149: the user approved the static table, whose Vault row names each path, before any Vault read.
+  static_sha="$(python3 "$stack_dir/stack_table.py" sha "$stack_id" --static)" \
+    && python3 "$stack_dir/stack_records.py" subs-approved "$stack_id" "$static_sha" \
+    || { echo "stack-render: the static table of stack $stack_id is not approved: run stack-build.sh"; exit 3; }
 fi
 docker info >/dev/null 2>&1 || bad_call "Docker is not running"
 

@@ -383,4 +383,28 @@ docker_out="$(PATH="$fake_bin:$PATH" FAKE_DOCKER_LOG="$docker_log" HOME="$fake_h
 assert "a failed volume create exits 1" '[ "$docker_status" = 1 ]'
 assert "a failed volume create prints only the docker error line" '[ "$docker_out" = "stack-render: docker error: volume create" ]'
 assert "the trap cleanup runs after the failed volume create" 'grep -q "^ps -aq --filter label=wstack.render-run=" "$docker_log"'
+
+echo "== R149: a real render reads Vault only after the static table approval"
+fake_state="$fake_home/.wstack/stacks/worker-a-0000aaaa"
+printf 'made-up-token' > "$fake_home/.vault-token"
+# real_render: sets real_out and real_status, with a fresh fake docker log
+real_render() {
+  : > "$docker_log"
+  real_status=0
+  real_out="$(PATH="$fake_bin:$PATH" FAKE_DOCKER_LOG="$docker_log" HOME="$fake_home" VAULT_ADDR=http://127.0.0.1:9 \
+    bash "$repo_root/scripts/stack-render.sh" worker-a-0000aaaa 2>&1)" || real_status=$?
+}
+not_approved_line="stack-render: the static table of stack worker-a-0000aaaa is not approved: run stack-build.sh"
+real_render
+assert "R149: without keys-static.json, a real render exits 3 and makes no Docker call" \
+  '[ "$real_status" = 3 ] && [[ "$real_out" == *"$not_approved_line"* ]] && [ ! -s "$docker_log" ]'
+echo '{"worker-a": {"files": {}, "env": {}, "short_secret_fields": [], "vault_paths": []}}' > "$fake_state/keys-static.json"
+real_render
+assert "R149: a static table with no approval record exits 3 and makes no Docker call" \
+  '[ "$real_status" = 3 ] && [ "$real_out" = "$not_approved_line" ] && [ ! -s "$docker_log" ]'
+static_written="$(HOME="$fake_home" python3 "$repo_root/scripts/stack/stack_table.py" write worker-a-0000aaaa --static)"
+HOME="$fake_home" bash "$repo_root/scripts/stack-confirm-subs.sh" worker-a-0000aaaa "${static_written%% *}" >/dev/null
+real_render
+assert "R149: with the static table approved, the real render goes on to Docker" \
+  '[ "$real_status" = 1 ] && [ "$real_out" = "stack-render: docker error: volume create" ] && grep -q "^volume create" "$docker_log"'
 finish
