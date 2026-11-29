@@ -211,4 +211,24 @@ build "${task_flags[@]}"
 assert "R155: exit 1 names the tree, and built.json holds no null" \
   '[ "$status" = 1 ] && [[ "$out" == *"stack-build: git cannot compute the tree id of $root_tree (example-service)"* ]] && ! grep -q null "$state_dir/built.json"'
 chmod 600 "$root_tree/unreadable.txt"
+
+echo "== R156: a husky neighbor at depth 1 gets no hook, and the root still gets its hook"
+for app in worker-a worker-b client-c; do
+  make_repo "$app"
+  mkdir -p "$HOME/ws/env-repo/packages/$app"
+  echo "$app tpl" > "$HOME/ws/env-repo/packages/$app/values-development.yml.tpl"
+  printf 'apiVersion: v2\nname: %s\nversion: 0.1.0\n' "$app" > "$HOME/ws/env-repo/packages/$app/Chart.yaml"
+done
+g -C "$HOME/ws/env-repo" add -A
+g -C "$HOME/ws/env-repo" commit -q -m neighbors
+g -C "$HOME/ws/worker-a" checkout -q -b feat/a
+g -C "$HOME/ws/worker-a" config core.hooksPath .husky
+python3 -c 'import json, sys; keys = json.load(open(sys.argv[1])); json.dump({app: keys["example-service"] for app in ("example-service", "worker-a", "worker-b", "client-c")}, open(sys.argv[1], "w"))' \
+  "$HOME/canned-keys.json"
+run_build --vault "$vault" --tree "$root_tree" --depth 1
+assert "R156: the root gets an install line, the husky neighbor only a no hook line" \
+  '[ "$status" = 3 ] && next_lines | grep -qxF "bash \"$scripts/stack-hooks.sh\" install $stack_id" && [[ "$out" == *"stack-build: no hook: $HOME/ws/worker-a: core.hooksPath is set to .husky"* ]] && ! grep -q "no hook: $HOME/ws/example-service" <<< "$out"'
+run_next_lines
+assert "R156: after the install line, the root has the hook and a hooks.json entry, and the neighbor has neither" \
+  'cmp -s "$repo_root/scripts/stack/pre-push.sh" "$HOME/ws/example-service/.git/hooks/pre-push" && [ "$(bash "$repo_root/scripts/stack-hooks.sh" list uninstall "$stack_id")" = "$HOME/ws/example-service/.git" ] && [ ! -e "$HOME/ws/worker-a/.git/hooks/pre-push" ] && [ ! -e "$HOME/ws/worker-a/.husky" ]'
 finish

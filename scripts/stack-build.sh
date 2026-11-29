@@ -13,8 +13,8 @@
 #   3. The tree records: a next line per missing record (stack_records.py missing-trees, with the task flags).
 #   4. The static render and table: a next line if the table is not approved.
 #   5. The hooks: a next line if stack-hooks.sh list install names a repository without a recorded hook. A
-#      repository whose install would refuse gets a "no hook: <repo>: <reason>" line instead, also in no-hook.txt
-#      for the run report (R155). While one refuses, the others get no install either, because it installs all or none.
+#      repository whose install is refused gets a "no hook: <repo>: <reason>" line instead, also in no-hook.txt
+#      for the run report (R155). The install skips it and installs the others (R156).
 #   6. Exit 3 here if steps 3 to 5 printed a next line, so no Vault read comes before those approvals.
 #   7. The real render and the full table: a next line if the table is not approved, then exit 3.
 #   8. stack-up.sh with the task flags.
@@ -199,19 +199,17 @@ add_table_line static --static
 eligible="$("$BASH" "$script_dir/stack-hooks.sh" list install "$stack_id")" || exit 2
 recorded="$("$BASH" "$script_dir/stack-hooks.sh" list uninstall "$stack_id")" || exit 2
 refused="$("$BASH" "$script_dir/stack-hooks.sh" list refused "$stack_id")" || exit 2
-no_hook_lines=() is_install_needed=no
+no_hook_lines=()
 while IFS=$'\t' read -r common_dir reason; do
   if [ -n "$common_dir" ]; then no_hook_lines+=("${common_dir%/.git}: $reason"); fi
 done <<< "$refused"
+# list install leaves a refused repository out (ruling R156)
 while IFS= read -r common_dir; do
-  if [ -z "$common_dir" ] || printf '%s\n' "$recorded" | grep -qxF -- "$common_dir"; then continue; fi
-  if [ -z "$refused" ]; then
-    is_install_needed=yes
-  elif ! printf '%s\n' "$refused" | cut -f1 | grep -qxF -- "$common_dir"; then
-    no_hook_lines+=("${common_dir%/.git}: the install stops while another repository refuses")
+  if [ -n "$common_dir" ] && ! printf '%s\n' "$recorded" | grep -qxF -- "$common_dir"; then
+    next_lines+=("bash \"$script_dir/stack-hooks.sh\" install $stack_id")
+    break
   fi
 done <<< "$eligible"
-if [ "$is_install_needed" = yes ]; then next_lines+=("bash \"$script_dir/stack-hooks.sh\" install $stack_id"); fi
 rm -f "$state_dir/no-hook.txt"
 if [ "${#no_hook_lines[@]}" -gt 0 ]; then
   printf 'stack-build: no hook: %s\n' "${no_hook_lines[@]}"

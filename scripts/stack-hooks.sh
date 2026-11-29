@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
-# Install or remove the wStack pre-push hook. Exit: 0 done, 2 bad arguments or unknown stack id, 4 refused.
+# Install or remove the wStack pre-push hook. Exit: 0 done, 2 bad arguments or unknown stack id, 4 an uninstall kept a
+# hook file that changed since the install.
+# install skips each repository whose install is refused, prints "no hook: <repo>: <reason>" for it, and installs the
+# others (ruling R156, amends R112).
 # "list install <id>" and "list uninstall [<id>]" print the common dirs that the same call would change, and write nothing.
-# "list refused <id>" prints "<common dir><tab><reason>" for each repository whose install would refuse, and writes
+# "list refused <id>" prints "<common dir><tab><reason>" for each repository whose install is refused, and writes
 # nothing (ruling R155).
 set -euo pipefail
 
@@ -54,6 +57,14 @@ decide_target() {
   return 4
 }
 
+# Prints why an install into this common dir is refused, or nothing. It only reads, as decide_target does.
+refusal_of() {
+  local reason
+  if reason="$(decide_target "$1" 2>&1 >/dev/null)"; then return 0; fi
+  reason="${reason##*$'\n'}"
+  echo "${reason#refused: }"
+}
+
 # args: stack id, then pairs of <common dir> <hook file>
 record_install() {
   python3 -I -c '
@@ -81,7 +92,7 @@ install_hooks() {
     echo "unknown stack id: $stack_id" >&2
     exit 2
   fi
-  local common_dirs=() decisions=() common_dir decision status common_dirs_text
+  local common_dirs=() install_dirs=() decisions=() common_dir decision reason common_dirs_text
   common_dirs_text="$(eligible_common_dirs "$plan")" || { echo "cannot read $plan" >&2; exit 2; }
   while IFS= read -r common_dir; do
     [ -n "$common_dir" ] && common_dirs+=("$common_dir")
@@ -90,14 +101,20 @@ install_hooks() {
     echo "no repository of $stack_id needs a hook"
     return 0
   fi
+  # Every repository is decided before the first write. A refused one is skipped (ruling R156).
   for common_dir in "${common_dirs[@]}"; do
-    status=0
-    decision="$(decide_target "$common_dir")" || status=$?
-    if [ "$status" -ne 0 ]; then exit "$status"; fi
+    reason="$(refusal_of "$common_dir")"
+    if [ -n "$reason" ]; then
+      echo "no hook: ${common_dir%/.git}: $reason"
+      continue
+    fi
+    decision="$(decide_target "$common_dir")"
+    install_dirs+=("$common_dir")
     decisions+=("$decision")
   done
+  [ "${#install_dirs[@]}" -gt 0 ] || return 0
   local record_args=() index=0 action target
-  for common_dir in "${common_dirs[@]}"; do
+  for common_dir in "${install_dirs[@]}"; do
     action="${decisions[$index]%% *}"
     target="${decisions[$index]#* }"
     if [ "$action" = "install" ]; then
@@ -171,25 +188,21 @@ case "$command" in
     uninstall_hooks "${2:-}" ;;
   list)  # the guard reads it to name each repository (ruling R128)
     case "${2:-}" in
-      install)
-        [ "$#" -eq 3 ] || usage
-        [ -f "$stacks_root/$3/plan.json" ] || { echo "unknown stack id: $3" >&2; exit 2; }
-        eligible_common_dirs "$stacks_root/$3/plan.json" || { echo "cannot read $stacks_root/$3/plan.json" >&2; exit 2; } ;;
-      uninstall)
-        [ "$#" -le 3 ] || usage
-        installed_common_dirs "${3:-}" ;;
-      refused)
+      install|refused)
         [ "$#" -eq 3 ] || usage
         [ -f "$stacks_root/$3/plan.json" ] || { echo "unknown stack id: $3" >&2; exit 2; }
         common_dirs_text="$(eligible_common_dirs "$stacks_root/$3/plan.json")" \
           || { echo "cannot read $stacks_root/$3/plan.json" >&2; exit 2; }
         while IFS= read -r common_dir; do
-          # decide_target reads only: its refusal line goes to stderr, and its decision line is dropped
-          if [ -n "$common_dir" ] && ! reason="$(decide_target "$common_dir" 2>&1 >/dev/null)"; then
-            reason="${reason##*$'\n'}"
-            printf '%s\t%s\n' "$common_dir" "${reason#refused: }"
-          fi
+          [ -n "$common_dir" ] || continue
+          reason="$(refusal_of "$common_dir")"
+          # install leaves a refused repository out (ruling R156); refused prints only those
+          if [ "$2" = install ] && [ -z "$reason" ]; then echo "$common_dir"; fi
+          if [ "$2" = refused ] && [ -n "$reason" ]; then printf '%s\t%s\n' "$common_dir" "$reason"; fi
         done <<< "$common_dirs_text" ;;
+      uninstall)
+        [ "$#" -le 3 ] || usage
+        installed_common_dirs "${3:-}" ;;
       *) usage ;;
     esac ;;
   *) usage ;;

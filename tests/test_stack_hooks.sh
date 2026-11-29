@@ -197,24 +197,28 @@ assert "uninstall of the last id deletes the file and removes the legacy (R110)"
 assert "uninstall restores the earlier pre-commit file exactly" 'cmp -s "$work_dir/pc-before" "$(hooks_dir repo-pc)/pre-push"'
 assert "hooks.json is empty after the last uninstall" '[ "$(python3 -c "import json,sys; print(len(json.load(open(sys.argv[1]))))" "$stacks/hooks.json")" = 0 ]'
 
+# R156 (amends R112): install skips a refused repository with a "no hook: <repo>: <reason>" line, and exits 0.
+repo_of() { local common; common="$(common_of "$work_dir/$1")"; echo "${common%/.git}"; }
+has_entry() { python3 -c 'import json, sys; sys.exit(0 if sys.argv[2] in json.load(open(sys.argv[1])) else 1)' "$stacks/hooks.json" "$(common_of "$work_dir/$1")"; }
 make_plan stack-odd worker-a repo-odd feature-odd
 status=0; output="$(bash "$installer" install stack-odd 2>&1)" || status=$?
-assert "install over an unknown hook exits 4 and prints the file path" '[ "$status" -eq 4 ] && grep -qF "$(hooks_dir repo-odd)/pre-push" <<< "$output"'
+assert "install over an unknown hook skips it: exit 0 and a no hook line with the file path (R156)" \
+  '[ "$status" -eq 0 ] && [ "$output" = "no hook: $(repo_of repo-odd): $(hooks_dir repo-odd)/pre-push is not a wStack or pre-commit hook" ] && ! has_entry repo-odd'
 assert "the unknown hook is unchanged" 'cmp -s "$work_dir/odd-before" "$(hooks_dir repo-odd)/pre-push"'
 
 make_plan stack-legacy worker-a repo-pc feature-pc
 printf '# other legacy\n' > "$(hooks_dir repo-pc)/pre-push.legacy"
 status=0; output="$(bash "$installer" install stack-legacy 2>&1)" || status=$?
-assert "an existing foreign pre-push.legacy exits 4" '[ "$status" -eq 4 ] && grep -qF "pre-push.legacy" <<< "$output"'
+assert "an existing foreign pre-push.legacy is skipped with exit 0 and a no hook line (R156)" \
+  '[ "$status" -eq 0 ] && grep -qF "no hook: $(repo_of repo-pc): $(hooks_dir repo-pc)/pre-push.legacy exists" <<< "$output" && [ "$(cat "$(hooks_dir repo-pc)/pre-push.legacy")" = "# other legacy" ]'
 rm "$(hooks_dir repo-pc)/pre-push.legacy"
 
 make_plan stack-hp worker-a repo-zzhp feature-hp
 status=0; output="$(bash "$installer" install stack-hp 2>&1)" || status=$?
-assert "core.hooksPath set: exit 4 and print the value (R111)" '[ "$status" -eq 4 ] && grep -qF "$work_dir/elsewhere" <<< "$output"'
+assert "core.hooksPath set: the install skips it, exits 0, and prints the value (R111, R156)" \
+  '[ "$status" -eq 0 ] && grep -qF "no hook: $(repo_of repo-zzhp): core.hooksPath is set to $work_dir/elsewhere" <<< "$output" && [ ! -e "$work_dir/elsewhere" ]'
 
 make_plan stack-mixed worker-b repo-none feature-none worker-a repo-zzhp feature-hp
-status=0; bash "$installer" install stack-mixed >/dev/null 2>&1 || status=$?
-assert "a refusal in one repository changes nothing in the others (R112)" '[ "$status" -eq 4 ] && [ ! -e "$(hooks_dir repo-none)/pre-push" ]'
 common_hp="$(common_of "$work_dir/repo-zzhp")"
 status=0; output="$(bash "$installer" list refused stack-mixed 2>&1)" || status=$?
 odd_output="$(bash "$installer" list refused stack-odd 2>&1)"
@@ -222,6 +226,10 @@ assert "list refused names each refusing repository with its reason, and writes 
   '[ "$status" -eq 0 ] && [ "$output" = "$common_hp	core.hooksPath is set to $work_dir/elsewhere in $common_hp, so git ignores $common_hp/hooks" ] && [ "$odd_output" = "$(common_of "$work_dir/repo-odd")	$(hooks_dir repo-odd)/pre-push is not a wStack or pre-commit hook" ] && [ ! -e "$(hooks_dir repo-none)/pre-push" ]'
 status=0; bash "$installer" list refused >/dev/null 2>&1 || status=$?
 assert "list refused with no stack id exits 2 (R155)" '[ "$status" -eq 2 ]'
+assert "list install leaves the refusing repository out (R156)" '[ "$(bash "$installer" list install stack-mixed)" = "$(common_of "$work_dir/repo-none")" ]'
+status=0; output="$(bash "$installer" install stack-mixed 2>&1)" || status=$?
+assert "a refusal writes nothing for the refusing repository, and the others get the hook (R112, amended by R156)" \
+  '[ "$status" -eq 0 ] && cmp -s "$hook" "$(hooks_dir repo-none)/pre-push" && has_entry repo-none && ! has_entry repo-zzhp && [ ! -e "$(hooks_dir repo-zzhp)/pre-push" ] && [ ! -e "$work_dir/elsewhere" ] && grep -qF "no hook: $(repo_of repo-zzhp): core.hooksPath is set" <<< "$output" && grep -qF "install $(hooks_dir repo-none)/pre-push" <<< "$output"'
 
 status=0; bash "$installer" install no-such-stack >/dev/null 2>&1 || status=$?
 assert "unknown stack id exits 2 (R112)" '[ "$status" -eq 2 ]'
@@ -242,12 +250,14 @@ make_repo repo-link feature-link
 ln -s "$work_dir/link-target-missing" "$(hooks_dir repo-link)/pre-push"
 make_plan stack-link worker-a repo-link feature-link
 status=0; output="$(bash "$installer" install stack-link 2>&1)" || status=$?
-assert "a dangling pre-push symlink: exit 4, and nothing written through it (R126)" '[ "$status" -eq 4 ] && [ ! -e "$work_dir/link-target-missing" ] && grep -qF "pre-push" <<< "$output"'
+assert "a dangling pre-push symlink: skipped with exit 0, and nothing written through it (R126, R156)" \
+  '[ "$status" -eq 0 ] && [ ! -e "$work_dir/link-target-missing" ] && grep -qF "no hook: $(repo_of repo-link): $(hooks_dir repo-link)/pre-push is not a wStack or pre-commit hook" <<< "$output" && ! has_entry repo-link'
 rm "$(hooks_dir repo-link)/pre-push"
 printf '# File generated by pre-commit\n' > "$(hooks_dir repo-link)/pre-push"
 ln -s "$work_dir/legacy-target-missing" "$(hooks_dir repo-link)/pre-push.legacy"
 status=0; bash "$installer" install stack-link >/dev/null 2>&1 || status=$?
-assert "a dangling pre-push.legacy symlink: exit 4, nothing written through it (R126)" '[ "$status" -eq 4 ] && [ ! -e "$work_dir/legacy-target-missing" ]'
+assert "a dangling pre-push.legacy symlink: skipped with exit 0, nothing written through it (R126, R156)" \
+  '[ "$status" -eq 0 ] && [ ! -e "$work_dir/legacy-target-missing" ] && ! has_entry repo-link'
 
 # R127: the installer exits 2 when its plan read fails
 mkdir -p "$stacks/stack-bad"; printf 'not json' > "$stacks/stack-bad/plan.json"
