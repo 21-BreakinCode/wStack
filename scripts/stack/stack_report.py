@@ -19,7 +19,7 @@ from stack_coverage import (COMPOSE_KEY, compose_hashes, coverage_gaps, current_
 from stack_render import MIN_SECRET_LENGTH  # noqa: E402
 from stack_state import STACK_ID, load_json, state_dir, write_json_atomic  # noqa: E402
 from stack_table import (STACK_DIR, BadCall, _deny_list, _load_object, _read_slice,  # noqa: E402
-                         _vault_paths, app_variable, build_rows, render_md)
+                         _stub_hashes, _vault_paths, app_variable, build_rows, render_md)
 
 USAGE = """usage: stack_report.py stale <stack id>
        stack_report.py fresh-bundle <stack id> <bundle dir>
@@ -277,9 +277,11 @@ def _template_literals(path: str) -> list:
 
 def public_texts(stack_id: str) -> list:
     """The texts that a person wrote for the stack: the org deny list, each key and string of each slice's
-    stack.yaml (swap values, reasons, gaps), and the literals of each values template. They are public by
-    definition, so the final scan does not count a Vault value that equals one (stack_redact.py). One line each, 8 or
-    more characters, because a shorter text is no secret form."""
+    stack.yaml (swap values, reasons, gaps), the literals of each values template, each app name of the plan and its
+    edges, each compose service name of the slices, and each stub file path under stubs/. They are public by
+    definition, so the redaction and the final scan skip a Vault value that equals one (stack_redact.py): a username
+    equal to an app name stays in a stub URL. One line each, 8 or more characters, because a shorter text is no
+    secret form."""
     plan = _plan(stack_id)
     slices = {app: _read_slice(service) for app, service in sorted((plan.get("services") or {}).items())}
     env_tree = str((plan.get("env_repo") or {}).get("chosen_tree") or "")
@@ -288,6 +290,10 @@ def public_texts(stack_id: str) -> list:
                     and isinstance(slice_["stack"].get("env_source"), dict)]
     texts = _deny_list(plan, slices) + [text for slice_ in slices.values() for text in _leaves(slice_["stack"])]
     texts = texts + [text for path in values_files if os.path.isfile(path) for text in _template_literals(path)]
+    names = list(slices) + [str(edge.get(end)) for edge in plan.get("edges") or [] for end in ("from", "to")]
+    names = names + [str(name) for slice_ in slices.values() if isinstance(slice_["compose"], dict)
+                     for name in slice_["compose"].get("services") or {}]
+    texts = texts + names + [path for paths in _stub_hashes(slices).values() for path in paths]
     return sorted({text.strip() for text in texts if len(text.strip()) >= MIN_SECRET_LENGTH and "\n" not in text})
 
 

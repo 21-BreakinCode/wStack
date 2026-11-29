@@ -119,6 +119,10 @@ args_text="$(python3 "$report_py" runner "$stack_id" "$bundle_dir" "$run_id" "$r
 runner_args=()
 while IFS= read -r line; do runner_args+=("$line"); done <<< "$args_text"
 
+# Every redact step from here on (the runner output, the job logs, stack-collect.sh, step 5) and both scans read
+# public-texts.txt (stack_redact.py), so it is written before the runner starts.
+python3 "$report_py" public-texts "$stack_id" > "$state_dir/public-texts.txt" \
+  || { echo "stack-run: the public texts of the stack could not be read"; exit 1; }
 # Step 2. shortcut: the redact step prints when the runner ends, not line by line; stream it if runs get long.
 echo "stack-run: running the scenarios; the redacted runner output prints when the run ends"
 mkdir -p "$jobs_dir" "$job_log_dir"
@@ -135,9 +139,7 @@ stop_jobs
 # stack-collect.sh needs a new or empty bundle folder, so results.json waits outside it.
 mv "$bundle_dir/results.json" "$work_dir/results.json"
 
-# Step 3. The redact steps and the scans of stack-collect.sh and step 5 read public-texts.txt (stack_redact.py).
-python3 "$report_py" public-texts "$stack_id" > "$state_dir/public-texts.txt" \
-  || { echo "stack-run: the public texts of the stack could not be read"; exit 1; }
+# Step 3
 "$BASH" "$stack_dir/stack-collect.sh" "$stack_id" "$bundle_dir" "$work_dir/results.json" \
   || { echo "stack-run: stack-collect.sh failed, so there is no report and no stamp"; exit 1; }
 # The job logs are redacted already. The scan of ruling R140 covers them.
@@ -152,12 +154,14 @@ status=0
 python3 "$report_py" report "$stack_id" "$bundle_dir" "$work_dir/results.json" "$work_dir/report" || status=$?
 [ "$status" -le 1 ] || { echo "stack-run: the report failed: $bundle_dir"; exit 1; }
 is_ready="$status"
-# report.md and results.json go through the same redact step as the collected files, so the scan below sees them as
-# redacted text. report.html comes from the redacted report.md.
+# report.md and results.json get the value pass of the redact step, so the scan below sees them as redacted text.
+# Not the name rule: it cuts a table row at a key path such as db-secret/production_password: and report.html then
+# fails. Each text in them is a name, a ref, a scenario header, or runner output that is in results.json too.
+# report.html comes from the redacted report.md.
 step_args=(-v "$bundle_dir:/bundle")
 redact_step results.json none value cat < "$work_dir/report/results.json" \
   || { echo "stack-run: the redact step failed for results.json: $bundle_dir"; exit 1; }
-redact_step report.md none text cat < "$work_dir/report/report.md" \
+redact_step report.md none value cat < "$work_dir/report/report.md" \
   || { echo "stack-run: the redact step failed for report.md: $bundle_dir"; exit 1; }
 render_status=0
 render_out="$("$BASH" "$script_dir/render-page.sh" "$bundle_dir/report.md" "$bundle_dir/report.html" 2>&1 >/dev/null)" \

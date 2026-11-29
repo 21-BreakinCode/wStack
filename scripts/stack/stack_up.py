@@ -221,6 +221,9 @@ def ports(stack_id: str, ps_text: str) -> int:
     return 0
 
 
+SHELLS = ("sh", "bash", "/bin/sh", "/bin/bash")  # [<shell>, "-c", <script>] is a shell-form CMD
+
+
 def command_skips_image_cmd(image_config: dict, slice_service: dict):
     """The image CMD text when the slice command and entrypoint text lacks it, else None. A shell-form CMD is
     ["/bin/sh", "-c", "<text>"]: its text is <text>. Whitespace runs collapse before the comparison. A service with
@@ -231,13 +234,14 @@ def command_skips_image_cmd(image_config: dict, slice_service: dict):
     if str(labels.get("wstack.cmd", "")) == "own":
         return None
     cmd = image_config.get("Cmd") or []
-    cmd_text = cmd[2] if cmd[:2] == ["/bin/sh", "-c"] and len(cmd) == 3 else " ".join(cmd)
+    shell_form = len(cmd) == 3 and cmd[0] in SHELLS and cmd[1] == "-c"
+    cmd_text = cmd[2] if shell_form else " ".join(cmd)
     cmd_text = " ".join(cmd_text.split())
     slice_words = [str(word) for key in ("entrypoint", "command") for word in (
         [slice_service[key]] if isinstance(slice_service.get(key), str) else slice_service.get(key) or [])]
     if not cmd_text or cmd_text in " ".join(" ".join(slice_words).split()):
         return None
-    cmd_tokens = _shell_tokens([cmd_text]) if cmd[:2] == ["/bin/sh", "-c"] else [str(word) for word in cmd]
+    cmd_tokens = _shell_tokens([cmd_text]) if shell_form else [str(word) for word in cmd]
     slice_tokens = _shell_tokens(slice_words)
     if cmd_tokens and slice_tokens and any(slice_tokens[start:start + len(cmd_tokens)] == cmd_tokens
                                            for start in range(len(slice_tokens) - len(cmd_tokens) + 1)):
