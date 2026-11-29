@@ -226,6 +226,7 @@ A paused task adds these files. Section 6.2 describes the `paused` status.
 ```
   pause/            /wstack:pause-work: the job folder, with job.md, agents/, and files/
   pause-<time>/     /wstack:continue-work: the old pause/ after the continue, kept as history
+  pause-abandoned-<YYYYMMDD-HHMMSS>/   /wstack:pause-work: a pause/ left by an unfinished pause, kept as history
   pause.md          before 0.13.0: the old pause note, where the task stopped and the git state
   pause-<time>.md   /wstack:continue-work: the old pause.md after the resume, kept as history
 ```
