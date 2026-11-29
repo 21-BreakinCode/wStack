@@ -187,7 +187,23 @@ Under "Source agent context (optional)", list your own private paths as absolute
 3. Under "Stopped shells", write for each shell the command, its folder, and why it stopped.
 4. Under "Still running", write each process and session that is still running, with its pid. A herdr task worker goes here with its pane name. If nothing runs, write `none`.
 5. Replace each `pending` that is left with `none`.
-6. For a task pause only, set the status and add a log line:
+6. Redact the job, for a task job and a session job alike. A task job sits in the vault, and a sync service can copy it. The block runs `redact-log.sh` over `job.md` and every file under `agents/`. It redacts each file into a temp file and moves the temp file into place only on success. Run it in one Bash call:
+
+   ```sh
+   job_dir="<abs job folder>"
+   { printf '%s\n' "$job_dir/job.md"; find "$job_dir/agents" -type f; } | while IFS= read -r redact_target; do
+     redacted_temp="$(mktemp)"
+     if bash "$scripts/redact-log.sh" "$redact_target" "$redacted_temp"; then
+       mv "$redacted_temp" "$redact_target"
+     else
+       rm -f "$redacted_temp"
+       echo "redaction failed: $redact_target"
+     fi
+   done
+   ```
+
+   For each `redaction failed` line, tell the user that the file is not redacted. Name the file.
+7. For a task pause only, set the status and add a log line:
 
 ```sh
 bash "$scripts/frontmatter-set.sh" "$task_dir/spec.md" paused_from "<status before the pause>"

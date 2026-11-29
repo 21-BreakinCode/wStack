@@ -86,4 +86,23 @@ $task_folder_block" >/dev/null 2>&1 || rc=$?
   assert "$shell: an unfinished pause/ becomes pause-abandoned-<time> and a fresh pause/ is made" '[ "$rc" = 0 ] && [ -d "$task_dir/pause/agents" ] && [ ! -e "$task_dir/pause/job.md" ] && [ "$abandoned_jobs" = 1 ]'
 done
 
+# The redact block runs over job.md and every file under agents/, and reports a file it cannot redact.
+redact_block="$(sh_block_after "$pause_skill" 'Redact the job, for a task job and a session job alike')"
+assert "redact block is in the skill text" 'grep -qF "redact-log.sh" <<<"$redact_block"'
+for shell in $test_shells; do
+  job_dir="$work_dir/$shell-redact/live job"
+  mkdir -p "$job_dir/agents" "$job_dir-empty/agents"
+  printf -- '- folder: /x/app\nAuthorization: Bearer abc123\n' >"$job_dir/job.md"
+  printf 'url https://x.test/?password=hunter2\n' >"$job_dir/agents/reviewer.md"
+  printf 'api_key: zzz\n' >"$job_dir/agents/locked.md"; chmod 000 "$job_dir/agents/locked.md"
+  redact_out="$("$shell" -c "scripts='$repo_root/scripts'
+$(sed "s|<abs job folder>|$job_dir|g" <<<"$redact_block")" 2>&1)" || true
+  chmod 600 "$job_dir/agents/locked.md"
+  assert "$shell: job.md and agents/ are redacted in place" 'grep -qF "[REDACTED]" "$job_dir/job.md" && ! grep -qF "abc123" "$job_dir/job.md" && grep -qxF -- "- folder: /x/app" "$job_dir/job.md" && ! grep -qF "hunter2" "$job_dir/agents/reviewer.md"'
+  assert "$shell: a file that cannot be redacted is reported and kept" 'grep -qF "redaction failed: $job_dir/agents/locked.md" <<<"$redact_out" && grep -qF "zzz" "$job_dir/agents/locked.md"'
+  printf 'token: abc\n' >"$job_dir-empty/job.md"
+  rc=0; "$shell" -c "scripts='$repo_root/scripts'
+$(sed "s|<abs job folder>|$job_dir-empty|g" <<<"$redact_block")" >/dev/null 2>&1 || rc=$?
+  assert "$shell: an empty agents/ folder is fine" '[ "$rc" = 0 ] && ! grep -qF "abc" "$job_dir-empty/job.md"'
+done
 finish
