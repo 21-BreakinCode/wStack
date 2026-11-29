@@ -202,6 +202,18 @@ nested_prep="$work_dir/nested-prep"
 python3 "$render_py" prepare "$work_dir/whole-plan.json" "$nested_prep" >/dev/null
 assert "seed gives a nested field a nested map with the marker vault:<path>#<dotted name>" \
   'grep -qF "{\"mongo\": {\"uri\": \"vault:secret/acme/worker-a/db#mongo.uri\", \"pool\": {\"size\": \"vault:secret/acme/worker-a/db#mongo.pool.size\"}}}" "$nested_prep/seed.sh"'
+whole_map_passes "a field read through a pipe passes" \
+  'hook: {{ with secret (print "secret/acme/alerts") }}{{ .Data.data.webhook_url | b64enc }}{{ end }}'
+piped_prep="$work_dir/piped-prep"
+python3 "$render_py" prepare "$work_dir/whole-plan.json" "$piped_prep" >/dev/null
+assert "seed holds a field read through a pipe, not the placeholder" \
+  'grep -qF "{\"webhook_url\": \"vault:secret/acme/alerts#webhook_url\"}" "$piped_prep/seed.sh"'
+whole_map_passes "a whole-map read next to field reads of the same path passes" \
+  'x: {{ with secret (print "secret/acme/sa") }}{{ .Data.data | toJson | b64enc }}{{ .Data.data.type }}{{ .Data.data.client_email | quote }}{{ end }}'
+both_prep="$work_dir/both-prep"
+python3 "$render_py" prepare "$work_dir/whole-plan.json" "$both_prep" >/dev/null
+assert "seed of a path read whole and by field holds every named field" \
+  'grep -qF "{\"type\": \"vault:secret/acme/sa#type\", \"client_email\": \"vault:secret/acme/sa#client_email\"}" "$both_prep/seed.sh"'
 seed_of() { python3 -I -c 'import json, sys; sys.path.insert(0, sys.argv[1]); from stack_render import seed_script
 print(seed_script({"p/a": json.loads(sys.argv[2])}).splitlines()[1])' "$repo_root/scripts/stack" "$1"; }
 assert "seed: a map wins over a string and a list wins over a string, in either order" \

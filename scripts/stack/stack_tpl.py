@@ -20,7 +20,7 @@ BLOCK_KEYWORDS = {"if", "range", "with", "define", "block"}
 def static_values(tpl_text: str) -> tuple[str, list[tuple[str, list[str]]], list[str]]:
     """Return (values text with vault markers, [(vault path, fields)], unsupported actions).
 
-    Supported actions: with secret (print "P"), .Data.data.F, range .Data.data.F with . inside it (the field is
+    Supported actions: with secret (print "P"), .Data.data.F (also piped, as .Data.data.F | f), range .Data.data.F with . inside it (the field is
     listed as F[] and the range renders one item), and end. Other actions stay in the text and are listed by
     their first word."""
     out_parts: list[str] = []
@@ -48,7 +48,8 @@ def static_values(tpl_text: str) -> tuple[str, list[tuple[str, list[str]]], list
 
         body = action.group("body").strip()
         with_secret = WITH_SECRET.fullmatch(body)
-        data_field = DATA_FIELD.fullmatch(body)
+        # a read piped into functions, such as .Data.data.F | b64enc, is a read of F; the marker drops the pipe
+        data_field = DATA_FIELD.fullmatch(body.split("|", 1)[0].strip())
         range_read = RANGE_FIELD.fullmatch(body)
         if range_read and open_path is not None and range_field is None:
             range_field = range_read.group("field")

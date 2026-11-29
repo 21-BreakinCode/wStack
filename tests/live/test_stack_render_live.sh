@@ -255,8 +255,25 @@ assert "the env file holds the resolved value" \
   '[ "$(in_holder sh -c ". /render/worker-a/env; printf %s \"\$CHAT_TOKEN\"")" = "$secret_token" ]'
 rm "$env_tree/packages/worker-a/templates/env.yaml"
 
+echo "== a field read through a pipe"
+secret_hook="made-up-hook-$(random_hex)"
+vault_cli kv put secret/acme/alerts "webhook_url=$secret_hook" >/dev/null
+printf '%s\n' 'hook:' '  {{- with secret (print "secret/acme/alerts") }}' '  url: {{ .Data.data.webhook_url | sprig_b64enc }}' \
+  '  {{- end }}' >> "$values_tpl"
+printf '%s\n' 'apiVersion: v1' 'kind: Secret' 'metadata:' '  name: worker-hook' 'data:' '  url: {{ .Values.hook.url }}' \
+  > "$env_tree/packages/worker-a/templates/hook.yaml"
+hook_source() { python3 -c 'import json, sys; entry = json.load(open(sys.argv[1]))["worker-a"]["files"]["worker-hook/url"]["url"]; print(entry["source"], entry["ref"])' "$1"; }
+approve_static_table
+assert "a static render seeds a field read through a pipe and marks its key as that field" \
+  '[ "$(hook_source "$state_dir/keys-static.json")" = "vault vault:secret/acme/alerts#webhook_url" ]'
+render
+assert "a real render marks the piped field key as that Vault field" \
+  '[ "$status" = 0 ] && [ "$(hook_source "$state_dir/keys.json")" = "vault vault:secret/acme/alerts#webhook_url" ]'
+cp "$work_dir/values.orig" "$values_tpl"
+rm "$env_tree/packages/worker-a/templates/hook.yaml"
+
 echo "== leak check"
-secret_forms=("$secret_bucket" "$secret_token" "$secret_leaf" "$secret_item" "$secret_uri" "$(printf %s "$secret_bucket" | base64)"
+secret_forms=("$secret_hook" "$(printf %s "$secret_hook" | base64)" "$secret_bucket" "$secret_token" "$secret_leaf" "$secret_item" "$secret_uri" "$(printf %s "$secret_bucket" | base64)"
   "$(printf %s "$secret_token" | base64)" "$(printf %s "$secret_leaf" | base64)")
 for form in "${secret_forms[@]}"; do
   assert "no secret form in the temp HOME" '! grep -rqF -- "$form" "$HOME"'

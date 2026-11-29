@@ -63,6 +63,15 @@ assert "a range over a nested field lists the dotted name with a [] suffix" \
   '[ "$(vault_of "{{ with secret (print \"p/a\") }}{{ range .Data.data.cfg.ids }}{{ . }}{{ end }}{{ end }}")" = "[[\"p/a\", [\"cfg.ids[]\"]]]" ]'
 assert "a range over a field is not unsupported" \
   '[ "$(unsupported_of "$range_tpl")" = "[]" ]'
+piped_tpl='hook: {{ with secret (print "secret/acme/alerts") }}{{ .Data.data.webhook_url | sprig_b64enc }}{{ end }}'
+assert "a field read through a pipe is listed as a read of that field" \
+  '[ "$(vault_of "$piped_tpl")" = "[[\"secret/acme/alerts\", [\"webhook_url\"]]]" ]'
+assert "a field read through a pipe renders the plain marker" \
+  '[ "$(text_of "$piped_tpl")" = "hook: vault:secret/acme/alerts#webhook_url" ]'
+assert "a nested field read through two pipes is listed by its dotted name" \
+  '[ "$(vault_of "{{ with secret (print \"p/a\") }}{{ .Data.data.cfg.key | quote | sprig_b64enc }}{{ end }}")" = "[[\"p/a\", [\"cfg.key\"]]]" ]'
+assert "a pipe that starts with another value is still unsupported" \
+  '[ "$(unsupported_of "{{ with secret (print \"p/a\") }}{{ .Values.x | sprig_b64enc }}{{ end }}")" = "[\".Values.x\"]" ]'
 
 echo "== apply_render_map"
 assert "renames a function inside an action" \
