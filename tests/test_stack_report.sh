@@ -24,7 +24,9 @@ from stack_report import LIMITS, report_md
 row = {"file": "orders.py", "given": "worker-a answers", "when": "the runner calls example-service",
        "then": "example-service answers", "edges": [["example-service", "worker-a"]], "duration_s": 0.4,
        "started": "2026-11-29T04:20:31.2Z", "substitutes": ["worker-a: env: STORAGE_HOST (literal) -> gcs:4443"]}
-results = [dict(row, scenario="order_round_trip", kind="happy", result="pass", injected=False),
+jobs = [{"app": "worker-a", "command": ["yarn", "op:gen", "--day", "a b"], "exit_code": 3, "log": "logs/jobs/abcd1234-1.log"},
+        {"app": "worker-a", "command": ["yarn", "op:chk"], "exit_code": None, "log": None}]
+results = [dict(row, scenario="order_round_trip", kind="happy", result="pass", injected=False, jobs=jobs),
            dict(row, scenario="order_worker_down", kind="failure", result="pass", injected=True),
            dict(row, scenario="legacy_lookup", kind="happy", result="not runnable", injected=False, started=None,
                 edges=[["worker-a", "legacy-d"]], substitutes=[])]
@@ -72,6 +74,11 @@ assert "R145: the limits list an edge from a caller outside the stack" \
   '[ "$(line_no "- client-c -> worker-a: a caller outside the stack, not proved")" -gt "$(line_no "- Injected faults")" ] && [ "$(line_no "- client-c -> worker-a: a caller")" -lt "$(line_no "## Drift report")" ]'
 assert "R155: the limits list each repository with no pre-push hook, with the reason" \
   '[ "$(line_no "- no pre-push hook, so no push from it is checked: /ws/worker-a: core.hooksPath is set to .husky")" -gt "$(line_no "## Limits")" ] && [ "$(line_no "- no pre-push hook, so no push")" -lt "$(line_no "## Drift report")" ]'
+assert "stack.run: each job of a scenario is listed after the table with its command, exit code, and log link" \
+  'grep -qxF -- "- orders.py::order_round_trip: stack.run worker-a: yarn op:gen --day '"'"'a b'"'"', exit 3, [logs/jobs/abcd1234-1.log](logs/jobs/abcd1234-1.log)" <<< "$report" && grep -qxF -- "- orders.py::order_round_trip: stack.run worker-a: yarn op:chk, no exit code" <<< "$report" && [ "$(line_no "- orders.py::order_round_trip: stack.run")" -lt "$(line_no "## Limits")" ]'
+assert "stack.run: the limits say that jobs ran in place of their schedule" \
+  '[ "$(line_no "- Jobs were started by stack.run in place of their schedule, for example a CronJob schedule.")" -gt "$(line_no "## Limits")" ] && [ "$(line_no "- Jobs were started by stack.run")" -lt "$(line_no "## Drift report")" ]'
+assert "stack.run: a report with no job has no job line and no job limit" '! grep -qF "stack.run" <<< "$zero_edge_coverage"'
 assert "an injected row shows injected" '[[ "$(row_of order_worker_down)" == *"| injected |" ]]'
 assert "a row that is not injected does not show injected" '[[ "$(row_of order_round_trip)" == *"| - |" ]]'
 assert "a scenario row holds given, when, then, result, edges, and substitutes" \
@@ -283,6 +290,71 @@ empty_line="$(grep -n "made-up-tools sh -c .*calls.jsonl.*messages.jsonl" "$FAKE
 runner_line="$(grep -n "runner-" "$FAKE_LOG" | cut -d: -f1 | head -1 || true)"
 assert "R157: the run empties calls.jsonl, messages.jsonl, and fault.json before the runner starts" \
   '[ -n "$empty_line" ] && [ -n "$runner_line" ] && [ "$empty_line" -lt "$runner_line" ] && grep -q "fault.json" "$FAKE_LOG"'
+assert "stack.run: the runner mounts the jobs folder of the run at /jobs" \
+  'grep "runner-" "$FAKE_LOG" | grep -q -- "-v [^ ]*/jobs:/jobs "'
+
+echo "== stack.run: the host side (stack_jobs.py watch and stack-job.sh)"
+echo '{"services": {"worker-api": {"labels": {"wstack.app": "worker-a"}}}}' > "$state_dir/compose/worker-a.json"
+jobs_dir="$work_dir/jobs" job_logs="$work_dir/job-logs"
+mkdir -p "$jobs_dir" "$job_logs"
+env_log="$work_dir/env.log" names_log="$work_dir/names.log" pid_file="$work_dir/job.pid"
+fake_settings() {  # <FAKE_* assignments>...: the values that reach the fake docker also under env -i
+  printf '%s\n' "FAKE_LOG=$FAKE_LOG" "FAKE_ENV_LOG=$env_log" "FAKE_ENV_NAMES_LOG=$names_log" \
+    "FAKE_JOB_PID_FILE=$pid_file" "$@" > "$HOME/.fake-docker.env"
+}
+wait_result() {  # <request id>: waits up to 20 s for its result file
+  for _ in $(seq 1 200); do [ -f "$jobs_dir/$1.result.json" ] && return 0; sleep 0.1; done
+  return 1
+}
+request() {  # <request id> <request JSON>: writes the request file in one step, as the helper does, and waits
+  printf '%s\n' "$2" > "$jobs_dir/$1.request.json.tmp"
+  mv "$jobs_dir/$1.request.json.tmp" "$jobs_dir/$1.request.json"
+  wait_result "$1"
+}
+result_of() { python3 -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1])), sort_keys=True))' "$jobs_dir/$1.result.json"; }
+fake_settings FAKE_JOB_EXIT=3
+: > "$FAKE_LOG"
+MADE_UP_HOST_TOKEN=made-up-token python3 "$stack_dir/stack_jobs.py" watch "$stack_id" abcd1234 "$jobs_dir" \
+  "$job_logs" > "$work_dir/watch.out" 2>&1 &
+watch_pid=$!
+request abcd1234-1 '{"app": "worker-a", "service": null, "command": ["yarn", "op:gen"], "timeout": 30}' || true
+assert "a valid request gets the exit code, the redacted output, and the log path" \
+  '[ "$(result_of abcd1234-1)" = "{\"exit_code\": 3, \"log\": \"logs/jobs/abcd1234-1.log\", \"output\": \"[fake redacted] made-up job line\\n\"}" ]'
+assert "the job log went through the redact step into the job log folder" \
+  '[ "$(cat "$job_logs/abcd1234-1.log")" = "[fake redacted] made-up job line" ]'
+assert "the host removes the request file after it writes the result" '[ ! -e "$jobs_dir/abcd1234-1.request.json" ]'
+assert "the job is docker compose run --rm --no-deps -T of the slice service, with the stack compose files" \
+  'grep -q "^docker compose -p wstack-$stack_id --project-directory $state_dir/compose -f $state_dir/compose/infra.json -f $state_dir/compose/worker-a.json run --rm --no-deps -T --name wstack-$stack_id-job-abcd1234-1 worker-api yarn op:gen$" "$FAKE_LOG"'
+assert "R119: the job compose call gets the resolver IP and no host variable" \
+  'grep -q "^run: .*WSTACK_RESOLVER_IP=172.18.0.53" "$env_log" && grep "^run: " "$names_log" | grep -qv MADE_UP_HOST_TOKEN'
+assert "the watcher prints one line per job, with no command text" \
+  'grep -qxF "stack-run: job abcd1234-1: worker-a exit 3" "$work_dir/watch.out" && ! grep -q "op:gen" "$work_dir/watch.out"'
+: > "$FAKE_LOG"
+request abcd1234-2 '{"app": "worker-a", "service": null, "command": "yarn op:gen", "timeout": 30}' || true
+assert "a refused request gets exit_code None and a one-line reason, and starts no job" \
+  '[[ "$(result_of abcd1234-2)" == "{\"exit_code\": null, \"output\": \"stack.run refused: "*"command"* ]] && ! grep -q " run " "$FAKE_LOG"'
+request zzzz-1 '{"app": "worker-a", "service": null, "command": ["x"], "timeout": 30}' || true
+assert "a request file name of another run is refused" \
+  '[[ "$(result_of zzzz-1)" == *"stack.run refused: "* ]] && [ ! -e "$jobs_dir/zzzz-1.request.json" ]'
+echo '{"app": "worker-a", "service": null, "command": ["x"], "timeout": 30}' > "$work_dir/outside.json"
+ln -s "$work_dir/outside.json" "$jobs_dir/abcd1234-3.request.json"
+wait_result abcd1234-3 || true
+assert "a request file that is a link is refused, and its target stays" \
+  '[[ "$(result_of abcd1234-3)" == *"stack.run refused: "*"plain file"* ]] && [ -f "$work_dir/outside.json" ]'
+echo 'not json' > "$jobs_dir/abcd1234-4.request.json"
+wait_result abcd1234-4 || true
+assert "a request that is not JSON is refused, and the watcher goes on" \
+  '[[ "$(result_of abcd1234-4)" == *"stack.run refused: "* ]] && kill -0 "$watch_pid"'
+fake_settings FAKE_JOB_SLEEP=30
+: > "$FAKE_LOG"
+started=$SECONDS
+request abcd1234-5 '{"app": "worker-a", "service": "worker-api", "command": ["sleep", "30"], "timeout": 1}' || true
+assert "a job past its timeout gets exit_code None, says timed out, and its container is removed" \
+  '[[ "$(result_of abcd1234-5)" == *"\"exit_code\": null"*"timed out after 1 s"* ]] && grep -qxF "docker rm -f wstack-$stack_id-job-abcd1234-5" "$FAKE_LOG" && [ $((SECONDS - started)) -lt 15 ]'
+kill "$watch_pid"
+wait "$watch_pid" || true
+assert "the watcher stops on SIGTERM" '! kill -0 "$watch_pid" 2>/dev/null'
+rm -f "$HOME/.fake-docker.env"
 
 echo "== ruling R150: --fresh-bundle"
 write_plan planned false  # each run stops at check 1 with exit 3, after the bundle step

@@ -4,7 +4,8 @@
 # calls worker-a through the recorder, and worker-a answers a made-up secret. One feature file has a happy and a
 # failure scenario for that edge, and a scenario on the stub edge worker-a -> legacy-d that is not runnable. The
 # runs: one failing scenario added (exit 1, no stamp), the feature file alone (exit 0, stamp, report.html), and one
-# scenario through --feature and --scenario (exit 1 on the coverage gap, stamp unchanged). No output line and no
+# scenario through --feature and --scenario (exit 1 on the coverage gap, stamp unchanged), and stack.run jobs of
+# worker-a (one exits 3, one times out, one is refused). No output line and no
 # bundle file may hold the secret. Uses a temp HOME and made-up git trees. Every name starts with wstack-test-run-.
 set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -282,6 +283,46 @@ assert "R144: --scenario runs one scenario and writes no stamp" \
   '[ "$status" = 1 ] && [ "$(stamp_text)" = "$stamp_before" ] && [[ "$out" == *"stack-run: partial run: no stamp"* ]] && [ "$(python3 -c "import json, sys; print(len(json.load(open(sys.argv[1]))))" "$one_bundle/results.json")" = 1 ]'
 assert "the recorder listens again after the collect" wait_for_recorder
 
+echo "== run 3b: stack.run starts one-shot jobs of worker-a on the host"
+cat > "$features/zz_jobs.py" <<'PY'
+from wstack_stack import stack
+
+
+def worker_jobs_run():
+    """
+    Given: worker-a has one-shot jobs
+    When:  the runner starts them with stack.run: one to its end, one past its timeout, one bad call
+    Then:  the first exits 3 with its redacted line, the second times out, the third is refused
+    Edges: example-service -> worker-a
+    Kind:  happy
+    """
+    done = stack.run("worker-a", ["python", "-c", "import os; print('made-up job line ' + os.environ['MADE_UP_SECRET'])"
+                                  "; raise SystemExit(3)"])
+    assert done["exit_code"] == 3, done
+    assert "made-up job line [vault:secret/worker-a#token]" in done["output"], done["output"]
+    slow = stack.run("worker-a", ["sleep", "60"], timeout=3)
+    assert slow["exit_code"] is None and "timed out after 3 s" in slow["output"], slow
+    refused = stack.run("worker-a", "sleep 1")
+    assert refused["exit_code"] is None and refused["output"].startswith("stack.run refused:"), refused
+PY
+jobs_bundle="$work_dir/bundle-jobs"
+jobs_started=$SECONDS
+run bash "$run_sh" "$stack_id" --feature "$features/zz_jobs.py" --bundle "$jobs_bundle"
+job_log() { find "$jobs_bundle/logs/jobs" -name "*-$1.log" 2>/dev/null | head -n 1; }
+assert "the jobs scenario passes, as a partial run with exit 1, within 120 s" \
+  '[ "$status" = 1 ] && [ "$(results_value "$jobs_bundle" worker_jobs_run "r[\"result\"]")" = pass ] && [ $((SECONDS - jobs_started)) -lt 120 ]'
+assert "the watcher printed one line per job" \
+  '[[ "$out" == *": worker-a exit 3"* ]] && [[ "$out" == *": worker-a no exit code"* ]] && [[ "$out" == *": refused"* ]]'
+assert "the bundle keeps a redacted log of each job that ran, with the label in place of the secret" \
+  'grep -qF "made-up job line $label" "$(job_log 1)" && [ -f "$(job_log 2)" ] && [ -z "$(job_log 3)" ]'
+assert "report.md lists the job commands of the scenario and the schedule limit" \
+  'grep -qF -- "- zz_jobs.py::worker_jobs_run: stack.run worker-a: python -c" "$jobs_bundle/report.md" && grep -qF -- "- zz_jobs.py::worker_jobs_run: stack.run worker-a: sleep 60, no exit code" "$jobs_bundle/report.md" && grep -qxF -- "- Jobs were started by stack.run in place of their schedule, for example a CronJob schedule." "$jobs_bundle/report.md"'
+assert "no job container is left, also after the timeout" '[ -z "$(docker ps -aq --filter "name=$project-job")" ]'
+assert "the worker-a service still runs after its jobs" \
+  '[ -n "$(docker ps -q --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=worker-api")" ]'
+rm "$features/zz_jobs.py"
+assert "the recorder listens again after the collect" wait_for_recorder
+
 echo "== run 4: a secret in a scenario header reaches only the report files (ruling R140)"
 # printf: the secret goes into the file text, not into this test's command lines
 printf '%s\n' 'def leaky_header():' '    """' "    Given: the made-up value $secret" '    When:  nothing happens' \
@@ -302,7 +343,7 @@ git -C "$work_dir/trees/worker-a" checkout -q -- app.py
 echo "== leaks"
 assert "no output line holds the made-up secret" '! grep -qF "$secret" "$outputs"'
 assert "no bundle file holds the made-up secret" \
-  '! grep -rqF "$secret" "$fail_bundle" "$bundle" "$feature_bundle" "$one_bundle"'
+  '! grep -rqF "$secret" "$fail_bundle" "$bundle" "$feature_bundle" "$one_bundle" "$jobs_bundle"'
 assert "no runner container is left" '[ -z "$(docker ps -aq --filter "name=$project-runner")" ]'
 
 echo "== down"

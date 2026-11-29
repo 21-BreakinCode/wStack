@@ -22,6 +22,9 @@ FAULT_KINDS = ("status", "delay", "drop")
 FAULT_FILE_MODE = 0o644  # the recorder runs as the mitmproxy user and must read the file
 HTTP_TIMEOUT_S = 120  # shortcut: one fixed timeout per call; add an argument when a scenario needs a longer call
 POLL_S = 0.5
+JOBS_DIR = "/jobs"  # a host folder that stack-run.sh mounts; stack_jobs.py answers each request file in it
+JOB_RESULT_MARGIN_S = 120  # compose start, the resolver lookup, and the redact step come on top of the job timeout
+MAX_JOB_TIMEOUT_S = 3600
 
 
 class Response:
@@ -73,14 +76,14 @@ def _size(path: str) -> int:
         return 0
 
 
-def _write_fault_file(fault_file: str, control: dict) -> None:
-    """Replace the fault file in one step, so the addon never reads half a file."""
-    fd, temp_path = tempfile.mkstemp(dir=os.path.dirname(fault_file), prefix=os.path.basename(fault_file) + ".")
+def _write_json_file(path: str, data) -> None:
+    """Replace the file in one step, so the reader (the recorder addon, stack_jobs.py) never reads half a file."""
+    fd, temp_path = tempfile.mkstemp(dir=os.path.dirname(path), prefix="." + os.path.basename(path) + ".")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             os.fchmod(handle.fileno(), FAULT_FILE_MODE)
-            jsonlib.dump(control, handle)
-        os.replace(temp_path, fault_file)
+            jsonlib.dump(data, handle)
+        os.replace(temp_path, path)
     except BaseException:
         if os.path.exists(temp_path):
             os.unlink(temp_path)
@@ -99,14 +102,17 @@ class _Stack:
     def __init__(self):
         self.injected = False  # the runner resets it before each scenario (ruling R73)
         self._offsets = {}  # file path -> its size when the scenario started (ruling R157)
+        self.jobs = []  # the stack.run calls of this scenario, for the report
+        self._job_count = 0
 
     def _start_scenario(self) -> None:
         """The runner calls this before each scenario (ruling R157): no fault of an earlier scenario stays, and
         calls() and wait_message read only the lines written after this point."""
         self.injected = False
+        self.jobs = []
         fault_file = os.environ.get("WSTACK_FAULT_FILE", FAULT_FILE)
         if os.path.exists(fault_file):
-            _write_fault_file(fault_file, {})
+            _write_json_file(fault_file, {})
         self._offsets = {path: _size(path) for path in (os.environ.get("WSTACK_CALLS_FILE", CALLS_FILE),
                                                         os.environ.get("WSTACK_TAP_FILE", TAP_FILE))}
 
@@ -190,7 +196,32 @@ class _Stack:
                 control = jsonlib.load(handle)
         except FileNotFoundError:
             control = {}
-        _write_fault_file(fault_file, {**control, str(port): {**fault, "count": count}})
+        _write_json_file(fault_file, {**control, str(port): {**fault, "count": count}})
+
+    def run(self, app: str, command: list, timeout: float = 600, service: str | None = None) -> dict:
+        """Run a one-shot job of app on the host: docker compose run of its slice service (service, or the only one)
+        with command, a list of strings. The host checks the request. It returns {"exit_code": int or None, "output":
+        the last 200 lines, redacted}. exit_code is None when the host refused the request or the job timed out, and
+        output then says which."""
+        self._job_count += 1
+        request_id = f"{self.run_id}-{self._job_count}"
+        jobs_dir = os.environ.get("WSTACK_JOBS_DIR", JOBS_DIR)
+        result_path = os.path.join(jobs_dir, request_id + ".result.json")
+        _write_json_file(os.path.join(jobs_dir, request_id + ".request.json"),
+                         {"app": app, "service": service, "command": command, "timeout": timeout})
+        is_valid_timeout = isinstance(timeout, (int, float)) and not isinstance(timeout, bool) \
+            and 0 < timeout <= MAX_JOB_TIMEOUT_S
+        limit = JOB_RESULT_MARGIN_S + (timeout if is_valid_timeout else 0)
+        deadline = time.monotonic() + limit
+        while not os.path.exists(result_path):
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"stack.run: no result from the host within {limit} s")
+            time.sleep(POLL_S)
+        with open(result_path, encoding="utf-8") as handle:
+            result = jsonlib.load(handle)
+        self.jobs = self.jobs + [{"app": app, "command": command, "exit_code": result.get("exit_code"),
+                                  "log": result.get("log")}]
+        return {"exit_code": result.get("exit_code"), "output": result.get("output", "")}
 
     def wait_until(self, check, timeout: float, interval: float = 1.0) -> None:
         """Return when check() is true. A check that raises counts as false. After timeout, raise TimeoutError with
