@@ -173,6 +173,24 @@ public_redact = subprocess.run(CLI + ["redact", old_list, public_path], input=b"
 check("redact keeps a public text and still labels a secret",
       lambda: re.fullmatch(r"dns: googleapis.com key \[vault:secret/[a-z-]+#(sa_key|private_key)\]\n",
                            public_redact.stdout.decode()))
+
+# A Vault username equal to an app name: the app name is a public text, so it stays in stub paths and logs
+APP_LIST = write_list(os.path.join(work_dir, "app-secrets.list"), {
+    f"vault:secret/acme/jira#{field}\t{form}\n" for field, value in (("username", "worker-a"), ("login", "worker-a-user"),
+                                                                     ("account", "example-bill")) for form in secret_forms(value)})
+APP_PUBLIC = os.path.join(work_dir, "app-public-texts.txt")
+write(APP_PUBLIC, b"worker-a\nexample-billing\nexample-service/search.json\n")
+stub_line = b"GET /stub/worker-a/example-service/search as worker-a\n"
+app_redact = subprocess.run(CLI + ["redact", APP_LIST, APP_PUBLIC], input=stub_line + b"login worker-a-user\n",
+                            capture_output=True)
+check("a Vault value equal to a public text stays in a stub path, and a value that holds one is still labeled",
+      lambda: app_redact.stdout == stub_line + b"login [vault:secret/acme/jira#login]\n")
+app_bundle = os.path.join(work_dir, "app-bundle")
+write(os.path.join(app_bundle, "http.har"), stub_line)
+check("the scan skips a Vault value equal to a public text", lambda: scan_hits(app_bundle, load_secrets(APP_LIST, APP_PUBLIC)) == [])
+check("a Vault value that a public text only holds stays a secret form",
+      lambda: "example-bill" in {form for form, _l in load_secrets(APP_LIST, APP_PUBLIC)}
+      and "worker-a" not in {form for form, _l in load_secrets(APP_LIST, APP_PUBLIC)})
 PY
 
 check_out="$(python3 -I "$work_dir/driver.py" "$repo_root/scripts/stack" "$work_dir" 2>&1)" || true
@@ -183,7 +201,7 @@ while IFS= read -r line; do
     *) echo "$line" ;;
   esac
 done <<< "$check_out"
-assert "the driver ran 29 checks" '[ "$(printf "%s\n" "$check_out" | grep -c "^PASS\|^FAIL")" = 29 ]'
+assert "the driver ran 32 checks" '[ "$(printf "%s\n" "$check_out" | grep -c "^PASS\|^FAIL")" = 32 ]'
 echo "== report.md keeps every table cell through the redact step of stack-run.sh"
 # report_passes <file>: the passes that stack-run.sh gives the redact step of one report file
 report_passes() { sed -n "s/^redact_step $1 none \([a-z]*\) .*/\1/p" "$repo_root/scripts/stack-run.sh"; }
