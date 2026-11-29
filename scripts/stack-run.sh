@@ -1,20 +1,24 @@
 #!/usr/bin/env bash
-# Usage: stack-run.sh <stack id> [--feature <file>] [--scenario <name>] [--bundle <dir>]
+# Usage: stack-run.sh <stack id> [--feature <file>] [--scenario <name>] [--bundle <dir> [--fresh-bundle]]
 #                     [--task <task id> --task-dir <dir>]
 # Runs the scenarios of a stack that is up and writes the evidence (spec sections 11 to 13). Steps:
-#   1. Checks: status up, a valid record for each tree (stack_records.py missing-trees), no tree HEAD change since
-#      the build. A failed check exits 3: run /build-stack.
+#   1. Checks: status up and a valid record for each tree (stack_records.py missing-trees): else exit 3, run
+#      /build-stack. Each chosen tree id equals built.json from stack-up: else exit 5, run stack-build.sh again
+#      (R143, R150).
 #   2. The runner in the pinned python image on the stack network (ruling R100). Its output goes through the redact
 #      step in the tools container, so only redacted text prints (ruling R101).
 #   3. stack-collect.sh writes the bundle and scans it. A failure deletes the bundle.
-#   4. Coverage and 5. report.md and report.html in the bundle (ruling R102).
-#   6. The pass stamp, when every runnable scenario passed, coverage has no gaps, and the collect passed (R103).
+#   4. Coverage and 5. report.md and report.html in the bundle (ruling R102), then the scan once more (R140).
+#   6. The pass stamp, when a scenario ran, every runnable scenario passed, coverage has no gaps, both scans passed
+#      (R103), and the run had no --feature or --scenario (R144). It holds the tree ids of built.json.
 # The bundle folder is --bundle, else ~/.wstack/stacks/<id>/runs/<UTC timestamp>. It must be new or empty (R98).
-# Exit 0 pass (stamp written), 1 fail or a Docker error, 2 bad call, 3 run /build-stack first.
+# --fresh-bundle deletes it first, only inside /tmp/wstack-evidence/ or the stack's runs folder (R150).
+# Exit 0 pass (stamp written), 1 fail or a Docker error, 2 bad call, 3 run /build-stack first, 5 a tree changed since
+# the build: run stack-build.sh again (R138, R150).
 set -euo pipefail
 
 usage() {
-  echo "usage: stack-run.sh <stack id> [--feature <file>] [--scenario <name>] [--bundle <dir>]" \
+  echo "usage: stack-run.sh <stack id> [--feature <file>] [--scenario <name>] [--bundle <dir> [--fresh-bundle]]" \
     "[--task <task id> --task-dir <dir>]" >&2
   exit 2
 }
@@ -26,8 +30,13 @@ fail() { rebuild "stack-run: $1"; }
 [ $# -ge 1 ] || usage
 stack_id="$1"
 shift
-feature="" scenario="" bundle_dir="" task_args=()
+feature="" scenario="" bundle_dir="" task_args=() is_fresh=no
 while [ $# -gt 0 ]; do
+  if [ "$1" = --fresh-bundle ]; then
+    is_fresh=yes
+    shift
+    continue
+  fi
   [ $# -ge 2 ] || usage
   case "$1" in
     --feature) feature="$2" ;;
@@ -50,6 +59,8 @@ stack_dir="$script_dir/stack"
 report_py="$stack_dir/stack_report.py"
 state_dir="$(python3 "$stack_dir/stack_state.py" state-dir "$stack_id")"
 [ -n "$bundle_dir" ] || bundle_dir="$state_dir/runs/$(date -u +%Y%m%dT%H%M%SZ)"
+# Python checks the resolved path and deletes with shutil.rmtree (ruling R150).
+[ "$is_fresh" = no ] || python3 "$report_py" fresh-bundle "$stack_id" "$bundle_dir" || exit 2
 [ ! -e "$bundle_dir" ] || { [ -d "$bundle_dir" ] && [ -z "$(ls -A "$bundle_dir")" ]; } \
   || bad_call "the bundle folder is not empty: $bundle_dir"
 
@@ -62,8 +73,8 @@ lines="$(python3 "$stack_dir/stack_records.py" missing-trees "$stack_id" ${task_
   || status=$?
 case "$status" in 0) ;; 1) rebuild "$lines" ;; *) exit 2 ;; esac
 status=0
-lines="$(python3 "$report_py" heads "$stack_id")" || status=$?
-case "$status" in 0) ;; 1) rebuild "$lines" ;; *) exit 2 ;; esac
+lines="$(python3 "$report_py" stale "$stack_id")" || status=$?
+case "$status" in 0) ;; 1) printf '%s\n' "$lines"; exit 5 ;; *) exit 2 ;; esac
 docker info >/dev/null 2>&1 || { echo "stack-run: Docker is not running"; exit 1; }
 source "$script_dir/lib/stack-evidence.sh"
 evidence_init "$stack_id"
@@ -73,10 +84,10 @@ runner_name="wstack-$stack_id-runner-$run_id"
 mkdir -p "$bundle_dir"
 bundle_dir="$(cd "$bundle_dir" && pwd -P)"
 work_dir="$(mktemp -d)"
-is_collected=no
-# The bundle folder stays only when stack-collect.sh wrote a clean bundle into it. R98 made sure it was new or empty.
+is_clean=no
+# The bundle folder stays only when both scans passed. R98 made sure it was new or empty.
 trap 'docker rm -f "$runner_name" >/dev/null 2>&1 || true; rm -rf "$work_dir"
-  [ "$is_collected" = yes ] || rm -rf "$bundle_dir"' EXIT
+  [ "$is_clean" = yes ] || rm -rf "$bundle_dir"' EXIT
 trap 'exit 130' INT TERM
 args_text="$(python3 "$report_py" runner "$stack_id" "$bundle_dir" "$run_id" "$runner_name" "$feature" "$scenario")" \
   || exit 2
@@ -98,7 +109,6 @@ mv "$bundle_dir/results.json" "$work_dir/results.json"
 # Step 3
 "$BASH" "$stack_dir/stack-collect.sh" "$stack_id" "$bundle_dir" "$work_dir/results.json" \
   || { echo "stack-run: stack-collect.sh failed, so there is no report and no stamp"; exit 1; }
-is_collected=yes
 
 # Steps 4 and 5
 status=0
@@ -116,8 +126,19 @@ elif [ "$render_status" = 0 ]; then
 else
   echo "stack-run: wrote report.html; its 375 px width check exited $render_status"
 fi
+# Ruling R140: the scan once more, now with report.md, report.html, and the final results.json. It prints file names
+# and a count, never a form. Any exit but 0 is not clean.
+step_args=(-v "$bundle_dir:/bundle")
+status=0
+evidence_run none python -I /scripts/stack/stack_redact.py scan /bundle </dev/null || status=$?
+[ "$status" = 0 ] || { echo "stack-run: the scan exited $status: the bundle is deleted"; exit 1; }
+is_clean=yes
 
 # Step 6
+if [ -n "$feature$scenario" ]; then
+  echo "stack-run: partial run: no stamp"  # ruling R144: the stamp needs every scenario of every feature file
+  is_ready=1
+fi
 if [ "$is_ready" = 0 ] && python3 "$report_py" stamp "$stack_id" "$bundle_dir/results.json"; then
   echo "stack-run: pass: $bundle_dir"
   exit 0

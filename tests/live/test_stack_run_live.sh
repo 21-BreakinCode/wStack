@@ -171,7 +171,8 @@ def service(app):
 json.dump({"stack_id": stack_id, "status": "planned", "org": "Acme", "root": "example-service", "depth": 1,
            "services": {app: service(app) for app in ("example-service", "worker-a")},
            "edges": [{"from": "example-service", "to": "worker-a", "class": "real"},
-                     {"from": "worker-a", "to": "legacy-d", "class": "stub"}]}, open(f"{state}/plan.json", "w"))
+                     {"from": "worker-a", "to": "legacy-d", "class": "stub"},
+                     {"from": "client-c", "to": "worker-a", "class": "outside"}]}, open(f"{state}/plan.json", "w"))
 literal = {"source": "literal", "ref": None, "markers": []}
 json.dump({app: {"files": {}, "env": {"LOG_LEVEL": literal}, "short_secret_fields": [], "vault_paths": []}
            for app in ("example-service", "worker-a")}, open(f"{state}/keys.json", "w"))
@@ -216,6 +217,8 @@ bundle_has_files() {
 echo "== up"
 run bash "$up_sh" "$stack_id"
 assert "stack-up.sh exits 0" '[ "$status" = 0 ]'
+assert "R143: stack-up wrote built.json with the tree id of worker-a" \
+  '[[ "$(cat "$state_dir/built.json")" == *"$(git -C "$work_dir/trees/worker-a" rev-parse "HEAD^{tree}")"* ]]'
 
 echo "== run 1: one failing scenario"
 cat > "$features/zz_fail.py" <<'PY'
@@ -251,8 +254,10 @@ run bash "$run_sh" "$stack_id"
 bundle="$(find "$state_dir/runs" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -n 1 || true)"
 assert "every runnable scenario passes: exit 0, stamp.json, report.html in runs/<timestamp>" \
   '[ "$status" = 0 ] && [ -s "$state_dir/stamp.json" ] && [ -s "$bundle/report.html" ] && [[ "$out" == *"stack-run: pass: $bundle"* ]]'
-assert "the stamp: example-service full, worker-a partial with its stub edge" \
-  '[ "$(scope_of)" = "example-service=full: worker-a=partial:worker-a->legacy-d" ]'
+assert "the stamp: example-service full, worker-a partial with its stub edge and its outside edge (R145)" \
+  '[ "$(scope_of)" = "example-service=full: worker-a=partial:client-c->worker-a,worker-a->legacy-d" ]'
+assert "R145: report.md lists the outside edge with the limits" \
+  'grep -qxF -- "- client-c -> worker-a: a caller outside the stack, not proved" "$bundle/report.md"'
 assert "the stamp tree id is the git tree of the clean tree" \
   '[[ "$(stamp_text)" == *"$(git -C "$work_dir/trees/worker-a" rev-parse "HEAD^{tree}")"* ]]'
 assert "report.md: pass, the injected failure row, and the not runnable row" \
@@ -264,18 +269,40 @@ assert "the call log reached the scenario: the round trip passed with its calls 
   '[ "$(results_value "$bundle" order_round_trip "r[\"result\"]")" = pass ]'
 assert "the recorder listens again after the collect" wait_for_recorder
 
-echo "== run 3: --feature and --scenario"
+echo "== run 3: --feature, then --scenario (ruling R144)"
 stamp_before="$(stamp_text)"
+feature_bundle="$work_dir/bundle-feature"
+run bash "$run_sh" "$stack_id" --feature "$features/orders.py" --bundle "$feature_bundle"
+assert "R144: --feature with no coverage gap still writes no stamp: exit 1 and partial run" \
+  '[ "$status" = 1 ] && [ "$(stamp_text)" = "$stamp_before" ] && [[ "$out" == *"stack-run: partial run: no stamp"* ]] && [[ "$out" == *"Coverage gaps: 0."* ]]'
+assert "the recorder listens again after the collect" wait_for_recorder
 one_bundle="$work_dir/bundle-one"
-run bash "$run_sh" "$stack_id" --feature "$features/orders.py" --scenario order_round_trip --bundle "$one_bundle"
-assert "one scenario leaves a coverage gap: exit 1, and the stamp does not change" \
-  '[ "$status" = 1 ] && [ "$(stamp_text)" = "$stamp_before" ] && [[ "$out" == *"coverage gap: example-service -> worker-a: no passing failure"* ]]'
-assert "results.json holds only that scenario" \
-  '[ "$(python3 -c "import json, sys; print(len(json.load(open(sys.argv[1]))))" "$one_bundle/results.json")" = 1 ]'
+run bash "$run_sh" "$stack_id" --scenario order_round_trip --bundle "$one_bundle"
+assert "R144: --scenario runs one scenario and writes no stamp" \
+  '[ "$status" = 1 ] && [ "$(stamp_text)" = "$stamp_before" ] && [[ "$out" == *"stack-run: partial run: no stamp"* ]] && [ "$(python3 -c "import json, sys; print(len(json.load(open(sys.argv[1]))))" "$one_bundle/results.json")" = 1 ]'
+assert "the recorder listens again after the collect" wait_for_recorder
+
+echo "== run 4: a secret in a scenario header reaches only the report files (ruling R140)"
+# printf: the secret goes into the file text, not into this test's command lines
+printf '%s\n' 'def leaky_header():' '    """' "    Given: the made-up value $secret" '    When:  nothing happens' \
+  '    Then:  nothing changes' '    Edges: example-service -> worker-a' '    Kind:  happy' '    """' > "$features/zz_leak.py"
+leak_bundle="$work_dir/bundle-leak"
+run bash "$run_sh" "$stack_id" --bundle "$leak_bundle"
+assert "R140: the scan after the report files deletes the bundle, exits 1, and writes no stamp" \
+  '[ "$status" = 1 ] && [ ! -e "$leak_bundle" ] && [ "$(stamp_text)" = "$stamp_before" ] && [[ "$out" == *"stack-run: the scan exited 1: the bundle is deleted"* ]]'
+rm "$features/zz_leak.py"
+
+echo "== run 5: an edit after up (rulings R138, R143, R150)"
+echo "# made-up edit" >> "$work_dir/trees/worker-a/app.py"
+run bash "$run_sh" "$stack_id" --bundle "$work_dir/bundle-stale"
+assert "R143: an uncommitted edit after up exits 5, names the app, and runs nothing" \
+  '[ "$status" = 5 ] && [ "$out" = "stack-run: worker-a changed since the build: run stack-build.sh again" ] && [ ! -e "$work_dir/bundle-stale" ]'
+git -C "$work_dir/trees/worker-a" checkout -q -- app.py
 
 echo "== leaks"
 assert "no output line holds the made-up secret" '! grep -qF "$secret" "$outputs"'
-assert "no bundle file holds the made-up secret" '! grep -rqF "$secret" "$fail_bundle" "$bundle" "$one_bundle"'
+assert "no bundle file holds the made-up secret" \
+  '! grep -rqF "$secret" "$fail_bundle" "$bundle" "$feature_bundle" "$one_bundle"'
 assert "no runner container is left" '[ -z "$(docker ps -aq --filter "name=$project-runner")" ]'
 
 echo "== down"

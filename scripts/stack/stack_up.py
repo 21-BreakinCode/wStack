@@ -16,6 +16,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stack_compose import (compose_names, corefile, duplicate_services, infra_compose,  # noqa: E402
                            recorder_ports, service_env, slice_compose)
+from stack_coverage import current_tree_ids  # noqa: E402
 from stack_gate import classify  # noqa: E402
 from stack_records import subs_approved  # noqa: E402
 from stack_state import index_add, load_json, state_dir, write_json_atomic  # noqa: E402
@@ -148,9 +149,9 @@ def _build_secret_names(compose: dict) -> set:
 
 
 def files(stack_id: str) -> int:
-    """Write resolver/Corefile, compose/infra.json, compose/<app>.json, compose/env, and compose/secret-env-names
-    (ruling R61). compose/env holds the wStack values that no app differs in, for the compose process environment
-    (ruling R62). compose/secret-env-names holds the variable names, never the values, that a top-level
+    """Write resolver/Corefile, compose/infra.json, compose/<app>.json, compose/env, compose/secret-env-names
+    (ruling R61), and built.json (ruling R143). compose/env holds the wStack values that no app differs in, for the
+    compose process environment (ruling R62). compose/secret-env-names holds the variable names, never the values, that a top-level
     secrets.<name>.environment entry that a build.secrets item uses names: compose reads a build secret from its own environment (R119)."""
     folder, plan = _plan(stack_id)
     slices = {app: _read_slice(service) for app, service in sorted((plan.get("services") or {}).items())}
@@ -180,7 +181,9 @@ def files(stack_id: str) -> int:
                                         encoding="utf-8")
     Path(compose_dir, "secret-env-names").write_text("".join(f"{name}\n" for name in secret_env_names),
                                                      encoding="utf-8")
-    print(f"stack-up: wrote the resolver Corefile and {len(slices) + 1} compose files")
+    # before the build, so an edit while it builds also shows as a change at stack-run.sh check 1 (ruling R143)
+    write_json_atomic(os.path.join(folder, "built.json"), current_tree_ids(plan))
+    print(f"stack-up: wrote the resolver Corefile, {len(slices) + 1} compose files, and built.json")
     return 0
 
 

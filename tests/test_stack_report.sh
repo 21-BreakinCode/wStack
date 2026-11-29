@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# stack_report.py (rulings R102, R103) and the checks of stack-run.sh before Docker (R98, R99, the HEAD check).
+# stack_report.py (rulings R102, R103) and the checks of stack-run.sh before Docker (R98, R99, R138, R143, R150).
 # No Docker, no Vault: the fake docker of tests/fixtures/bin fails docker info, so a run that passes every check
-# stops there with exit 1. Uses a temp HOME, made-up names, and made-up git trees.
+# stops there with exit 1. Uses a temp HOME, made-up names, and made-up git trees. The --fresh-bundle checks use one
+# made-up task folder under /tmp/wstack-evidence/, which the test removes.
 set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 work_dir="$(mktemp -d)"
-trap 'rm -rf "$work_dir"' EXIT
+evidence_task="/tmp/wstack-evidence/test-stack-report-$$"
+trap 'rm -rf "$work_dir" "$evidence_task"' EXIT
 work_dir="$(cd "$work_dir" && pwd -P)"
 export HOME="$work_dir/home"
 export PATH="$repo_root/tests/fixtures/bin:$PATH" FAKE_LOG="$work_dir/docker.log" FAKE_DOCKER_FAIL=info
@@ -32,7 +34,8 @@ drift = {"trees": [{"app": "example-service", "branch": "feat/x", "head": "a" * 
          "values_diff": {"values/dev.yaml": "1 file changed, 2 insertions(+)"}}
 commits = {"example-service": {"path": "/trees/example-service", "branch": "feat/x", "sha": "a" * 40, "dirty": False}}
 table = "| service | remote resource |\n|---|---|\n| worker-a | made-up-table-row |\n"
-print(report_md(results, gaps, table, drift, commits, LIMITS, [("worker-b", "legacy-d")]), end="")
+print(report_md(results, gaps, table, drift, commits, LIMITS, [("worker-b", "legacy-d")], [("client-c", "worker-a")]),
+      end="")
 PY
 )"
 line_no() { grep -nF -- "$1" <<< "$report" | head -n 1 | cut -d: -f1; }
@@ -54,6 +57,8 @@ assert "the limits hold the spec section 13 line on ignored files" \
   'grep -qiF "an ignored file can change a build without a change to the tree id" "$spec" && grep -qxF -- "- An ignored file can change a build without a change to the tree id." <<< "$report"'
 assert "the substitution table sits in the limits section, before the fixed limits" \
   '[ "$(line_no "## Limits")" -lt "$(line_no made-up-table-row)" ] && [ "$(line_no made-up-table-row)" -lt "$(line_no "- Local evidence")" ]'
+assert "R145: the limits list an edge from a caller outside the stack" \
+  '[ "$(line_no "- client-c -> worker-a: a caller outside the stack, not proved")" -gt "$(line_no "- Injected faults")" ] && [ "$(line_no "- client-c -> worker-a: a caller")" -lt "$(line_no "## Drift report")" ]'
 assert "an injected row shows injected" '[[ "$(row_of order_worker_down)" == *"| injected |" ]]'
 assert "a row that is not injected does not show injected" '[[ "$(row_of order_round_trip)" == *"| - |" ]]'
 assert "a scenario row holds given, when, then, result, edges, and substitutes" \
@@ -81,6 +86,8 @@ print("not runnable does not block:", stamp_ready([row("pass"), row("not runnabl
 print("a fail blocks:", stamp_ready([row("pass"), row("fail")], []))
 print("an error blocks:", stamp_ready([row("error")], []))
 print("a gap blocks:", stamp_ready([row("pass")], [gap]))
+print("no row blocks:", stamp_ready([], []))
+print("only not runnable rows block:", stamp_ready([row("not runnable")], []))
 table = [{"service": "worker-a", "resource": "env: X (literal)", "status": "replaced", "substitute": "s1"},
          {"service": "worker-b", "resource": "env: Y (literal)", "status": "replaced", "substitute": "s2"},
          {"service": "worker-a", "resource": "image registry: docker.io", "status": "real", "substitute": "none"},
@@ -105,6 +112,8 @@ PY
 assert "a not runnable row does not block the stamp" 'grep -qxF "not runnable does not block: True" <<< "$checks"'
 assert "a fail, an error, or a gap blocks the stamp" \
   'grep -qxF "a fail blocks: False" <<< "$checks" && grep -qxF "an error blocks: False" <<< "$checks" && grep -qxF "a gap blocks: False" <<< "$checks"'
+assert "R144: a run in which no scenario ran writes no stamp" \
+  'grep -qxF "no row blocks: False" <<< "$checks" && grep -qxF "only not runnable rows block: False" <<< "$checks"'
 assert "the substitutes on a path are the replaced rows of its apps, and the input row is not changed" \
   'grep -qxF "substitutes: [\"worker-a: env: X (literal) -> s1\"] []" <<< "$checks"'
 assert "--feature maps a file in a slice features/ folder to its runner path" \
@@ -139,6 +148,20 @@ json.dump({"stack_id": stack_id, "status": status, "org": "Acme", "root": "examp
                         "worker-a": service("worker-a", worker_needs == "true")},
            "edges": [{"from": "example-service", "to": "worker-a", "class": "real"}]}, open(path, "w"))
 PY
+}
+write_built() {  # built.json as stack_up.py files writes it: the current tree id of each app (ruling R143)
+  python3 -I - "$stack_dir" "$state_dir" <<'PY'
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from stack_coverage import current_tree_ids
+json.dump(current_tree_ids(json.load(open(f"{sys.argv[2]}/plan.json"))), open(f"{sys.argv[2]}/built.json", "w"))
+PY
+}
+commit_in() {  # <app> <git commit arguments>...
+  local tree
+  tree="$(tree_of "$1")"
+  shift
+  git -C "$tree" -c user.name=t -c user.email=t@example.invalid commit -q "$@"
 }
 run_stack() {  # <arguments>: sets out and status
   status=0
@@ -181,15 +204,67 @@ printf -- '---\nstatus: executing\n---\n' > "$task_dir/spec.md"
 run_stack "$stack_id"
 assert "R99: a task record does not count without the task flags" \
   '[ "$status" = 3 ] && grep -qxF "$(tree_of worker-a): missing" <<< "$out"'
+write_built
 : > "$FAKE_LOG"
 run_stack "$stack_id" --task 2026-11-29-x --task-dir "$task_dir"
 assert "R99: with the task flags the record counts, and the run goes on to Docker" \
   '[ "$status" = 1 ] && [[ "$out" == *"Docker is not running"* ]] && grep -qxF "docker info" "$FAKE_LOG"'
 assert "no bundle folder is made when a check stops the run" '[ ! -e "$state_dir/runs" ]'
 
+echo "== rulings R138 and R143: a change since the build exits 5"
 write_plan up false
-git -C "$(tree_of example-service)" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m "made-up fix"
+write_built
+commit_in example-service --allow-empty -m "made-up commit of the built content"
 run_stack "$stack_id"
-assert "a HEAD change since the build exits 3 and names the tree" \
-  '[ "$status" = 3 ] && grep -qxF "$(tree_of example-service): HEAD changed since the build" <<< "$out" && [[ "$out" == *"run /build-stack"* ]]'
+assert "R143: a commit of exactly the built content is no change: the run goes on to Docker" \
+  '[ "$status" = 1 ] && [[ "$out" == *"Docker is not running"* ]]'
+echo "made-up edit" >> "$(tree_of worker-a)/README"
+run_stack "$stack_id"
+assert "R143: an uncommitted edit after up exits 5 and names the app" \
+  '[ "$status" = 5 ] && [ "$out" = "stack-run: worker-a changed since the build: run stack-build.sh again" ]'
+git -C "$(tree_of worker-a)" add README
+commit_in worker-a -m "made-up fix"
+run_stack "$stack_id"
+assert "R138: a commit with new content since the build exits 5" \
+  '[ "$status" = 5 ] && [ "$out" = "stack-run: worker-a changed since the build: run stack-build.sh again" ]'
+python3 -c 'import os, sys; os.remove(sys.argv[1])' "$state_dir/built.json"
+run_stack "$stack_id"
+assert "R143: a stack built before built.json existed exits 5" \
+  '[ "$status" = 5 ] && [ "$out" = "stack-run: no built.json for stack $stack_id: run stack-build.sh again" ]'
+
+echo "== ruling R143: the stamp holds the tree ids of built.json"
+printf '{"example-service": "%s", "worker-a": "%s"}\n' "$(printf '1%.0s' {1..40})" "$(printf '2%.0s' {1..40})" \
+  > "$state_dir/built.json"
+printf '%s\n' '[{"file": "orders.py", "scenario": "s1", "edges": [["example-service", "worker-a"]], "kind": "happy",' \
+  '"result": "pass"}, {"file": "orders.py", "scenario": "s2", "edges": [["example-service", "worker-a"]],' \
+  '"kind": "failure", "result": "pass"}]' > "$work_dir/results.json"
+stamp_status=0
+stamp_out="$(python3 "$stack_dir/stack_report.py" stamp "$stack_id" "$work_dir/results.json")" || stamp_status=$?
+stamp_ids() { python3 -c 'import json, sys; print(" ".join(e["tree_id"] for _d, e in sorted(json.load(open(sys.argv[1]))["repos"].items())))' "$state_dir/stamp.json"; }
+assert "R143: the stamp tree ids come from built.json, not from the trees now" \
+  '[ "$stamp_status" = 0 ] && [ "$(stamp_ids)" = "$(printf "1%.0s" {1..40}) $(printf "2%.0s" {1..40})" ]'
+python3 -c 'import os, sys; os.remove(sys.argv[1])' "$state_dir/stamp.json"
+echo '{"example-service": "made-up-tree-id"}' > "$state_dir/built.json"
+stamp_status=0
+stamp_out="$(python3 "$stack_dir/stack_report.py" stamp "$stack_id" "$work_dir/results.json")" || stamp_status=$?
+assert "R143: an app without a built tree id gets no stamp and one line" \
+  '[ "$stamp_status" = 1 ] && [ ! -e "$state_dir/stamp.json" ] && [ "$stamp_out" = "stack-run: no pass stamp: write_stamp: worker-a: no tree id from the build" ]'
+
+echo "== ruling R150: --fresh-bundle"
+write_plan planned false  # each run stops at check 1 with exit 3, after the bundle step
+mkdir -p "$evidence_task/stack" "$state_dir/runs/old-run"
+echo old > "$evidence_task/stack/report.md"
+echo old > "$state_dir/runs/old-run/report.md"
+run_stack "$stack_id" --bundle "$evidence_task/stack" --fresh-bundle
+assert "R150: --fresh-bundle deletes an old bundle under /tmp/wstack-evidence/" \
+  '[ "$status" = 3 ] && [ ! -e "$evidence_task/stack/report.md" ]'
+run_stack "$stack_id" --fresh-bundle --bundle "$state_dir/runs/old-run"
+assert "R150: --fresh-bundle deletes an old bundle in the stack runs folder" \
+  '[ "$status" = 3 ] && [ ! -e "$state_dir/runs/old-run/report.md" ]'
+ln -s "$work_dir/full-bundle" "$state_dir/runs/link-out"
+run_stack "$stack_id" --bundle "$work_dir/full-bundle" --fresh-bundle
+status_outside="$status"
+run_stack "$stack_id" --bundle "$state_dir/runs/link-out" --fresh-bundle
+assert "R150: --fresh-bundle refuses another folder, also through a link, with exit 2, and deletes nothing" \
+  '[ "$status_outside" = 2 ] && [ "$status" = 2 ] && [[ "$out" == *"is not inside /tmp/wstack-evidence/"* ]] && [ "$(cat "$work_dir/full-bundle/old.txt")" = kept ]'
 finish

@@ -185,12 +185,16 @@ def _drift(app: str, root: str, contracts: dict) -> dict:
 
 
 def _edges(graph: dict, contracts: dict) -> list:
-    """Edges between stack services are real. A call to an app outside the stack is a stub."""
+    """Edges between stack services are real. A call to an app outside the stack is a stub. A call from a mapped app
+    outside the stack into it is outside: no scenario can run it, so it only makes the stamp scope partial (R145)."""
     services = set(graph["services"])
     stubs = sorted({(service, callee) for service in services
                     for callee in _called_apps(contracts.get(service, {})) if callee not in services})
+    outside = sorted({(caller, callee) for caller, contract in contracts.items() if caller not in services
+                      for callee in _called_apps(contract) if callee in services})
     return ([{"from": caller, "to": callee, "class": "real"} for caller, callee in graph["edges"]]
-            + [{"from": caller, "to": callee, "class": "stub"} for caller, callee in stubs])
+            + [{"from": caller, "to": callee, "class": "stub"} for caller, callee in stubs]
+            + [{"from": caller, "to": callee, "class": "outside"} for caller, callee in outside])
 
 
 def plan_stack(org: str, root: str, root_tree: str, depth: int, work_dir: str, choices: list):

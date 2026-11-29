@@ -140,4 +140,10 @@ assert "--choose of a path that is not a tree exits 2" '[ "$status" = 2 ]'
 run_plan --vault "$vault" --tree "$root_tree" --choose "legacy-d=$second_tree"
 assert "--choose of an app outside the stack exits 2" '[ "$status" = 2 ]'
 assert "index.json is still not written" '[ ! -e "$HOME/.wstack/stacks/index.json" ]'
+
+# R145: at depth 0 the stack is the root only, and client-c and worker-a call it from outside the stack.
+run_plan --vault "$vault" --tree "$root_tree" --depth 0
+edges_of() { pj "\" \".join(e[\"from\"] + \">\" + e[\"to\"] for e in p[\"edges\"] if e[\"class\"] == \"$1\")"; }
+assert "R145: a call from a mapped app outside the stack into it is an outside edge; calls out stay stub edges" \
+  '[ "$status" = 0 ] && [ "$(edges_of outside)" = "client-c>example-service worker-a>example-service" ] && [ "$(edges_of stub)" = "example-service>worker-a example-service>worker-b" ] && [ -z "$(edges_of real)" ]'
 finish

@@ -67,14 +67,32 @@ def tree_id(tree_path: str) -> str:
         return done.stdout.strip()
 
 
-def write_stamp(stack_id: str, plan: dict, scopes: dict) -> None:
-    """Apps that share a common dir merge into one entry: any partial app makes it partial."""
+def _tree_id_or_none(tree_path):
+    try:
+        return tree_id(tree_path) if tree_path else None
+    except (RuntimeError, OSError):
+        return None
+
+
+def current_tree_ids(plan: dict) -> dict:
+    """{app: tree id} of the chosen tree of each service and of the env repo, or None for a tree that git cannot read.
+    stack-up writes it as built.json, and stack-run compares it with built.json (ruling R143)."""
+    env_repo = plan.get("env_repo") or {}
+    owners = {**(plan.get("services") or {}), **({env_repo["app"]: env_repo} if env_repo.get("app") else {})}
+    return {app: _tree_id_or_none((owner or {}).get("chosen_tree")) for app, owner in sorted(owners.items())}
+
+
+def write_stamp(stack_id: str, plan: dict, scopes: dict, tree_ids=None) -> None:
+    """Apps that share a common dir merge into one entry: any partial app makes it partial. tree_ids, when given, are
+    the tree ids at build time (built.json, ruling R143), so the stamp vouches for the content that the images ran."""
     repos = {}
     for app, service in sorted(plan["services"].items()):
         tree = next((t for t in service["trees"] if t["path"] == service["chosen_tree"]), None)
         if tree is None:
             raise ValueError("write_stamp: %s: chosen_tree %s is not in its trees" % (app, service["chosen_tree"]))
-        this_tree_id = tree_id(service["chosen_tree"])
+        this_tree_id = tree_id(service["chosen_tree"]) if tree_ids is None else tree_ids.get(app)
+        if not this_tree_id:
+            raise ValueError("write_stamp: %s: no tree id from the build" % app)
         entry = repos.setdefault(service["common_dir"], {
             "apps": [], "tree_id": this_tree_id, "branch": tree["branch"], "scope": "full", "stub_edges": []})
         if (entry["tree_id"], entry["branch"]) != (this_tree_id, tree["branch"]):

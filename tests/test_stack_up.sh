@@ -235,8 +235,14 @@ mkdir -p "$state_dir/runs/2026-11-28T00-00-00"
 printf '%s\n' 'keys:' '  env:' '    LOG_LEVEL: { allow: a level name }' '    OLD_KEY: { allow: a key the render no longer has }' \
   > "$(slice_of worker-a)/stack.yaml"
 approve
+# R143: example-service runs from a git tree, so built.json holds its tree id. worker-a's tree is no git tree.
+git -C "$(tree_of example-service)" init -q -b feat/example-service
+git -C "$(tree_of example-service)" add Dockerfile
+git -C "$(tree_of example-service)" -c user.name=t -c user.email=t@example.invalid commit -q -m "made-up commit"
 run_up "$stack_id"
 assert "up exits 0" '[ "$status" = 0 ]'
+assert "R143: up writes built.json with each tree id at build time, and null for a tree that git cannot read" \
+  '[ "$(python3 -c "import json, sys; b = json.load(open(sys.argv[1])); print(b[\"example-service\"], b[\"worker-a\"])" "$state_dir/built.json")" = "$(git -C "$(tree_of example-service)" rev-parse "HEAD^{tree}") None" ]'
 assert "check 3: a stale stack.yaml entry prints a note and does not stop" \
   '[[ "$out" == *"worker-a: note: stack.yaml entry matches no rendered key: env: OLD_KEY"* ]]'
 echo "$out" | sed 's/^/    | /'

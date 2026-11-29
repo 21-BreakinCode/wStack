@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The report of a stack run (spec section 12) and the host steps of stack-run.sh: the HEAD check, the runner
+"""The report of a stack run (spec section 12) and the host steps of stack-run.sh: the build check, the runner
 container arguments (spec section 11, rulings R100 and R69), the report and the substitutes on each scenario path
 (ruling R102), and the pass stamp (spec section 13, ruling R103). Standard library only. The inputs hold names,
 refs, and the scenario headers, never a rendered value, so no line this module prints or writes holds one."""
@@ -7,17 +7,18 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stack_compose import GCS_PORT, LOCAL_PROJECT, PUBSUB_PORT, RUNNER_KEY, compose_names, recorder_ports  # noqa: E402
-from stack_coverage import coverage_gaps, repo_scopes, write_stamp  # noqa: E402
-from stack_records import _approval_entries, _head  # noqa: E402
+from stack_coverage import coverage_gaps, current_tree_ids, repo_scopes, write_stamp  # noqa: E402
 from stack_state import load_json, state_dir, write_json_atomic  # noqa: E402
 from stack_table import (STACK_DIR, STACK_ID, BadCall, _deny_list, _load_object, _read_slice,  # noqa: E402
                          _vault_paths, app_variable, build_rows, render_md)
 
-USAGE = """usage: stack_report.py heads <stack id>
+USAGE = """usage: stack_report.py stale <stack id>
+       stack_report.py fresh-bundle <stack id> <bundle dir>
        stack_report.py runner <stack id> <bundle dir> <run id> <container name> <feature file or ""> <scenario or "">
        stack_report.py report <stack id> <bundle dir> <results.json>
        stack_report.py stamp <stack id> <results.json>"""
@@ -35,6 +36,7 @@ HEADINGS = ("Result summary", "Coverage gaps", "Scenarios", "Limits", "Drift rep
 RAW_FILES = ("results.json", "commits.json", "versions.json", "http.har", "pubsub.jsonl", "storage.json",
              "resolver.log")
 NOT_RUNNABLE = "not runnable"
+EVIDENCE_ROOT = "/tmp/wstack-evidence"  # the task bundles of spec section 12
 RUNNER_DIR = os.path.join(STACK_DIR, "runner")
 RECORDER_FILES = {"WSTACK_FAULT_FILE": "/render/recorder/fault.json",
                   "WSTACK_CALLS_FILE": "/render/recorder/calls.jsonl", "WSTACK_TAP_FILE": "/render/taps/messages.jsonl"}
@@ -53,10 +55,15 @@ def _edge_text(edges) -> str:
     return ", ".join(f"{source} -> {target}" for source, target in edges or [])
 
 
+def _ran(results: list) -> list:
+    return [row for row in results if row["result"] != NOT_RUNNABLE]
+
+
 def stamp_ready(results: list, gaps: list) -> bool:
-    """The run part of the stamp conditions (ruling R103): every runnable scenario passed and coverage has no gaps.
-    A not runnable row does not block, because coverage counts the real edges."""
-    return not gaps and all(row["result"] == "pass" for row in results if row["result"] != NOT_RUNNABLE)
+    """The run part of the stamp conditions (ruling R103): a scenario ran (R144), every runnable scenario passed, and
+    coverage has no gaps. A not runnable row does not block, because coverage counts the real edges."""
+    ran = _ran(results)
+    return bool(ran) and not gaps and all(row["result"] == "pass" for row in ran)
 
 
 def _summary(results: list, gaps: list) -> list:
@@ -102,13 +109,16 @@ def _drift(drift: dict) -> list:
     return [_table(header, rows), ""] + values
 
 
-def report_md(results: list, gaps: list, table_md: str, drift: dict, commits: dict, limits, stub_edges=()) -> str:
-    """The report page in the order of spec section 12. Every injected scenario row shows injected."""
+def report_md(results: list, gaps: list, table_md: str, drift: dict, commits: dict, limits, stub_edges=(),
+              outside_edges=()) -> str:
+    """The report page in the order of spec section 12. Every injected scenario row shows injected. The limits list
+    each edge from a caller outside the stack (ruling R145)."""
     sections = [
         _summary(results, gaps),
         _coverage(gaps, stub_edges),
         _scenarios(results),
-        [table_md.rstrip("\n"), ""] + [f"- {limit}" for limit in limits],  # a blank line ends a Markdown table
+        [table_md.rstrip("\n"), ""] + [f"- {limit}" for limit in limits]  # a blank line ends a Markdown table
+        + [f"- {_edge_text([edge])}: a caller outside the stack, not proved" for edge in outside_edges or []],
         _drift(drift),
         [_table(("app", "path", "branch", "sha", "dirty"),
                 [(app, tree.get("path"), tree.get("branch") or "detached", tree.get("sha"), tree.get("dirty"))
@@ -145,15 +155,29 @@ def drift_of(plan: dict) -> dict:
     return {"trees": trees, "values_diff": env_repo.get("compare_diff") or {}}
 
 
-def head_changes(plan: dict) -> list:
-    """A line for each chosen tree whose HEAD is not the sha that plan.json holds (the brief's check 1)."""
-    lines = []
-    for owner in _approval_entries(plan):
-        chosen = owner.get("chosen_tree")
-        planned = next((tree.get("sha") for tree in owner.get("trees") or [] if tree.get("path") == chosen), None)
-        if planned and _head(chosen)[1] != planned:
-            lines.append(f"{chosen}: HEAD changed since the build")
-    return lines
+def stale_lines(stack_id: str, plan: dict) -> list:
+    """A line for each app whose tree id differs from built.json, or one line without built.json (rulings R138 and
+    R143). A tree id, not HEAD: a commit of exactly the built content changes nothing that the images ran."""
+    built = load_json(state_dir(stack_id) / "built.json", None)
+    again = "run stack-build.sh again"  # ruling R150: it downs the stack and builds it again
+    if not isinstance(built, dict):
+        return [f"stack-run: no built.json for stack {stack_id}: {again}"]
+    return [f"stack-run: {app} changed since the build: {again}"
+            for app, tree in current_tree_ids(plan).items() if tree is None or built.get(app) != tree]
+
+
+def fresh_bundle(stack_id: str, bundle_dir: str) -> int:
+    """--fresh-bundle (ruling R150): delete the bundle folder, but only one whose resolved path is inside
+    /tmp/wstack-evidence/ or inside the stack's runs folder. Any other path is a BadCall and stays."""
+    if not STACK_ID.fullmatch(stack_id):
+        raise BadCall(f"bad stack id: {stack_id}")
+    real = os.path.realpath(bundle_dir)
+    roots = [os.path.realpath(root) for root in (EVIDENCE_ROOT, str(state_dir(stack_id) / "runs"))]
+    if not any(real.startswith(root + os.sep) for root in roots):
+        raise BadCall(f"--fresh-bundle: {bundle_dir} is not inside {EVIDENCE_ROOT}/ or the runs folder of {stack_id}")
+    if os.path.isdir(real):
+        shutil.rmtree(real)
+    return 0
 
 
 def _plan(stack_id: str) -> dict:
@@ -212,26 +236,31 @@ def write_report(stack_id: str, bundle_dir: str, results_path: str) -> int:
     results = with_substitutes(load_json(results_path, None), rows)
     edges = plan.get("edges") or []
     gaps = coverage_gaps(edges, results)
-    stub_edges = [(edge["from"], edge["to"]) for edge in edges if edge.get("class") == "stub"]
+    stub_edges, outside_edges = ([(edge["from"], edge["to"]) for edge in edges if edge.get("class") == kind]
+                                 for kind in ("stub", "outside"))
     commits = load_json(os.path.join(bundle_dir, "commits.json"), {})
-    text = report_md(results, gaps, render_md(rows), drift_of(plan), commits, LIMITS, stub_edges)
+    text = report_md(results, gaps, render_md(rows), drift_of(plan), commits, LIMITS, stub_edges, outside_edges)
     write_json_atomic(os.path.join(bundle_dir, "results.json"), results)
     with open(os.path.join(bundle_dir, "report.md"), "w", encoding="utf-8") as handle:
         handle.write(text)
     print("\n".join(line.replace("- ", "stack-run: ", 1) for line in _summary(results, gaps)))
     print("".join(f"stack-run: coverage gap: {gap['from']} -> {gap['to']}: no passing {', '.join(gap['missing'])}\n"
                   for gap in gaps), end="")
+    if not _ran(results):
+        print("stack-run: no scenario ran: no stamp")
     return 0 if stamp_ready(results, gaps) else 1
 
 
 def stamp(stack_id: str, results_path: str) -> int:
-    """Write the pass stamp. The plan edges are the contract edges of each repository. A ValueError (two trees of
-    one repository) or a git failure writes no stamp and prints one line (ruling R103)."""
+    """Write the pass stamp with the tree ids of built.json (ruling R143). The plan edges are the contract edges of
+    each repository: an outside or stub edge makes its repository partial (R145). A ValueError (two trees of one
+    repository, or no built tree id) writes no stamp and prints one line (ruling R103)."""
     plan = _plan(stack_id)
     edges = plan.get("edges") or []
     scopes = repo_scopes(plan, [[edge["from"], edge["to"]] for edge in edges], edges, load_json(results_path, None))
+    built = load_json(state_dir(stack_id) / "built.json", {})
     try:
-        write_stamp(stack_id, plan, scopes)
+        write_stamp(stack_id, plan, scopes, built if isinstance(built, dict) else {})
     except (ValueError, RuntimeError) as error:
         print(f"stack-run: no pass stamp: {error}")
         return 1
@@ -247,7 +276,8 @@ def _print_lines(lines: list, code_if_any: int) -> int:
 
 
 def main(argv: list) -> int:
-    commands = {("heads", 2): lambda: _print_lines(head_changes(_plan(argv[1])), 1),
+    commands = {("stale", 2): lambda: _print_lines(stale_lines(argv[1], _plan(argv[1])), 1),
+                ("fresh-bundle", 3): lambda: fresh_bundle(argv[1], argv[2]),
                 ("runner", 7): lambda: _print_lines(runner_args(*argv[1:7]), 0),
                 ("report", 4): lambda: write_report(*argv[1:4]),
                 ("stamp", 3): lambda: stamp(*argv[1:3])}
