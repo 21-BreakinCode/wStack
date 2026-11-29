@@ -112,7 +112,7 @@ wstack/
 │   ├── run-retro/SKILL.md         user command: /wstack:run-retro
 │   ├── board/SKILL.md             user command: /wstack:board
 │   ├── pause-work/SKILL.md        user command: /wstack:pause-work
-│   ├── resume-work/SKILL.md       user command: /wstack:resume-work
+│   ├── continue-work/SKILL.md       user command: /wstack:continue-work
 │   ├── init-org/SKILL.md          user command: /wstack:init-org
 │   ├── init-service/SKILL.md      user command: /wstack:init-service
 │   ├── create-handover/SKILL.md   user command: /wstack:create-handover
@@ -225,7 +225,7 @@ A paused task adds these files. Section 6.2 describes the `paused` status.
 
 ```
   pause.md          /wstack:pause-work: where the task stopped, the next steps, and the git state
-  pause-<time>.md   /wstack:resume-work: the old pause.md after the resume, kept as history
+  pause-<time>.md   /wstack:continue-work: the old pause.md after the resume, kept as history
 ```
 
 A task with a contract adds these files. Section 7.2 describes the gate.
@@ -318,7 +318,7 @@ ASSUME: `spec.md` holds the current status. The worker agent updates it at each 
 | `awaiting-deliver-approval` | Deliver: a non-undoable target waits for the user's approval. |
 | `delivered` | All targets are done. |
 | `cancelled` | The user stopped the task, or the launch failed. |
-| `paused` | The user ran `/wstack:pause-work` for the task. `paused_from` in `spec.md` holds the old status, and `pause.md` in the task folder holds where the task stopped. `/wstack:resume-work` restores the status and renames the note to `pause-<time>.md`. A pause outside a task writes `~/.wstack/pauses/<folder name>-<YYYYMMDD-HHMMSS>.md`. |
+| `paused` | The user ran `/wstack:pause-work` for the task. `paused_from` in `spec.md` holds the old status, and `pause.md` in the task folder holds where the task stopped. `/wstack:continue-work` restores the status and renames the note to `pause-<time>.md`. A pause outside a task writes `~/.wstack/pauses/<folder name>-<YYYYMMDD-HHMMSS>.md`. |
 
 ## 7. Pipeline
 

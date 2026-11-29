@@ -55,7 +55,7 @@ The note holds these fields. Fill them from your own context and from git.
 - read first on resume: <the plans, ledgers, and reports the session relied on, one path per line>
 ```
 
-The line `- folder: <path>` must keep exactly that form. `resume-work` finds a session note by it. Leave the uncommitted work where it is. Do not commit, stash, or discard it.
+The line `- folder: <path>` must keep exactly that form. `continue-work` finds a session note by it. Leave the uncommitted work where it is. Do not commit, stash, or discard it.
 
 ## Step 2: stop background work
 
@@ -105,4 +105,4 @@ Append `- <ISO time> pause <in progress>` to `$task_dir/run-log.md` under `## St
 
 ## Step 4: tell the user
 
-Tell the user the note path, what you stopped, and anything still running. Give the resume command. For a session pause, it is `cd "<folder>" && claude "/wstack:resume-work <note path>"`, with the `folder` field of the note. For a task pause, it is `cd "<workspace_cwd>" && claude "/wstack:start-task --task <task_id>"`. `/wstack:resume-work` prints the same command for a task note. After a refusal, tell the user the reason and what you stopped.
+Tell the user the note path, what you stopped, and anything still running. Give the resume command. For a session pause, it is `cd "<folder>" && claude "/wstack:continue-work <note path>"`, with the `folder` field of the note. For a task pause, it is `cd "<workspace_cwd>" && claude "/wstack:start-task --task <task_id>"`. `/wstack:continue-work` prints the same command for a task note. After a refusal, tell the user the reason and what you stopped.

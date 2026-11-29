@@ -4,7 +4,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 source "$repo_root/scripts/lib/frontmatter.sh"
-resume_skill="$repo_root/skills/resume-work/SKILL.md"
+resume_skill="$repo_root/skills/continue-work/SKILL.md"
 pause_skill="$repo_root/skills/pause-work/SKILL.md"
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
@@ -28,7 +28,7 @@ run_restore() {  # <shell> <case> <status> <paused_from> [user_status]: sets rc 
   task_dir="$work_dir/$1-$2/my task"
   mkdir -p "$task_dir"
   printf -- '---\ntask_id: my-task\nstatus: %s\npaused_from: %s\n---\n\n# Spec\n' "$3" "$4" >"$task_dir/spec.md"
-  printf '# Pause\n' >"$task_dir/pause.md"
+  if [ "${pause_layout:-file}" = folder ]; then mkdir -p "$task_dir/pause"; printf '# Job\n' >"$task_dir/pause/job.md"; else printf '# Pause\n' >"$task_dir/pause.md"; fi
   local preset
   preset="scripts='$repo_root/scripts'; task_dir='$task_dir'"
   [ "$#" -lt 5 ] || preset="$preset; user_status='$5'"
@@ -49,6 +49,10 @@ for shell in $test_shells; do
   assert "$shell: an empty paused_from with no answer stops the block" '[ "$rc" != 0 ] && [ "$(fm_get "$task_dir/spec.md" status)" = paused ] && note_kept'
   run_restore "$shell" user paused '' drafting
   assert "$shell: the user status wins" '[ "$rc" = 0 ] && [ "$(fm_get "$task_dir/spec.md" status)" = drafting ] && renamed'
+  pause_layout=folder run_restore "$shell" job paused waiting-user
+  assert "$shell: a task job folder is renamed to pause-<time>" '[ "$rc" = 0 ] && [ "$(fm_get "$task_dir/spec.md" status)" = waiting-user ] && [ ! -e "$task_dir/pause" ] && [ -f "$task_dir/pause-$note_time/job.md" ]'
+  pause_layout=folder run_restore "$shell" jobtypo paused exectuing
+  assert "$shell: a typo keeps the task job folder" '[ "$rc" != 0 ] && [ -f "$task_dir/pause/job.md" ] && [ ! -e "$task_dir/pause-$note_time" ]'
 done
 
 # The parent of the shell that runs the trace block is the session. Its command line holds the folder, so it must not be listed.
