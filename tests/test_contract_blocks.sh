@@ -311,7 +311,7 @@ setup_world "files-run"
 task="$VAULT/Tasks/$task_id"; prepare_inputs "$task"
 yq '.sections.abilities.items = [{"text": "New text.", "refs": ["cmd/main.go:1"]}]' "$CONTRACT" >"$task/contract.draft.yaml"
 cp "$CONTRACT" "$world_dir/contract.orig"
-run_block "scripts='$repo_root/scripts'; $(fill "$(code_after "$deliver" '2. Run')" '<task folder>' "$(quote "$task")" '<contract_file>' "$(quote "$CONTRACT")" '<task_id>' "$task_id")" bash
+run_block "scripts='$repo_root/scripts'; $(fill "$(code_after <(printf '%s\n' "$files_part") '2. Run')" '<task folder>' "$(quote "$task")" '<contract_file>' "$(quote "$CONTRACT")" '<task_id>' "$task_id")" bash
 assert "Contract files: the write command exits 0 and saves the file lines ($out)" '[ "$rc" = 0 ] && grep -qxF "replaced: $CONTRACT (old copy: $contract_folder/_archive/$task_id/svc.contract.yaml)" "$task/contract-files.txt" && grep -qxF "new: $contract_folder/decisions/0001-baseline.md" "$task/contract-files.txt"'
 run_block "$(fill "$(jq -r .undo <<<"$files_record")" '<scripts>' "$repo_root/scripts" '<task folder>' "$task" '<contract_file>' "$CONTRACT" '<task_id>' "$task_id")" bash
 assert "Contract files: the recorded undo restores the contract ($out)" '[ "$rc" = 0 ] && cmp -s "$CONTRACT" "$world_dir/contract.orig" && [ ! -e "$contract_folder/decisions" ]'
