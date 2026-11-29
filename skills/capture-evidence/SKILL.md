@@ -26,7 +26,7 @@ Capture raw screenshots and videos into `/tmp/wstack-evidence/<task_id>/raw/`. `
    curl -v "$url" 2>&1 | bash "${CLAUDE_PLUGIN_ROOT}/scripts/redact-log.sh" /dev/stdin "/tmp/wstack-evidence/<task_id>/check-1.log"
    ```
 
-2. Open the saved log. Confirm no token, cookie, or key remains. If one remains, delete the log and stop.
+2. Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/redact-log.sh" --check "/tmp/wstack-evidence/<task_id>/check-1.log"`. Exit 0 means the redactor finds nothing more to remove. Exit 1 prints the numbers of the lines that still hold a secret name with a value: delete the log and stop. The script knows only the listed secret names, so also read the log once for any other token, cookie, or key.
 
 The text log is the main evidence. The user reads the exact data from it.
 

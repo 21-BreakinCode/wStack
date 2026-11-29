@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# The review gate. The kind table is the one in agents/reviewer.md.
+# usage: review-check.sh counts <review.md>
+#          Counts the "### F<n> <kind> blocking:<yes|no>" headings and sets blocking_findings and non_blocking_findings.
+#          Exit 1: a blocking value disagrees with the kind table, or a kind is unknown. Nothing is set.
+#        review-check.sh gate <task_dir> [--check-only]
+#          Needs: every "## Evidence" line has the result pass (the third field of "<check> → <file> → <result> → <link>",
+#          or the last field), 0 blocking findings (recounted), undo steps under "## Decisions", and
+#          $HOME/.wstack/pages/<task_id>/review.html. If all hold, sets result: pass and the counts. --check-only sets nothing.
+#          A non-empty "held" list in report.md is printed and is not a failure.
+# Exit codes: 0 ok, 1 a check failed (each failure is on stderr), 2 bad call.
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/frontmatter.sh"
+
+usage() { echo "usage: review-check.sh counts <review.md> | gate <task_dir> [--check-only]" >&2; exit 2; }
+
+section_lines() {  # <file> <heading>: the non-blank lines under "## <heading>", up to the next "## " heading
+  awk -v heading="## $2" '
+    { sub(/\r$/, "") }
+    $0 == heading { inside = 1; next }
+    /^## / { inside = 0 }
+    inside && $0 !~ /^[ \t]*$/ && $0 !~ /^<!--.*-->$/ { print }
+  ' "$1"
+}
+
+# Prints "<blocking> <non-blocking>" for review.md. A bad heading goes to stderr and the function returns 1.
+count_findings() {  # <review.md>
+  local blocking=0 non_blocking=0 id kind flag expected heading_failed=0
+  while read -r id kind flag; do
+    case "$kind" in
+      spec-mismatch|correctness|security|contract-mismatch) expected="blocking:yes" ;;
+      design|tests) expected="blocking:no" ;;
+      *) echo "review-check: $id has an unknown kind '$kind'" >&2; heading_failed=1; continue ;;
+    esac
+    if [ "$flag" != "$expected" ]; then
+      echo "review-check: $id is kind $kind, which needs $expected, not $flag" >&2; heading_failed=1; continue
+    fi
+    if [ "$expected" = "blocking:yes" ]; then blocking=$((blocking + 1)); else non_blocking=$((non_blocking + 1)); fi
+  done < <(sed -n 's/\r$//; s/^### \(F[0-9][0-9]*\) \([^ ]*\) \(blocking:[^ ]*\)[ ]*$/\1 \2 \3/p' "$1")
+  [ "$heading_failed" -eq 0 ] || return 1
+  echo "$blocking $non_blocking"
+}
+
+[ $# -ge 2 ] || usage
+command_name="$1"
+case "$command_name" in
+  counts)
+    [ $# -eq 2 ] || usage
+    [ -f "$2" ] || { echo "review-check: no such file: $2" >&2; exit 2; }
+    counts="$(count_findings "$2")" || exit 1
+    fm_set "$2" blocking_findings "${counts% *}"
+    fm_set "$2" non_blocking_findings "${counts#* }"
+    echo "blocking_findings: ${counts% *}"
+    echo "non_blocking_findings: ${counts#* }"
+    ;;
+  gate)
+    check_only=0
+    if [ $# -eq 3 ] && [ "$3" = "--check-only" ]; then check_only=1; elif [ $# -ne 2 ]; then usage; fi
+    task_dir="$2"
+    review="$task_dir/review.md"
+    [ -f "$review" ] || { echo "review-check: no such file: $review" >&2; exit 2; }
+
+    failures=0
+    fail() { echo "review-check: $1" >&2; failures=$((failures + 1)); }
+
+    counts="$(count_findings "$review")" || { counts="0 0"; failures=$((failures + 1)); }
+    blocking="${counts% *}"
+    [ "$blocking" -eq 0 ] || fail "$blocking blocking findings are open"
+
+    evidence_lines="$(section_lines "$review" Evidence)"
+    [ -n "$evidence_lines" ] || fail "evidence: no line under ## Evidence"
+    while IFS= read -r evidence_line; do
+      [ -n "$evidence_line" ] || continue
+      result_field="$(awk -F ' → ' '{ r = (NF >= 3) ? $3 : $NF; sub(/^[ \t]+/, "", r); sub(/[ \t]+$/, "", r); print r }' <<<"$evidence_line")"
+      [ "$result_field" = pass ] || fail "evidence is not pass: $evidence_line"
+    done <<<"$evidence_lines"
+
+    [ -n "$(section_lines "$review" Decisions)" ] || fail "## Decisions has no undo steps"
+
+    task_id="$(fm_get "$review" task_id)"
+    review_page="$HOME/.wstack/pages/$task_id/review.html"
+    { [ -n "$task_id" ] && [ -f "$review_page" ]; } || fail "review.html is missing: $review_page"
+
+    held="$(fm_get "$task_dir/report.md" held 2>/dev/null || true)"
+    held_names="$(jq -r 'if type == "array" then join(", ") else empty end' <<<"${held:-[]}" 2>/dev/null || true)"
+    [ -z "$held_names" ] || echo "held: $held_names"
+
+    [ "$failures" -eq 0 ] || exit 1
+    if [ "$check_only" -eq 0 ]; then
+      fm_set "$review" blocking_findings "$blocking"
+      fm_set "$review" non_blocking_findings "${counts#* }"
+      fm_set "$review" result pass
+    fi
+    echo "gate: pass"
+    ;;
+  *) usage ;;
+esac

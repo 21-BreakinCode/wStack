@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 # Deletes every object under evidence/<task_id>/ with cf: list the prefix, then bulk-delete by key list (at most 1000 keys per call).
 # Never uses bulk-delete --prefix, which starts a prefix-delete job.
+# --repo and --local-only-repos: a repo in the list is skipped (exit 0). --pr <n>: refuses (exit 1) unless that pull request is MERGED.
 set -euo pipefail
 
-task_id="" bucket="" dry_run=0
+task_id="" bucket="" dry_run=0 repo="" local_only_repos="" pr_number=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --task-id) task_id="${2:-}"; shift 2 ;;
     --bucket) bucket="${2:-}"; shift 2 ;;
     --dry-run) dry_run=1; shift ;;
+    --repo) repo="${2:-}"; shift 2 ;;
+    --local-only-repos) local_only_repos="${2:-}"; shift 2 ;;
+    --pr) pr_number="${2:-}"; shift 2 ;;
     *) echo "evidence-delete: unknown argument: $1" >&2; exit 1 ;;
   esac
 done
@@ -19,6 +23,17 @@ if ! task_id_ok "$task_id"; then
   exit 1
 fi
 [ -n "$bucket" ] || { echo "evidence-delete: --bucket is required" >&2; exit 1; }
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if bash "$script_dir/repo-is-local-only.sh" "$repo" "$local_only_repos"; then
+  echo "skipped: repo $repo is in local_evidence_only_repos"
+  exit 0
+fi
+if [ -n "$pr_number" ]; then
+  [[ "$pr_number" =~ ^[0-9]+$ ]] || { echo "evidence-delete: --pr must be a number: $pr_number" >&2; exit 1; }
+  pr_state="$(gh pr view "$pr_number" --json state -q .state)" || pr_state=""
+  [ "$pr_state" = MERGED ] || { echo "evidence-delete: pull request $pr_number is '${pr_state:-unknown}', not MERGED" >&2; exit 1; }
+fi
 
 prefix="evidence/$task_id/"
 if [ "$dry_run" = 1 ]; then

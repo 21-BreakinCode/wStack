@@ -19,7 +19,7 @@ The dispatch prompt gives you the task folder. It also gives the change: a diff 
 
 If the dispatch prompt gives only the diff of an edit after the last review, review only that diff. Keep each old finding under `## Findings` that the diff does not fix, and remove each old finding that it fixes.
 
-If the change is a git range, read it with `git diff`. Use Bash for read-only commands and for `frontmatter-set.sh` only. Never edit the work.
+If the change is a git range, read it with `git diff`. Use Bash for read-only commands and for `review-check.sh counts` only. Never edit the work.
 
 ## What to check
 
@@ -88,14 +88,13 @@ Rules:
 
 ## Set the counts
 
-After you write the findings, count the blocks with `blocking:yes` and the blocks with `blocking:no`. Set both in the `review.md` frontmatter:
+After you write the findings, run this. It counts the blocks and sets `blocking_findings` and `non_blocking_findings` in the `review.md` frontmatter:
 
 ```
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/frontmatter-set.sh" "<task folder>/review.md" blocking_findings <count>
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/frontmatter-set.sh" "<task folder>/review.md" non_blocking_findings <count>
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-check.sh" counts "<task folder>/review.md"
 ```
 
-Do this every time, also when you found nothing. Never set `result`. The Verify stage sets it.
+Do this every time, also when you found nothing. Exit 1 means a `blocking:` value disagrees with the table in "Kinds and blocking": stderr names the finding. Fix its heading and run the command again. Never set `result`. The Verify stage sets it.
 
 ## Reply
 

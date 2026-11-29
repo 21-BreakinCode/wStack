@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$repo_root/tests/_assert.sh"
+source "$repo_root/scripts/lib/frontmatter.sh"
+script="$repo_root/scripts/review-check.sh"
+work_dir="$(mktemp -d)"
+trap 'rm -rf "$work_dir"' EXIT
+export HOME="$work_dir/home"; mkdir -p "$HOME"
+task_id="2026-01-01-demo"
+task_dir="$work_dir/task"
+review="$task_dir/review.md"
+
+# make_review <findings> <evidence> <decisions>: writes a review.md from the template
+make_review() {
+  mkdir -p "$task_dir"
+  {
+    printf -- '---\ntask_id: %s\nresult:\nblocking_findings: 0\nnon_blocking_findings: 0\nevidence_location:\n---\n\n' "$task_id"
+    printf '## Findings\n%s\n\n## Decisions\n%s\n\n## Evidence\n%s\n\n## Diagram\n' "$1" "$2" "$3"
+  } > "$review"
+}
+make_page() { mkdir -p "$HOME/.wstack/pages/$task_id"; : > "$HOME/.wstack/pages/$task_id/review.html"; }
+good_decisions='- Undo: git revert the commit.'
+good_evidence=$'- check one → check-1.log → pass\n- check two → check-2.webp → pass → https://ev.example.com/evidence/x/check-2.webp'
+no_findings='No findings.'
+mixed_findings=$'### F1 correctness blocking:yes\n- Where: a.sh:1\n\n### F2 design blocking:no\n- Where: b.sh:2\n\n### F3 security blocking:yes\n- Where: c.sh:3'
+
+# counts
+make_review "$mixed_findings" "$good_decisions" "$good_evidence"
+bash "$script" counts "$review" >/dev/null
+assert "counts: blocking 2" '[ "$(fm_get "$review" blocking_findings)" = 2 ]'
+assert "counts: non-blocking 1" '[ "$(fm_get "$review" non_blocking_findings)" = 1 ]'
+make_review "$no_findings" "$good_decisions" "$good_evidence"
+fm_set "$review" blocking_findings 5
+bash "$script" counts "$review" >/dev/null
+assert "counts: no findings resets to 0 and 0" '[ "$(fm_get "$review" blocking_findings)" = 0 ] && [ "$(fm_get "$review" non_blocking_findings)" = 0 ]'
+make_review $'### F1 design blocking:yes\n- Where: a.sh:1' "$good_decisions" "$good_evidence"
+status=0; err="$(bash "$script" counts "$review" 2>&1 >/dev/null)" || status=$?
+assert "counts: design marked blocking:yes exits 1 and names F1" '[ "$status" = 1 ] && [[ "$err" == *F1* ]]'
+assert "counts: a refused count sets nothing" '[ "$(fm_get "$review" blocking_findings)" = 0 ]'
+make_review $'### F1 correctness blocking:no\n- Where: a.sh:1' "$good_decisions" "$good_evidence"
+status=0; bash "$script" counts "$review" >/dev/null 2>&1 || status=$?
+assert "counts: correctness marked blocking:no exits 1" '[ "$status" = 1 ]'
+make_review $'### F1 style blocking:no\n- Where: a.sh:1' "$good_decisions" "$good_evidence"
+status=0; bash "$script" counts "$review" >/dev/null 2>&1 || status=$?
+assert "counts: unknown kind exits 1" '[ "$status" = 1 ]'
+status=0; bash "$script" counts "$work_dir/none.md" >/dev/null 2>&1 || status=$?
+assert "counts: missing file exits 2" '[ "$status" = 2 ]'
+
+# gate: pass
+make_review "$no_findings" "$good_decisions" "$good_evidence"; make_page
+out="$(bash "$script" gate "$task_dir")"
+assert "gate: all four hold, result pass" '[ "$(fm_get "$review" result)" = pass ]'
+assert "gate: pass also sets the counts" '[ "$(fm_get "$review" blocking_findings)" = 0 ]'
+
+# gate: each condition alone fails
+gate_fails() {  # <label> : the gate exits 1, sets no result, and names <needle>
+  local label="$1" needle="$2" status=0 err
+  fm_set "$review" result ""
+  err="$(bash "$script" gate "$task_dir" 2>&1 >/dev/null)" || status=$?
+  assert "gate fails: $label" '[ "$status" = 1 ] && [ -z "$(fm_get "$review" result)" ] && [[ "$err" == *"$needle"* ]]'
+}
+make_review "$no_findings" "$good_decisions" $'- check one → check-1.log → pass\n- check two → check-2.log → fail'; make_page
+gate_fails "an evidence line ends in fail" "check two"
+make_review "$no_findings" "$good_decisions" ""; make_page
+gate_fails "no evidence line" "evidence"
+make_review "$mixed_findings" "$good_decisions" "$good_evidence"; make_page
+gate_fails "blocking findings" "blocking"
+make_review "$no_findings" "" "$good_evidence"; make_page
+gate_fails "no undo steps" "Decisions"
+make_review "$no_findings" "$good_decisions" "$good_evidence"; rm -f "$HOME/.wstack/pages/$task_id/review.html"
+gate_fails "no review.html" "review.html"
+make_review $'### F1 design blocking:yes\n- Where: a.sh:1' "$good_decisions" "$good_evidence"; make_page
+gate_fails "a blocking value that disagrees with the kind" "F1"
+
+# gate: a stale counts field is recounted, not trusted
+make_review "$mixed_findings" "$good_decisions" "$good_evidence"; make_page
+fm_set "$review" blocking_findings 0
+gate_fails "stale blocking_findings: 0 with two blocking headings" "blocking"
+
+# gate --check-only
+make_review "$no_findings" "$good_decisions" "$good_evidence"; make_page
+bash "$script" gate "$task_dir" --check-only >/dev/null
+assert "check-only: exit 0 and result stays empty" '[ -z "$(fm_get "$review" result)" ]'
+make_review "$mixed_findings" "$good_decisions" "$good_evidence"; make_page
+status=0; bash "$script" gate "$task_dir" --check-only >/dev/null 2>&1 || status=$?
+assert "check-only: a failing gate exits 1 and the counts stay 0" '[ "$status" = 1 ] && [ "$(fm_get "$review" blocking_findings)" = 0 ]'
+
+# gate: a held step is not a failure, and the gate names it
+make_review "$no_findings" "$good_decisions" "$good_evidence"; make_page
+printf -- '---\ntask_id: %s\nheld: ["merge","deploy"]\n---\n' "$task_id" > "$task_dir/report.md"
+out="$(bash "$script" gate "$task_dir")"
+assert "held: gate passes and names each held step" '[ "$(fm_get "$review" result)" = pass ] && [[ "$out" == *"held: merge, deploy"* ]]'
+printf -- '---\ntask_id: %s\nheld: []\n---\n' "$task_id" > "$task_dir/report.md"
+out="$(bash "$script" gate "$task_dir")"
+assert "held: an empty list prints no held line" '[[ "$out" != *held* ]]'
+
+# usage
+status=0; bash "$script" >/dev/null 2>&1 || status=$?
+assert "no arguments exits 2" '[ "$status" = 2 ]'
+status=0; bash "$script" gate "$work_dir/missing" >/dev/null 2>&1 || status=$?
+assert "gate with a missing task folder exits 2" '[ "$status" = 2 ]'
+
+finish

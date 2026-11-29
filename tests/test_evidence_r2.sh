@@ -159,4 +159,29 @@ assert "round cap: exit 1" '[ "$cap_status" = 1 ]'
 assert "round cap: says too many delete rounds" '[[ "$cap_out" == *"too many delete rounds"* ]]'
 assert "round cap: exactly 1000 bulk-deletes" '[ "$(grep -c "bulk-delete" "$FAKE_LOG")" = 1000 ]'
 
+
+# delete: --repo, --local-only-repos, --pr
+fresh_log
+out="$(FAKE_CF_LIST="$one_key_listing" bash "$delete" --task-id "$task_id" --bucket bkt --repo o/r --local-only-repos "a/b,o/r" --pr 5)"
+assert "delete: a local-only repo is skipped, no cf and no gh call" '[ "$(grep -c "^cf " "$FAKE_LOG")" = 0 ] && ! grep -q "^gh " "$FAKE_LOG" && [[ "$out" == *"skipped"* ]]'
+
+fresh_log
+status=0
+err="$(FAKE_PR_STATE=OPEN FAKE_CF_LIST="$one_key_listing" bash "$delete" --task-id "$task_id" --bucket bkt --repo o/r --local-only-repos "x/y" --pr 5 2>&1 >/dev/null)" || status=$?
+assert "delete: an OPEN pull request is refused with exit 1, no cf call" '[ "$status" = 1 ] && [[ "$err" == *"OPEN"* ]] && ! grep -q "^cf " "$FAKE_LOG"'
+for refused_state in CLOSED ""; do
+  fresh_log
+  status=0
+  FAKE_PR_STATE="$refused_state" FAKE_CF_LIST="$one_key_listing" bash "$delete" --task-id "$task_id" --bucket bkt --repo o/r --local-only-repos "" --pr 5 >/dev/null 2>&1 || status=$?
+  assert "delete: pull request state '$refused_state' is refused" '[ "$status" = 1 ] && ! grep -q "^cf r2 objects bulk-delete" "$FAKE_LOG"'
+done
+
+fresh_log
+FAKE_PR_STATE=MERGED FAKE_CF_LIST="$one_key_listing" bash "$delete" --task-id "$task_id" --bucket bkt --repo o/r --local-only-repos "x/y" --pr 5 >/dev/null
+assert "delete: a MERGED pull request deletes, after asking gh for that number" 'grep -q "^gh pr view 5 " "$FAKE_LOG" && grep -q "^cf r2 objects bulk-delete" "$FAKE_LOG"'
+
+status=0
+bash "$delete" --task-id "$task_id" --bucket bkt --pr abc >/dev/null 2>&1 || status=$?
+assert "delete: a non-numeric --pr exits 1" '[ "$status" = 1 ]'
+
 finish
