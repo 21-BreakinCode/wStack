@@ -179,6 +179,23 @@ class _Stack:
             if not token:
                 return names
 
+    def storage_put(self, bucket: str, path: str, data: bytes) -> None:
+        """Upload data to bucket/path in the storage emulator. A missing bucket is created first. A non-2xx answer
+        raises with the status only."""
+        if not isinstance(data, bytes):
+            raise TypeError("storage_put: data must be bytes")
+        host = os.environ["WSTACK_GCS_HOST"]
+        create_url = f"http://{host}/storage/v1/b?{urllib.parse.urlencode({'project': os.environ['WSTACK_PROJECT']})}"
+        status, _body = _send(create_url, "POST", jsonlib.dumps({"name": bucket}).encode(),
+                              {"Content-Type": "application/json"})
+        if not (200 <= status < 300 or status == 409):  # 409: the bucket exists
+            raise RuntimeError(f"storage_put: create bucket: HTTP {status}")
+        query = urllib.parse.urlencode({"uploadType": "media", "name": path}, quote_via=urllib.parse.quote)
+        status, _body = _send(f"http://{host}/upload/storage/v1/b/{urllib.parse.quote(bucket, safe='')}/o?{query}",
+                              "POST", data, {"Content-Type": "application/octet-stream"})
+        if not 200 <= status < 300:
+            raise RuntimeError(f"storage_put: upload: HTTP {status}")
+
     def calls(self, edge: str) -> list:
         """The call log lines of one edge (ruling R70). mitmproxy writes the HAR only on a stop, so this reads the
         call log that the recorder addon appends to."""

@@ -72,6 +72,21 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(404, {"error": {"code": 404, "message": SECRET}})
         if re.fullmatch(rf"/v1/projects/{PROJECT}/topics/[a-z-]+:publish", self.path):
             return self.reply(200, {"messageIds": ["7"]})
+        if self.command == "POST" and self.path == f"/storage/v1/b?project={PROJECT}":
+            name = json.loads(body)["name"]
+            if name in Fake.objects:
+                return self.reply(409, {"error": {"code": 409, "message": SECRET}})
+            Fake.objects[name] = []
+            return self.reply(200, {"name": name})
+        upload = re.fullmatch(r"/upload/storage/v1/b/([^/?]+)/o\?uploadType=media&name=(.+)", self.path)
+        if self.command == "POST" and upload:
+            bucket, name = (urllib.parse.unquote(part) for part in upload.groups())
+            if bucket == "full-bucket":
+                return self.reply(507, {"error": {"code": 507, "message": SECRET}})
+            if bucket not in Fake.objects:
+                return self.reply(404, {"error": {"code": 404, "message": SECRET}})
+            Fake.objects[bucket] = Fake.objects[bucket] + [name]
+            return self.reply(200, {"name": name, "size": str(len(body))})
         listing = re.fullmatch(r"/storage/v1/b/([^/?]+)/o(?:\?pageToken=(\d+))?", self.path)
         if listing:
             names = Fake.objects.get(urllib.parse.unquote(listing.group(1)))
@@ -326,6 +341,23 @@ stack._start_scenario()
 check("a new scenario removes every runtime stub", lambda: not os.path.exists(stub_file))
 stack._start_scenario()
 check("a new scenario with no stub file is fine", lambda: not os.path.exists(stub_file))
+# storage_put: uploads bytes to the storage emulator, and creates the bucket first
+put_result = stack.storage_put("videos-new", "a/b c.bin", b"\x00made-up bytes")
+creates = [r for r in Fake.requests if r[0] == "POST" and r[1].startswith("/storage/v1/b?")]
+uploads = [r for r in Fake.requests if r[1].startswith("/upload/")]
+check("storage_put creates a missing bucket, then uploads the bytes under the object name, and returns None",
+      lambda: put_result is None and json.loads(creates[-1][3]) == {"name": "videos-new"}
+      and uploads[-1][1] == "/upload/storage/v1/b/videos-new/o?uploadType=media&name=a%2Fb%20c.bin"
+      and uploads[-1][3] == b"\x00made-up bytes" and stack.storage_list("videos-new") == ["a/b c.bin"])
+stack.storage_put("videos-in", "d/six.json", b"{}")
+check("storage_put into a bucket that exists goes on after the 409 of the create",
+      lambda: stack.storage_list("videos-in")[-1] == "d/six.json")
+Fake.objects["full-bucket"] = []
+put_error = raised(lambda: stack.storage_put("full-bucket", "x", b"x"))
+check("a non-2xx upload raises with the status and no body",
+      lambda: isinstance(put_error, RuntimeError) and "507" in str(put_error) and SECRET not in str(put_error))
+check("storage_put takes bytes only",
+      lambda: isinstance(raised(lambda: stack.storage_put("videos-in", "x", "text")), TypeError))
 server.shutdown()
 PY
 
@@ -337,5 +369,5 @@ while IFS= read -r line; do
     *) echo "$line" ;;
   esac
 done <<< "$check_out"
-assert "the driver ran 54 checks" '[ "$(printf "%s\n" "$check_out" | grep -c "^PASS\|^FAIL")" = 54 ]'
+assert "the driver ran 58 checks" '[ "$(printf "%s\n" "$check_out" | grep -c "^PASS\|^FAIL")" = 58 ]'
 finish
