@@ -78,6 +78,20 @@ assert "stack.yaml without env_source gives one error" '[ "$(echo "$malformed" |
 assert "compose services null gives one error" '[ "$(echo "$malformed" | sed -n 2p)" = "1 compose has no services" ]'
 assert "stack.yaml not a mapping gives one error" '[ "$(echo "$malformed" | sed -n 3p)" = "1 stack.yaml is not a mapping" ]'
 
+outside_cases="$(PYTHONPATH="$repo_root/scripts/stack" python3 - "$fixture_dir/vault/01Project/Acme/Services/worker-a/stack" <<'PY3'
+import sys
+from stack_slice import lint
+slice_dir = sys.argv[1]
+compose = {"services": {"api": {"build": "."}}}
+for outside in (["worker-b", "client-c"], "worker-b", ["worker-b", 3]):
+    errors = lint(slice_dir, compose, {"env_source": {"app": "env-repo"}, "outside": outside}, {"env-repo"})
+    print(len(errors), errors[0].split(": ")[1] if errors else "-")
+PY3
+)"
+assert "outside as a list of app names passes" '[ "$(echo "$outside_cases" | sed -n 1p)" = "0 -" ]'
+assert "outside as a string gives one error" '[ "$(echo "$outside_cases" | sed -n 2p)" = "1 outside not a list of app names" ]'
+assert "outside with a number gives one error" '[ "$(echo "$outside_cases" | sed -n 3p)" = "1 outside not a list of app names" ]'
+
 bad_call_status=0
 python3 "$slice_py" >/dev/null 2>&1 || bad_call_status=$?
 assert "bad call exits 2" '[ "$bad_call_status" = 2 ]'

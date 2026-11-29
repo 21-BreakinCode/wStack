@@ -147,6 +147,38 @@ edges_of() { pj "\" \".join(e[\"from\"] + \">\" + e[\"to\"] for e in p[\"edges\"
 assert "R145: a call from a mapped app outside the stack into it is an outside edge; calls out stay stub edges" \
   '[ "$status" = 0 ] && [ "$(edges_of outside)" = "client-c>example-service worker-a>example-service" ] && [ "$(edges_of stub)" = "example-service>worker-a example-service>worker-b" ] && [ -z "$(edges_of real)" ]'
 
+# outside: in the root slice keeps worker-a out of the stack. Its slice may be missing.
+root_stack="$slices/example-service/stack/stack.yaml"
+cp "$root_stack" "$work_dir/root-stack.yaml.good"
+cp "$slices/worker-b/stack/stack.yaml" "$work_dir/worker-b-stack.yaml.good"
+mv "$slices/worker-a/stack" "$work_dir/worker-a-stack"
+printf 'outside:\n  - worker-a\n' >> "$root_stack"
+printf 'outside:\n  - client-c\n' >> "$slices/worker-b/stack/stack.yaml"
+run_plan --vault "$vault" --tree "$root_tree"
+assert "outside: plan without the outside app's slice exits 0" '[ "$status" = 0 ] && [ "$out" = "$expected_id" ]'
+assert "outside: the outside app is not a service; outside: of a slice that is not the root does not count" \
+  '[ "$(pj "\" \".join(sorted(p[\"services\"]))")" = "client-c example-service worker-b" ]'
+assert "outside: a call to the outside app is a stub edge" '[ "$(edges_of stub)" = "client-c>legacy-d example-service>worker-a" ]'
+assert "outside: a call from the outside app is an outside edge" '[ "$(edges_of outside)" = "worker-a>example-service" ]'
+cp "$work_dir/root-stack.yaml.good" "$root_stack"
+printf 'outside:\n  - ghost-e\n' >> "$root_stack"
+run_plan --vault "$vault" --tree "$root_tree"
+assert "outside: an app that is not mapped exits 1 with one line" \
+  '[ "$status" = 1 ] && [ "$out" = "example-service: stack.yaml: outside: ghost-e is not in the Service Mapping" ]'
+cp "$work_dir/root-stack.yaml.good" "$root_stack"
+printf 'outside:\n  - example-service\n' >> "$root_stack"
+run_plan --vault "$vault" --tree "$root_tree"
+assert "outside: the root exits 1 with one line" \
+  '[ "$status" = 1 ] && [ "$out" = "example-service: stack.yaml: outside: example-service is the root" ]'
+cp "$work_dir/root-stack.yaml.good" "$root_stack"
+mkdir "$slices/worker-a/stack" && echo "notes" > "$slices/worker-a/stack/notes.md"
+run_plan --vault "$vault" --tree "$root_tree"
+assert "a slice folder with neither stack.yaml nor compose.yml is no slice: one line" \
+  '[ "$status" = 1 ] && [ "$out" = "worker-a: stack: no slice: $slices/worker-a/stack has no stack.yaml or compose.yml" ]'
+rm -rf "$slices/worker-a/stack"
+cp "$work_dir/worker-b-stack.yaml.good" "$slices/worker-b/stack/stack.yaml"
+mv "$work_dir/worker-a-stack" "$slices/worker-a/stack"
+
 # R149: the plan of a stack that is up stays as it is.
 python3 -c 'import json, sys; p = json.load(open(sys.argv[1])); p["status"] = "up"; json.dump(p, open(sys.argv[1], "w"))' "$plan_file"
 plan_before="$(cat "$plan_file")"

@@ -99,6 +99,9 @@ def lint(slice_dir: str, compose: dict, stack_yaml: dict, mapped_apps: set) -> l
         errors.append("stack.yaml: missing env_source: env_source.app is required")
     elif env_app not in mapped_apps:
         errors.append("stack.yaml: env_source app not mapped: %s is not in the Service Mapping" % env_app)
+    outside = stack_yaml.get("outside", [])
+    if not isinstance(outside, list) or not all(isinstance(app, str) for app in outside):
+        errors.append("stack.yaml: outside not a list of app names: got %s" % json.dumps(outside))
     for stub_path in _stub_paths_in(stack_yaml):
         if not os.path.exists(os.path.join(slice_dir, stub_path)):
             errors.append("stack.yaml: missing stub path: %s" % stub_path)

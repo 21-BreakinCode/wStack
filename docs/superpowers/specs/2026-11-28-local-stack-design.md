@@ -107,9 +107,10 @@ Other choices the user made:
 
 1. wStack maps the current tree to its app (section 3), then reads that app's contract.
 2. The neighbors are the apps in the root's `depends_on` items that have `app`, plus every mapped contract whose `depends_on` names the root. `--depth N` repeats the walk from each new service. The default depth is 1.
-3. Contract `consumers` items have no `app` field. A consumer enters the stack only through its own `depends_on` edge.
-4. The env repo is a mapped app, but it does not run. Each slice names it in `stack.yaml` (section 4). It goes through the same tree approval as a running service.
-5. The drift report shows, per service tree: branch, HEAD, commits ahead and behind `origin/HEAD`, dirty state, HEAD against the edge's `mapped_commit`, and HEAD against the contract's `verified_commit`. For the env repo, it also shows the diff of each slice's values template against the slice's `compare_ref`. An example `compare_ref` is the branch that the development environment deploys from. Drift is a report, not a stop.
+3. The root slice's `stack.yaml` can list apps under `outside:`. Those apps never join the stack at any depth, and the walk does not continue through them. A call to an outside app is a stub edge, and a call from it is an outside edge. Only the root slice's `outside:` counts.
+4. Contract `consumers` items have no `app` field. A consumer enters the stack only through its own `depends_on` edge.
+5. The env repo is a mapped app, but it does not run. Each slice names it in `stack.yaml` (section 4). It goes through the same tree approval as a running service.
+6. The drift report shows, per service tree: branch, HEAD, commits ahead and behind `origin/HEAD`, dirty state, HEAD against the edge's `mapped_commit`, and HEAD against the contract's `verified_commit`. For the env repo, it also shows the diff of each slice's values template against the slice's `compare_ref`. An example `compare_ref` is the branch that the development environment deploys from. Drift is a report, not a stop.
 
 ### 3. Trees and worktrees
 
@@ -163,6 +164,8 @@ render:                              # what the deploy tool adds (spike S-a)
   - an `env_source` app that is not in the Service Mapping
   - a feature function with a partial header (section 11)
   - a stub path that does not exist
+  - an `outside` value that is not a list of app names
+- If the root slice's `outside:` names the root or an app that is not in the Service Mapping, the plan stops with one line. A slice folder with neither `stack.yaml` nor `compose.yml` counts as no slice.
 
 ### 5. Branch and tree approval
 

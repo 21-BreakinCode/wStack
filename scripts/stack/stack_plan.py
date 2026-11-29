@@ -57,6 +57,22 @@ def _yaml_json(path: str):
     raise ValueError("%s: yaml error: yq cannot parse it" % os.path.basename(path))
 
 
+def _outside_apps(root: str, mapping: dict):
+    """(apps, error lines) from the root slice's stack.yaml `outside:`. Only the root slice counts. A slice that
+    cannot be read or an `outside:` that is not a list gives no apps here: the slice lint reports it."""
+    try:
+        stack_yaml = _yaml_json(os.path.join(mapping[root]["slice_dir"], "stack.yaml"))
+    except ValueError:
+        return set(), []
+    outside = stack_yaml.get("outside") if isinstance(stack_yaml, dict) else None
+    if not isinstance(outside, list) or not all(isinstance(app, str) for app in outside):
+        return set(), []
+    errors = ["%s: stack.yaml: outside: %s is the root" % (root, app) for app in outside if app == root]
+    errors += ["%s: stack.yaml: outside: %s is not in the Service Mapping" % (root, app)
+               for app in outside if app not in mapping]
+    return set(outside), errors
+
+
 def _lint_slices(services: list, mapping: dict):
     """Lint the slice of each service. Return the error lines and each slice's env_source."""
     errors, env_sources = [], {}
@@ -64,6 +80,9 @@ def _lint_slices(services: list, mapping: dict):
         slice_dir = mapping[app]["slice_dir"]
         if not os.path.isdir(slice_dir):
             errors.append("%s: stack: no slice: %s does not exist" % (app, slice_dir))
+            continue
+        if not any(os.path.exists(os.path.join(slice_dir, name)) for name in ("stack.yaml", "compose.yml")):
+            errors.append("%s: stack: no slice: %s has no stack.yaml or compose.yml" % (app, slice_dir))
             continue
         try:
             compose = _yaml_json(os.path.join(slice_dir, "compose.yml"))
@@ -201,7 +220,10 @@ def plan_stack(org: str, root: str, root_tree: str, depth: int, work_dir: str, c
     """Return (exit code, stdout lines). Exit 0 writes plan.json. Raises BadCall for exit 2, also instead of writing
     over the plan of a stack that is up."""
     mapping, contracts = _read_inputs(work_dir)
-    graph = walk(root, contracts, depth)
+    outside, errors = _outside_apps(root, mapping)
+    if errors:
+        return 1, errors
+    graph = walk(root, contracts, depth, outside)
     errors, env_sources = _lint_slices(graph["services"], mapping)
     if errors:
         return 1, errors

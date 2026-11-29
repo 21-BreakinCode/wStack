@@ -53,5 +53,12 @@ neighbors="$(python3 "$graph_py" example-service 1 "$work_dir/neighbors.json")"
 assert "depth 1 keeps edge between two neighbors" 'echo "$neighbors" | field edges | grep -q "\[\"worker-a\", \"worker-b\"\]"'
 assert "depth 1 drops edge to app outside services" '! echo "$neighbors" | field edges | grep -q "legacy-d"'
 
+outside_walk="$(PYTHONPATH="$repo_root/scripts/stack" python3 -c '
+import json, sys
+from stack_graph import walk
+print(json.dumps(walk("example-service", json.load(open(sys.argv[1])), 2, outside={"client-c"})))' "$contracts_json")"
+assert "an outside app never joins, and the walk does not pass through it" '[ "$(echo "$outside_walk" | field services)" = "[\"example-service\", \"worker-a\", \"worker-b\"]" ]'
+assert "no real edge touches an outside app" '! echo "$outside_walk" | field edges | grep -q "client-c"'
+
 assert "bad call exits 2" '[ "$(python3 "$graph_py" worker-b >/dev/null 2>&1; echo $?)" = 2 ]'
 finish
