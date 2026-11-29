@@ -323,6 +323,18 @@ ASSUME: `spec.md` holds the current status. The worker agent updates it at each 
 | `cancelled` | The user stopped the task, or the launch failed. |
 | `paused` | The user ran `/wstack:pause-work` for the task. `paused_from` in `spec.md` holds the old status, and the job folder `pause/` in the task folder holds where the task stopped. `/wstack:continue-work` restores the status and renames the folder to `pause-<time>/`. A pause outside a task writes the job folder `~/.wstack/jobs/<folder name>-<YYYYMMDD-HHMMSS>/`. An old note `pause.md` from before 0.13.0 becomes `pause-<time>.md`. |
 
+### 6.3 Handover notes and pause jobs
+
+A pause job is the agent view of paused work. A handover note of `/wstack:create-handover` is the view for a person. A pause can link the two.
+
+- `/wstack:create-handover` writes the current branch into the note frontmatter as `branch:`.
+- `/wstack:pause-work --handover <note path>` links that note. Without the flag, the pause links the one live handover note of the current service whose `branch:` equals the current branch. With two or more such notes, the pause asks the user. With none, the pause links no note and writes nothing into the vault.
+- A link has two halves. `job.md` gets the line `- handover: <absolute note path>` under "## Job". The note gets a block between `<!-- wstack:pause -->` and `<!-- /wstack:pause -->` under `## Where it stands` at its end. The block holds the time, a one-line status, the next step, and `job: <absolute job folder path>`. A later pause replaces the block. Text outside the markers never changes. `scripts/handover/pause_link.py` writes the block.
+- `/wstack:continue-work <handover note path>` continues the linked job when its folder exists. If not, it shows the TL;DR, To-Be, and Acceptance Criteria sections of the note as the job.
+- When `/wstack:continue-work` takes a job that links a note, it replaces the block with `continued at <time> by <agent>` and the new job folder path.
+- `prune-jobs.sh` keeps a job whose linked note exists and is not archived. A note is archived when it has the `status/archived` tag or sits under `04Archive/`.
+- `/wstack:wrap-up-handovers` shows the linked job of each note: paused, continued, or missing. Archiving a note does not delete its job. The next prune removes it.
+
 ## 7. Pipeline
 
 ### 7.1 Trigger point (confirmed)

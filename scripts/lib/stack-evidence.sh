@@ -9,14 +9,17 @@ step_args=() # extra docker run arguments of the redact step: the bundle mount, 
 # The redact step, in the tools container. The raw text comes from stdin (the command cat) or from a collector command,
 # and stays in the container's memory /tmp. With passes text, stack_redact.py replaces each secret form, then
 # redact-log.sh each secret name. With passes json, the command (stack_collect.py har or taps) already redacted its JSON
-# string by string, and a text pass would break that JSON (ruling R95). The result goes to /bundle/<dest>, or to stdout
-# for -. WSTACK_SKIP_REDACT=1 skips the text passes: only the test mode of stack-collect.sh sets it (ruling R90).
+# string by string, and a text pass would break that JSON (ruling R95). With passes value, only stack_redact.py runs:
+# a JSON file such as results.json stays valid JSON, because each JSON-escaped form is in the list. The result goes to
+# /bundle/<dest>, or to stdout for -. WSTACK_SKIP_REDACT=1 skips the text passes: only the test mode of stack-collect.sh sets it (ruling R90).
 redact_step_script='set -euo pipefail
 dest="$1" passes="$2"
 shift 2
 "$@" > /tmp/raw
 if [ "${WSTACK_SKIP_REDACT:-}" = 1 ] || [ "$passes" = json ]; then
   cp /tmp/raw /tmp/out
+elif [ "$passes" = value ]; then
+  python -I /scripts/stack/stack_redact.py redact < /tmp/raw > /tmp/out
 else
   python -I /scripts/stack/stack_redact.py redact < /tmp/raw > /tmp/value
   bash /scripts/redact-log.sh /tmp/value /tmp/out
@@ -56,16 +59,18 @@ evidence_compose() {
 }
 
 # evidence_run <network> <command>...: runs a command in a read-only tools container with a memory /tmp. It mounts the
-# render volume and scripts/ read-only, plus step_args.
+# render volume and scripts/ read-only, plus step_args. stack-run.sh writes public-texts.txt (stack_report.py
+# public-texts); when it exists, it is mounted at /public-texts.txt, where stack_redact.py reads it.
 evidence_run() {
-  local run_network="$1"
+  local run_network="$1" public_args=()
   shift
+  [ ! -f "$state_dir/public-texts.txt" ] || public_args=(-v "$state_dir/public-texts.txt:/public-texts.txt:ro")
   docker run -i --rm --label "wstack.stack=$stack_id" --network "$run_network" --read-only --tmpfs /tmp \
-    -v "$volume:/render:ro" -v "$evidence_scripts_dir:/scripts:ro" ${step_args[@]+"${step_args[@]}"} \
-    "$tools_image" "$@"
+    -v "$volume:/render:ro" -v "$evidence_scripts_dir:/scripts:ro" ${public_args[@]+"${public_args[@]}"} \
+    ${step_args[@]+"${step_args[@]}"} "$tools_image" "$@"
 }
 
-# redact_step <dest> <network> <text|json> <command>...: the redact step for the output of the command. Its stderr is
+# redact_step <dest> <network> <text|value|json> <command>...: the redact step for the output of the command. Its stderr is
 # dropped, because a tool message can quote raw text.
 redact_step() {
   local dest="$1" run_network="$2" passes="$3"

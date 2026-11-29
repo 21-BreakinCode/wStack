@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.13.4 - 2026-11-29
+
+- **feat:** A paused job and a handover note link to each other. `/wstack:pause-work` writes a short "Where it stands" block into the linked handover note, for a person. The job folder stays the version for agents. `/wstack:continue-work` starts from a handover note too. A linked job is kept until its note is archived, and `/wstack:wrap-up-handovers` shows each linked job.
+- **feat:** `stack.run(app, command, timeout, service, env)` starts a one-shot job of a slice service, for a service that only runs as a CronJob. The host checks each request, and the runner gets no Docker access.
+- **feat:** `stack.stub(to_app, path, body, status)` sets a stub answer for one scenario. `stack.storage_put(bucket, path, data)` puts a file into the storage emulator.
+- **fix:** The key gate runs after each render, before its table is offered. Every key that the gate stops on gets a table row.
+- **fix:** A slice edit or a compose.yml edit on an up stack takes the stack down and rebuilds it.
+- **fix:** The final scan no longer deletes a bundle for public text. Public service-account fields leave the secret list, text the person wrote does not count, and the report is redacted first. Each hit names its file, line, and Vault reference.
+- **fix:** The command check compares shell tokens. The label `wstack.cmd: own` skips it for a worker or init container.
+- **change:** The table header reads "Inputs hash", so each approved table asks for approval once more.
+
 ## 0.13.3 - 2026-11-29
 
 - **fix:** A Secret `.yml`, `.yaml`, or `.json` entry splits into leaf keys in the render container too. The pinned yq 4.30.8 read the old pattern differently.

@@ -7,12 +7,16 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shlex
 import shutil
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stack_compose import GCS_PORT, LOCAL_PROJECT, PUBSUB_PORT, RUNNER_KEY, compose_names, recorder_ports  # noqa: E402
-from stack_coverage import coverage_gaps, current_tree_ids, repo_scopes, write_stamp  # noqa: E402
+from stack_coverage import (COMPOSE_KEY, compose_hashes, coverage_gaps, current_tree_ids,  # noqa: E402
+                            repo_scopes, write_stamp)
+from stack_render import MIN_SECRET_LENGTH  # noqa: E402
 from stack_state import STACK_ID, load_json, state_dir, write_json_atomic  # noqa: E402
 from stack_table import (STACK_DIR, BadCall, _deny_list, _load_object, _read_slice,  # noqa: E402
                          _vault_paths, app_variable, build_rows, render_md)
@@ -20,7 +24,9 @@ from stack_table import (STACK_DIR, BadCall, _deny_list, _load_object, _read_sli
 USAGE = """usage: stack_report.py stale <stack id>
        stack_report.py fresh-bundle <stack id> <bundle dir>
        stack_report.py runner <stack id> <bundle dir> <run id> <container name> <feature file or ""> <scenario or "">
-       stack_report.py report <stack id> <bundle dir> <results.json>
+                              <jobs dir>
+       stack_report.py report <stack id> <bundle dir> <results.json> <out dir>
+       stack_report.py public-texts <stack id>
        stack_report.py stamp <stack id> <results.json>"""
 # Spec section 12, word for word.
 FIXED_LIMITS = (
@@ -32,12 +38,14 @@ FIXED_LIMITS = (
 )
 IGNORED_FILES_LIMIT = "An ignored file can change a build without a change to the tree id."  # spec section 13
 LIMITS = FIXED_LIMITS + (IGNORED_FILES_LIMIT,)
+JOBS_LIMIT = "Jobs were started by stack.run in place of their schedule, for example a CronJob schedule."
 HEADINGS = ("Result summary", "Coverage gaps", "Scenarios", "Limits", "Drift report", "Commits", "Raw files")
 RAW_FILES = ("results.json", "commits.json", "versions.json", "http.har", "pubsub.jsonl", "storage.json",
              "resolver.log")
 NOT_RUNNABLE = "not runnable"
 EVIDENCE_ROOT = "/tmp/wstack-evidence"  # the task bundles of spec section 12
 RUNNER_DIR = os.path.join(STACK_DIR, "runner")
+TEMPLATE_ACTION = re.compile(r"\{\{.*?\}\}")
 RECORDER_FILES = {"WSTACK_FAULT_FILE": "/render/recorder/fault.json",
                   "WSTACK_CALLS_FILE": "/render/recorder/calls.jsonl", "WSTACK_TAP_FILE": "/render/taps/messages.jsonl"}
 
@@ -91,7 +99,19 @@ def _scenarios(results: list) -> list:
              "not runnable in this stack" if row["result"] == NOT_RUNNABLE else row["result"],
              _edge_text(row["edges"]), "; ".join(row.get("substitutes") or []) or "none",
              "injected" if row.get("injected") else "-") for row in results]
-    return [_table(header, rows)]
+    job_lines = [_job_line(row, job) for row in results for job in row.get("jobs") or []]
+    return [_table(header, rows)] + ([""] + job_lines if job_lines else [])
+
+
+def _job_line(row: dict, job: dict) -> str:
+    """One stack.run call of a scenario: its command, its exit code, and its log link."""
+    command = job.get("command")
+    is_list = isinstance(command, list) and all(isinstance(part, str) for part in command)
+    exit_text = "no exit code" if job.get("exit_code") is None else f"exit {job['exit_code']}"
+    log = f", [{job['log']}]({job['log']})" if job.get("log") else ""
+    env = f", env {', '.join(job['env'])}" if job.get("env") else ""
+    return (f"- {row['file']}::{row['scenario']}: stack.run {job.get('app')}: "
+            f"{shlex.join(command) if is_list else json.dumps(command)}{env}, {exit_text}{log}")
 
 
 def _against(head, commit) -> str:
@@ -121,7 +141,8 @@ def report_md(results: list, gaps: list, table_md: str, drift: dict, commits: di
         _scenarios(results),
         [table_md.rstrip("\n"), ""] + [f"- {limit}" for limit in limits]  # a blank line ends a Markdown table
         + [f"- {_edge_text([edge])}: a caller outside the stack, not proved" for edge in outside_edges or []]
-        + [f"- no pre-push hook, so no push from it is checked: {line}" for line in no_hooks],
+        + [f"- no pre-push hook, so no push from it is checked: {line}" for line in no_hooks]
+        + ([f"- {JOBS_LIMIT}"] if any(row.get("jobs") for row in results) else []),
         _drift(drift),
         [_table(("app", "path", "branch", "sha", "dirty"),
                 [(app, tree.get("path"), tree.get("branch") or "detached", tree.get("sha"), tree.get("dirty"))
@@ -159,14 +180,19 @@ def drift_of(plan: dict) -> dict:
 
 
 def stale_lines(stack_id: str, plan: dict) -> list:
-    """A line for each app whose tree id differs from built.json, or one line without built.json (rulings R138 and
-    R143). A tree id, not HEAD: a commit of exactly the built content changes nothing that the images ran."""
+    """A line for each app whose tree id or slice compose.yml differs from built.json, or one line without
+    built.json (rulings R138 and R143). A tree id, not HEAD: a commit of exactly the built content changes nothing
+    that the images ran. A built.json from before the compose hashes counts as a compose change."""
     built = load_json(state_dir(stack_id) / "built.json", None)
     again = "run stack-build.sh again"  # ruling R150: it downs the stack and builds it again
     if not isinstance(built, dict):
         return [f"stack-run: no built.json for stack {stack_id}: {again}"]
+    built_composes = built.get(COMPOSE_KEY) if isinstance(built.get(COMPOSE_KEY), dict) else {}
     return [f"stack-run: {app} changed since the build: {again}"
-            for app, tree in current_tree_ids(plan).items() if tree is None or built.get(app) != tree]
+            for app, tree in current_tree_ids(plan).items() if tree is None or built.get(app) != tree] + \
+        [f"stack-run: the compose.yml of {app} changed since the build: {again}"
+         for app, digest in compose_hashes(plan).items()
+         if app not in built_composes or built_composes[app] != digest]
 
 
 def fresh_bundle(stack_id: str, bundle_dir: str) -> int:
@@ -199,10 +225,12 @@ def _feature_target(feature: str, features: dict) -> str:
     raise BadCall(f"--feature {feature}: not a file in a slice features/ folder")
 
 
-def runner_args(stack_id: str, bundle_dir: str, run_id: str, name: str, feature: str, scenario: str) -> list:
+def runner_args(stack_id: str, bundle_dir: str, run_id: str, name: str, feature: str, scenario: str,
+                jobs_dir: str) -> list:
     """The docker run arguments of the runner (ruling R100): the pinned python image on the stack network, the render
     volume read-write, the runner folder and each slice's features/ read-only, the bundle folder read-write for
-    results.json, and the R69 environment. WSTACK_RECORDER_PORTS holds the whole map, stub edges included."""
+    results.json, the jobs folder read-write for the stack.run request files, and the R69 environment. No Docker
+    socket: stack_jobs.py on the host starts each job. WSTACK_RECORDER_PORTS holds the whole map, stub edges included."""
     plan = _plan(stack_id)
     slices = {app: _read_slice(service) for app, service in sorted((plan.get("services") or {}).items())}
     ports, names = recorder_ports(plan.get("edges") or [], slices), compose_names(stack_id)
@@ -216,7 +244,7 @@ def runner_args(stack_id: str, bundle_dir: str, run_id: str, name: str, feature:
     environment = {**urls, "WSTACK_RECORDER_PORTS": json.dumps(ports, sort_keys=True),
                    "WSTACK_PUBSUB_HOST": f"pubsub:{PUBSUB_PORT}", "WSTACK_GCS_HOST": f"gcs:{GCS_PORT}",
                    "WSTACK_PROJECT": LOCAL_PROJECT, **RECORDER_FILES, "WSTACK_RUN_ID": run_id}
-    mounts = [f"{names['volume']}:/render", f"{RUNNER_DIR}:/runner:ro", f"{bundle_dir}:/bundle"]
+    mounts = [f"{names['volume']}:/render", f"{RUNNER_DIR}:/runner:ro", f"{bundle_dir}:/bundle", f"{jobs_dir}:/jobs"]
     mounts = mounts + [f"{folder}:/features/{app}:ro" for app, folder in sorted(features.items())]
     image = load_json(os.path.join(STACK_DIR, "images.json"), {})["python"]
     command = ["python", "-I", "-u", "/runner/stack_runner.py", "run", "--services",
@@ -227,9 +255,46 @@ def runner_args(stack_id: str, bundle_dir: str, run_id: str, name: str, feature:
             + [image] + command + (["--scenario", scenario] if scenario else []) + targets)
 
 
-def write_report(stack_id: str, bundle_dir: str, results_path: str) -> int:
-    """Write results.json with the substitutes on each path and report.md into the bundle folder. Exit 0 when the
-    run meets the run part of the stamp conditions, else 1."""
+def _leaves(value) -> list:
+    """Every key and string leaf of a parsed YAML value, at any depth."""
+    if isinstance(value, dict):
+        return [str(key) for key in value] + [text for child in value.values() for text in _leaves(child)]
+    if isinstance(value, list):
+        return [text for child in value for text in _leaves(child)]
+    return [value] if isinstance(value, str) else []
+
+
+def _template_literals(path: str) -> list:
+    """Per line of a values template with its {{ }} actions removed: the line, and the value after the first colon
+    without quotes. A Vault read is an action, so no Vault value comes out of it."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            lines = [TEMPLATE_ACTION.sub("", line).strip() for line in handle]
+    except (FileNotFoundError, UnicodeDecodeError):
+        return []
+    return lines + [line.split(":", 1)[1].strip().strip("'\"") for line in lines if ":" in line]
+
+
+def public_texts(stack_id: str) -> list:
+    """The texts that a person wrote for the stack: the org deny list, each key and string of each slice's
+    stack.yaml (swap values, reasons, gaps), and the literals of each values template. They are public by
+    definition, so the final scan does not count a Vault value that equals one (stack_redact.py). One line each, 8 or
+    more characters, because a shorter text is no secret form."""
+    plan = _plan(stack_id)
+    slices = {app: _read_slice(service) for app, service in sorted((plan.get("services") or {}).items())}
+    env_tree = str((plan.get("env_repo") or {}).get("chosen_tree") or "")
+    values_files = [os.path.join(env_tree, str((slice_["stack"].get("env_source") or {}).get("values") or ""))
+                    for slice_ in slices.values() if env_tree and isinstance(slice_["stack"], dict)
+                    and isinstance(slice_["stack"].get("env_source"), dict)]
+    texts = _deny_list(plan, slices) + [text for slice_ in slices.values() for text in _leaves(slice_["stack"])]
+    texts = texts + [text for path in values_files if os.path.isfile(path) for text in _template_literals(path)]
+    return sorted({text.strip() for text in texts if len(text.strip()) >= MIN_SECRET_LENGTH and "\n" not in text})
+
+
+def write_report(stack_id: str, bundle_dir: str, results_path: str, out_dir: str) -> int:
+    """Write results.json with the substitutes on each path and report.md into out_dir. stack-run.sh puts both
+    through the redact step into the bundle folder. Exit 0 when the run meets the run part of the stamp conditions,
+    else 1."""
     plan = _plan(stack_id)
     slices = {app: _read_slice(service) for app, service in sorted((plan.get("services") or {}).items())}
     keys = _load_object(os.path.join(str(state_dir(stack_id)), "keys.json"), f"stack-render.sh {stack_id}")
@@ -250,8 +315,9 @@ def write_report(stack_id: str, bundle_dir: str, results_path: str) -> int:
     real_edges = sum(1 for edge in edges if edge.get("class") == "real")
     text = report_md(results, gaps, render_md(rows), drift_of(plan), commits, LIMITS, stub_edges, outside_edges,
                      no_hooks, real_edges)
-    write_json_atomic(os.path.join(bundle_dir, "results.json"), results)
-    with open(os.path.join(bundle_dir, "report.md"), "w", encoding="utf-8") as handle:
+    os.makedirs(out_dir, exist_ok=True)
+    write_json_atomic(os.path.join(out_dir, "results.json"), results)
+    with open(os.path.join(out_dir, "report.md"), "w", encoding="utf-8") as handle:
         handle.write(text)
     print("\n".join(line.replace("- ", "stack-run: ", 1) for line in _summary(results, gaps)))
     print("".join(f"stack-run: coverage gap: {gap['from']} -> {gap['to']}: no passing {', '.join(gap['missing'])}\n"
@@ -290,8 +356,9 @@ def _print_lines(lines: list, code_if_any: int) -> int:
 def main(argv: list) -> int:
     commands = {("stale", 2): lambda: _print_lines(stale_lines(argv[1], _plan(argv[1])), 1),
                 ("fresh-bundle", 3): lambda: fresh_bundle(argv[1], argv[2]),
-                ("runner", 7): lambda: _print_lines(runner_args(*argv[1:7]), 0),
-                ("report", 4): lambda: write_report(*argv[1:4]),
+                ("runner", 8): lambda: _print_lines(runner_args(*argv[1:8]), 0),
+                ("report", 5): lambda: write_report(*argv[1:5]),
+                ("public-texts", 2): lambda: _print_lines(public_texts(argv[1]), 0),
                 ("stamp", 3): lambda: stamp(*argv[1:3])}
     command = commands.get((argv[0] if argv else "", len(argv)))
     if command is None:

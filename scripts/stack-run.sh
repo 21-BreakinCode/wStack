@@ -6,7 +6,8 @@
 #      /build-stack. Each chosen tree id equals built.json from stack-up: else exit 5, run stack-build.sh again
 #      (R143, R150).
 #   2. The runner in the pinned python image on the stack network (ruling R100). Its output goes through the redact
-#      step in the tools container, so only redacted text prints (ruling R101).
+#      step in the tools container, so only redacted text prints (ruling R101). stack_jobs.py runs next to it and
+#      starts each stack.run job; the job logs go to logs/jobs/ in the bundle after step 3.
 #   3. stack-collect.sh writes the bundle and scans it. A failure deletes the bundle.
 #   4. Coverage and 5. report.md and report.html in the bundle (ruling R102), then the scan once more (R140).
 #   6. The pass stamp, when a scenario ran, every runnable scenario passed, coverage has no gaps, both scans passed
@@ -85,7 +86,16 @@ run_id="$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
 runner_name="wstack-$stack_id-runner-$run_id"
 mkdir -p "$bundle_dir"
 bundle_dir="$(cd "$bundle_dir" && pwd -P)"
-work_dir="$(mktemp -d)"
+work_dir="$(cd "$(mktemp -d)" && pwd -P)"
+# stack.run (spec section 11): the runner writes request files into jobs/, and stack_jobs.py on the host starts each
+# job and keeps its redacted log in job-logs/ until the bundle exists. The runner gets no Docker access.
+jobs_dir="$work_dir/jobs" job_log_dir="$work_dir/job-logs" jobs_pid=""
+stop_jobs() {
+  [ -n "$jobs_pid" ] || return 0
+  kill "$jobs_pid" 2>/dev/null || true
+  wait "$jobs_pid" 2>/dev/null || true
+  jobs_pid=""
+}
 is_clean=no is_pass=no is_full_run=yes
 [ -z "$feature$scenario" ] || is_full_run=no
 # Ruling R159: a full run that does not pass removes the old stamp, because the feature files sit outside the tree id.
@@ -95,40 +105,60 @@ remove_stamp() {
   echo "stamp removed: the last full run did not pass"
 }
 # The bundle folder stays only when both scans passed. R98 made sure it was new or empty.
-trap 'docker rm -f "$runner_name" >/dev/null 2>&1 || true; rm -rf "$work_dir"
+trap 'docker rm -f "$runner_name" >/dev/null 2>&1 || true; stop_jobs; rm -rf "$work_dir"
   [ "$is_clean" = yes ] || rm -rf "$bundle_dir"; remove_stamp' EXIT
 trap 'exit 130' INT TERM
-# Ruling R157: no fault, call line, or tap line of an earlier run carries over. Each file keeps its owner.
+# Ruling R157: no fault, call line, tap line, or stack.stub entry of an earlier run carries over. Each file keeps its owner.
 docker run --rm --label "wstack.stack=$stack_id" --network none -v "$volume:/render" "$tools_image" sh -c \
   'for f in /render/recorder/calls.jsonl /render/taps/messages.jsonl; do [ ! -e "$f" ] || : > "$f"; done
-  [ ! -e /render/recorder/fault.json ] || echo "{}" > /render/recorder/fault.json' >/dev/null 2>&1 \
+  [ ! -e /render/recorder/fault.json ] || echo "{}" > /render/recorder/fault.json
+  rm -f /render/stubs/runtime.json' >/dev/null 2>&1 \
   || { echo "stack-run: the recorder files of the last run could not be emptied"; exit 1; }
-args_text="$(python3 "$report_py" runner "$stack_id" "$bundle_dir" "$run_id" "$runner_name" "$feature" "$scenario")" \
-  || exit 2
+args_text="$(python3 "$report_py" runner "$stack_id" "$bundle_dir" "$run_id" "$runner_name" "$feature" "$scenario" \
+  "$jobs_dir")" || exit 2
 runner_args=()
 while IFS= read -r line; do runner_args+=("$line"); done <<< "$args_text"
 
 # Step 2. shortcut: the redact step prints when the runner ends, not line by line; stream it if runs get long.
 echo "stack-run: running the scenarios; the redacted runner output prints when the run ends"
+mkdir -p "$jobs_dir" "$job_log_dir"
+python3 "$stack_dir/stack_jobs.py" watch "$stack_id" "$run_id" "$jobs_dir" "$job_log_dir" </dev/null &
+jobs_pid=$!
 set +e
 docker run "${runner_args[@]}" </dev/null 2>&1 | redact_step - none text cat
 statuses=("${PIPESTATUS[@]}")
 set -e
+stop_jobs
 [ "${statuses[1]}" = 0 ] || { echo "stack-run: the redact step failed, so the runner output stays hidden"; exit 1; }
 [ "${statuses[0]}" -le 1 ] || { echo "stack-run: the runner failed with exit ${statuses[0]}"; exit 1; }
 [ -f "$bundle_dir/results.json" ] || { echo "stack-run: the runner wrote no results.json"; exit 1; }
 # stack-collect.sh needs a new or empty bundle folder, so results.json waits outside it.
 mv "$bundle_dir/results.json" "$work_dir/results.json"
 
-# Step 3
+# Step 3. The redact steps and the scans of stack-collect.sh and step 5 read public-texts.txt (stack_redact.py).
+python3 "$report_py" public-texts "$stack_id" > "$state_dir/public-texts.txt" \
+  || { echo "stack-run: the public texts of the stack could not be read"; exit 1; }
 "$BASH" "$stack_dir/stack-collect.sh" "$stack_id" "$bundle_dir" "$work_dir/results.json" \
   || { echo "stack-run: stack-collect.sh failed, so there is no report and no stamp"; exit 1; }
+# The job logs are redacted already. The scan of ruling R140 covers them.
+for file in "$job_log_dir"/*.log; do
+  [ -f "$file" ] || continue
+  mkdir -p "$bundle_dir/logs/jobs"
+  cp "$file" "$bundle_dir/logs/jobs/"
+done
 
 # Steps 4 and 5
 status=0
-python3 "$report_py" report "$stack_id" "$bundle_dir" "$work_dir/results.json" || status=$?
+python3 "$report_py" report "$stack_id" "$bundle_dir" "$work_dir/results.json" "$work_dir/report" || status=$?
 [ "$status" -le 1 ] || { echo "stack-run: the report failed: $bundle_dir"; exit 1; }
 is_ready="$status"
+# report.md and results.json go through the same redact step as the collected files, so the scan below sees them as
+# redacted text. report.html comes from the redacted report.md.
+step_args=(-v "$bundle_dir:/bundle")
+redact_step results.json none value cat < "$work_dir/report/results.json" \
+  || { echo "stack-run: the redact step failed for results.json: $bundle_dir"; exit 1; }
+redact_step report.md none text cat < "$work_dir/report/report.md" \
+  || { echo "stack-run: the redact step failed for report.md: $bundle_dir"; exit 1; }
 render_status=0
 render_out="$("$BASH" "$script_dir/render-page.sh" "$bundle_dir/report.md" "$bundle_dir/report.html" 2>&1 >/dev/null)" \
   || render_status=$?
@@ -140,12 +170,16 @@ elif [ "$render_status" = 0 ]; then
 else
   echo "stack-run: wrote report.html; its 375 px width check exited $render_status"
 fi
-# Ruling R140: the scan once more, now with report.md, report.html, and the final results.json. It prints file names
-# and a count, never a form. Any exit but 0 is not clean.
-step_args=(-v "$bundle_dir:/bundle")
+# Ruling R140: the scan once more, now with report.md, report.html, and the final results.json. It prints the file,
+# line, and Vault ref of each hit, never a form. Any exit but 0 is not clean.
 status=0
 evidence_run none python -I /scripts/stack/stack_redact.py scan /bundle </dev/null || status=$?
-[ "$status" = 0 ] || { echo "stack-run: the scan exited $status: the bundle is deleted"; exit 1; }
+if [ "$status" != 0 ]; then
+  # the summary lines hold counts only, from the redacted report.md, so the outcome stays visible
+  grep -E '^- (Result|Scenarios|Coverage gaps):' "$bundle_dir/report.md" 2>/dev/null | sed 's/^- /stack-run: /' || true
+  echo "stack-run: the scan exited $status: the bundle is deleted"
+  exit 1
+fi
 is_clean=yes
 
 # Step 6

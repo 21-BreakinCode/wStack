@@ -84,6 +84,7 @@ Subagent prompt template (substitute `<file>` and today's date):
 >    - `suspended`: work paused. The `status/blocked` tag, or a visible indicator of an indefinite hold, both count.
 >    - `active`: still in progress, no fresh entry needed.
 >    - `active-update`: still in progress, and the visible state suggests a fresh entry today.
+> 6. **Linked job:** run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/handover/pause_link.py" state "<vault>/<file>"`. It reads the pause block of the note and prints `paused <job folder>`, `continued <job folder>`, or `missing`. Report the first word.
 >
 > Format as Markdown with bold field labels.
 
@@ -98,11 +99,13 @@ Print a compact table:
 ```
 Active handovers found: <N>
 
-| # | File                              | Topic                  | Suggested      |
-| - | --------------------------------- | ---------------------- | -------------- |
-| 1 | 2026-05-09-deploy-complete.md     | Dice Game prod deploy  | active-update  |
-| 2 | ...                               | ...                    | ...            |
+| # | File                              | Topic                  | Job       | Suggested      |
+| - | --------------------------------- | ---------------------- | --------- | -------------- |
+| 1 | 2026-05-09-deploy-complete.md     | Dice Game prod deploy  | paused    | active-update  |
+| 2 | ...                               | ...                    | ...       | ...            |
 ```
+
+The Job column shows the linked pause job of each note: paused, continued, or missing. Archiving a note does not delete its job. The next `prune-jobs.sh` run removes it, because the note is then archived.
 
 Then ask via `AskUserQuestion`. Ask one question per handover, all batched in a single tool call:
 

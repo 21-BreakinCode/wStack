@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -15,14 +16,15 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stack_compose import (cdn_bucket, compose_names, corefile, duplicate_services, infra_compose,  # noqa: E402
                            recorder_ports, service_env, slice_compose)
-from stack_coverage import current_tree_ids  # noqa: E402
-from stack_gate import classify  # noqa: E402
+from stack_coverage import COMPOSE_KEY, compose_hashes, current_tree_ids  # noqa: E402
+from stack_gate import NEEDS_REAL, UNCLASSIFIED, classify  # noqa: E402
 from stack_records import subs_approved  # noqa: E402
 from stack_state import STACK_ID, index_add, load_json, state_dir, write_json_atomic  # noqa: E402
 from stack_table import (STACK_DIR, BadCall, _deny_list, _load_object, _read_slice,  # noqa: E402
                          _tree_and_branch, _vault_paths, build_rows, table_sha)
 
 USAGE = """usage: stack_up.py check <stack id>
+       stack_up.py gate <stack id> [--static]   (the key gate on keys.json or keys-static.json; exit 1 on a stop)
        stack_up.py files <stack id>
        stack_up.py ports <stack id>   (docker compose ps --format json on stdin)
        stack_up.py mark <stack id> up|down
@@ -30,7 +32,7 @@ USAGE = """usage: stack_up.py check <stack id>
 REGISTRY_ROW = "image registry: "
 UNRESOLVED_ROWS = (REGISTRY_ROW + "unresolved:", REGISTRY_ROW + "unknown:")
 NOT_PINNED = "image not pinned"
-GATE_STOPS = (("unclassified", "unclassified key"), ("needs_real", "a marked key needs swap or allow_real"),
+GATE_STOPS = (("unclassified", UNCLASSIFIED), ("needs_real", NEEDS_REAL),
               ("malformed", "malformed stack.yaml entry"))
 PUBLIC_REGISTRY = "docker.io"  # public pulls work without a login
 GCLOUD_REGISTRY = re.compile(r".*-docker\.pkg\.dev|gcr\.io|.*\.gcr\.io")
@@ -133,6 +135,20 @@ def check(stack_id: str) -> int:
     return 0
 
 
+def gate(stack_id: str, static: bool) -> int:
+    """The key gate alone, right after a render and before its table is offered (spec section 7): the notes, then
+    each stop line. Exit 1 when the gate stops."""
+    folder, plan = _plan(stack_id)
+    keys_name, render_call = ("keys-static.json", f"stack-render.sh {stack_id} --static") if static \
+        else ("keys.json", f"stack-render.sh {stack_id}")
+    keys = _load_object(os.path.join(folder, keys_name), render_call)
+    slices = {app: _read_slice(service) for app, service in sorted((plan.get("services") or {}).items())}
+    stops, notes = _gate_lines(plan, keys, slices)
+    for line in notes + stops:
+        print(line)
+    return 1 if stops else 0
+
+
 def _environment_map(environment) -> dict:
     """A compose environment as a map. A list item with no = passes the value through from the shell."""
     if isinstance(environment, dict):
@@ -183,7 +199,8 @@ def files(stack_id: str) -> int:
     Path(compose_dir, "secret-env-names").write_text("".join(f"{name}\n" for name in secret_env_names),
                                                      encoding="utf-8")
     # before the build, so an edit while it builds also shows as a change at stack-run.sh check 1 (ruling R143)
-    write_json_atomic(os.path.join(folder, "built.json"), current_tree_ids(plan))
+    built = {**current_tree_ids(plan), COMPOSE_KEY: compose_hashes(plan)}
+    write_json_atomic(os.path.join(folder, "built.json"), built)
     print(f"stack-up: wrote the resolver Corefile, {len(slices) + 1} compose files, and built.json")
     return 0
 
@@ -206,15 +223,35 @@ def ports(stack_id: str, ps_text: str) -> int:
 
 def command_skips_image_cmd(image_config: dict, slice_service: dict):
     """The image CMD text when the slice command and entrypoint text lacks it, else None. A shell-form CMD is
-    ["/bin/sh", "-c", "<text>"]: its text is <text>. Whitespace runs collapse before the comparison."""
+    ["/bin/sh", "-c", "<text>"]: its text is <text>. Whitespace runs collapse before the comparison. A service with
+    the label wstack.cmd=own runs its own command on purpose, for example a worker or an init container."""
+    labels = slice_service.get("labels") or {}
+    if isinstance(labels, list):
+        labels = dict(str(label).partition("=")[::2] for label in labels)
+    if str(labels.get("wstack.cmd", "")) == "own":
+        return None
     cmd = image_config.get("Cmd") or []
     cmd_text = cmd[2] if cmd[:2] == ["/bin/sh", "-c"] and len(cmd) == 3 else " ".join(cmd)
     cmd_text = " ".join(cmd_text.split())
-    slice_words = [word for key in ("entrypoint", "command") for word in (
+    slice_words = [str(word) for key in ("entrypoint", "command") for word in (
         [slice_service[key]] if isinstance(slice_service.get(key), str) else slice_service.get(key) or [])]
-    if not cmd_text or cmd_text in " ".join(" ".join(map(str, slice_words)).split()):
+    if not cmd_text or cmd_text in " ".join(" ".join(slice_words).split()):
+        return None
+    cmd_tokens = _shell_tokens([cmd_text]) if cmd[:2] == ["/bin/sh", "-c"] else [str(word) for word in cmd]
+    slice_tokens = _shell_tokens(slice_words)
+    if cmd_tokens and slice_tokens and any(slice_tokens[start:start + len(cmd_tokens)] == cmd_tokens
+                                           for start in range(len(slice_tokens) - len(cmd_tokens) + 1)):
         return None
     return cmd_text
+
+
+def _shell_tokens(words: list) -> list:
+    """The shell tokens of each word, so ["gunicorn", "app:create()"] and "gunicorn 'app:create()'" compare equal.
+    A word that shlex cannot split (an open quote) gives no tokens, so the text comparison above decides."""
+    try:
+        return [token for word in words for token in shlex.split(word)]
+    except ValueError:
+        return []
 
 
 def command_lint(stack_id: str) -> int:
@@ -260,7 +297,9 @@ def mark(stack_id: str, status: str) -> int:
 def main(argv: list) -> int:
     commands = {("check", 2): lambda: check(argv[1]), ("files", 2): lambda: files(argv[1]),
                 ("ports", 2): lambda: ports(argv[1], sys.stdin.read()),
-                ("lint", 2): lambda: command_lint(argv[1])}
+                ("lint", 2): lambda: command_lint(argv[1]), ("gate", 2): lambda: gate(argv[1], False)}
+    if len(argv) == 3 and argv[0] == "gate" and argv[2] == "--static":
+        commands[("gate", 3)] = lambda: gate(argv[1], True)
     if len(argv) == 3 and argv[0] == "mark" and argv[2] in ("up", "down"):
         commands[("mark", 3)] = lambda: mark(argv[1], argv[2])
     command = commands.get((argv[0] if argv else "", len(argv)))

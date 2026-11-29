@@ -199,4 +199,13 @@ assert "RF6a: deliver step 0 judges the merge and the evidence delete before the
 assert "deliver: away mode uses the judge, quiet mode holds and lists held targets" 'grep -qF "wstack:risk-judge" "$deliver_skill" && grep -qF "quiet mode held: <targets>" "$deliver_skill" && grep -qF "held: []" "$repo_root/templates/report.md"'
 assert "deliver: pr-attach exit 4 means held" 'grep -qF "\`pr-attach.sh\` exit 4 means held" "$deliver_skill" && grep -qF "wstack-mode.sh\" status" "$deliver_skill" && ! grep -qF -- "--source quiet" "$deliver_skill"'
 assert "CLAUDE.md lists mode as user-invoked" 'grep -F "disable-model-invocation" "$repo_root/CLAUDE.md" | grep -qF "\`mode\`"'
+# Handover notes and pause jobs, linked
+handover_create_skill="$repo_root/skills/create-handover/SKILL.md"
+handover_wrap_skill="$repo_root/skills/wrap-up-handovers/SKILL.md"
+assert "pause-work links a handover note by the flag or by the one live note of the branch, and asks on two or more" 'grep -qF "[--handover <note path>]" "$pause_skill" && grep -qF "pause_link.py\" find" "$pause_skill" && grep -qF "two or more lines, ask the user which note to link" "$pause_skill"'
+assert "pause-work writes the handover line in job.md and the block in the note" 'grep -qF -- "- handover: <absolute note path>" "$pause_skill" && grep -qF "pause_link.py\" pause" "$pause_skill"'
+assert "continue-work starts from a handover note: a live job link, else TL;DR, To-Be, and Acceptance Criteria" 'grep -qF "pause_link.py\" state" "$resume_skill" && grep -qF "the TL;DR, To-Be, and Acceptance Criteria sections" "$resume_skill"'
+assert "continue-work marks the linked note as continued" 'grep -qF "pause_link.py\" continue" "$resume_skill" && grep -qF -- "- handover:" "$resume_skill"'
+assert "wrap-up-handovers reports the linked job of each note" 'grep -qF "pause_link.py\" state" "$handover_wrap_skill" && grep -qF "paused, continued, or missing" "$handover_wrap_skill"'
+assert "create-handover writes the branch frontmatter" 'grep -qxF "branch: \$BRANCH" "$handover_create_skill" && grep -qF "git rev-parse --abbrev-ref HEAD" "$handover_create_skill"'
 finish

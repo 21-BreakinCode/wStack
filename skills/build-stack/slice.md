@@ -43,6 +43,7 @@ stubs:
 - `env_source`: all slices of one stack use the same env repo. If the service has no development values file, use the closest values file that is not production. Set `compare_ref` to the branch that file deploys from. Add a `gaps` line that names the environment you used. If exactly one env repo tree is on its `origin/HEAD` branch, clean, and at `origin/<branch>`, the build picks it with no question. A new values key or Vault path changes the substitution table, so the build asks again.
 - `keys`: every rendered key must match one entry. `swap: <value>` replaces the value. `allow: <reason>` keeps a plain value. `allow_real: <reason>` keeps a value that reaches a real resource. Globs are allowed.
 - A marked value needs `swap` or `allow_real`, because `allow` is not enough. The gate marks each value from Vault. It also marks each value that looks like a URL, host, bucket, topic, project ID, email, or chat channel.
+- A marker can come from the key name or the value form alone, for example an empty `PUBSUB_SUBSCRIPTION_ID` or `ext://sys.stderr`. If the value reaches no real resource, swap the key to its own value.
 - A Vault value needs `swap` or an `allow_real` entry with its exact key path. An `allow_real` glob such as `"*"` never covers a Vault value, so the gate lists that key as unclassified.
 - A ConfigMap file in YAML or JSON gives one key per leaf, in dot form. So does a Secret file whose key ends in `.yml`, `.yaml`, or `.json`. Any other Secret file is one key, named after itself: `edgerc/edgerc: { edgerc: { swap: ... } }`.
 - If the code picks its behavior from an environment name, for example `NODE_ENV`, check what that name selects in the code. Swap the values that it points at a real resource.
@@ -79,7 +80,7 @@ services:
 ```
 
 - The rendered configuration is in the render volume, after the swaps. Each file is at `/render/<app>/files/<ConfigMap or Secret name>/<data key>`. The env vars are in `/render/<app>/env`, as `export NAME='value'` lines.
-- wStack does not put them into your container. Mount each file where the code reads it, with a `subpath` volume mount. Source the env file in the entrypoint, then start the service command of the Dockerfile. If the command or entrypoint does not hold the image CMD text, `stack-up` prints a warning that names the CMD. Copy the new CMD into the slice.
+- wStack does not put them into your container. Mount each file where the code reads it, with a `subpath` volume mount. Source the env file in the entrypoint, then start the service command of the Dockerfile. If the command or entrypoint does not hold the image CMD text, `stack-up` prints a warning that names the CMD. Copy the new CMD into the slice. A worker or init container that runs its own command on purpose gets the label `wstack.cmd: own`, and the warning skips it.
 
 - Build each service from `${WSTACK_TREE_<APP>}` with the repository's own Dockerfile. `<APP>` is the app name in upper case, with `_` for `-`.
 - Label each container `wstack.app: <app>`.
@@ -135,7 +136,11 @@ def round_trip_completes():
 
 - Each top-level function with all five header lines is one scenario. A partial header stops the build.
 - `Kind` is `happy` or `failure`. `Edges` names app pairs in the call direction. In a stack of one app, write `Edges: none` and nothing else on that line.
-- The helper calls are `stack.http`, `stack.publish`, `stack.wait_message`, `stack.storage_list`, `stack.calls`, `stack.inject`, `stack.wait_until`, and `stack.run_id`.
+- The helper calls are `stack.http`, `stack.publish`, `stack.wait_message`, `stack.calls`, `stack.inject`, `stack.wait_until`, and `stack.run_id`.
+- The helper also has `stack.storage_list`, `stack.storage_put`, `stack.run`, and `stack.stub`.
+- `stack.run(app, command, timeout=600, service=None, env=None)` starts a one-shot job of a slice service, for example a CronJob command such as `["yarn", "op:gen"]`. It returns the exit code and the last 200 lines of redacted output. If the app has more than one compose service, pass `service`. `env` is a dict of names to one-line values, at most 20, and no name can start with `WSTACK_`. The report shows the env names, never the values.
+- `stack.storage_put(bucket, path, data)` uploads bytes to the storage emulator. If the bucket does not exist, it creates the bucket first.
+- `stack.stub(to_app, path, body, status=200)` makes the recorder answer `${WSTACK_URL_<TO_APP>}/<path>` with `body` for the current scenario only. It comes before the `stubs/` files. The path is relative and has no `..`. A scenario that calls it is not marked injected, because the stub stands in for an app outside the stack.
 - Each real edge needs a passing happy scenario and a passing failure scenario. A real edge is an edge between two apps that both run in the stack. Otherwise `/wstack:run-stack` writes no pass stamp.
 - A stack with no real edge can still get a pass stamp. The output and the report then say that the run proved no cross-service call.
 ## The org deny list
