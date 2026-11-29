@@ -2,6 +2,7 @@
 # Usage: prune-jobs.sh [--now <YYYYMMDD-HHMMSS>]
 # Deletes continued job folders and resumed pause notes older than 14 days.
 # Prints "stale <path>" for open jobs older than 30 days. Ages come from the time in the name.
+# Keeps a job whose job.md links a handover note that exists and is not archived.
 set -euo pipefail
 
 time_pattern='[0-9]{8}-[0-9]{6}'
@@ -20,12 +21,20 @@ age_days() { echo $(( (now_epoch - $(to_epoch "$1")) / day_seconds )); }
 
 jobs_dir="$HOME/.wstack/jobs"
 pauses_dir="$HOME/.wstack/pauses"
+pause_link="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/handover/pause_link.py"
+
+links_live_note() {  # <job folder>
+  local note
+  note="$(sed -n 's/^- handover: //p' "$1/job.md" 2>/dev/null | head -n 1)"
+  [ -n "$note" ] && python3 "$pause_link" live "$note"
+}
 
 if [ -d "$jobs_dir" ]; then
   for job_path in "$jobs_dir"/*; do
     [ -L "$job_path" ] && continue
     [ -d "$job_path" ] || continue
     name="$(basename "$job_path")"
+    links_live_note "$job_path" && continue
     if [[ "$name" =~ ^.+-$time_pattern\.continued-($time_pattern)$ ]]; then
       [ "$(age_days "${BASH_REMATCH[1]}")" -ge 14 ] || continue
       rm -rf -- "$jobs_dir/$name"
