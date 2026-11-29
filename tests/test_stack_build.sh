@@ -27,12 +27,13 @@ echo '{"example-service": {"files": {}, "env": {"STORAGE_EMULATOR_HOST": {"sourc
 { echo '#!/usr/bin/env bash'; printf 'shared_fake=%q\n' "$repo_root/tests/fixtures/bin/docker"; cat <<'SH'; } > "$work_dir/bin/docker"
 set -euo pipefail
 if [ "${1:-}" = run ] && [[ " $* " == *" /scripts/stack_render.py write "* ]]; then
-  state_mount="" previous=""
+  state_mount="" previous="" keys_path=""
   for arg in "$@"; do
     if [ "$previous" = -v ] && [[ "$arg" == *:/state ]]; then state_mount="${arg%:/state}"; fi
+    if [ "$previous" = /render ] && [ -z "$keys_path" ]; then keys_path="$arg"; fi  # write /in /render <keys file>
     previous="$arg"
   done
-  cp "$HOME/canned-keys.json" "$state_mount/${previous#/state/}"
+  cp "$HOME/canned-keys.json" "$state_mount/${keys_path#/state/}"
   echo "rendered 1 services, 1 keys"
 fi
 exec "$shared_fake" "$@"
