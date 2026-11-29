@@ -73,4 +73,17 @@ for shell in $test_shells; do
   assert "$shell: the trace lists a child of the session as traced" '[ -n "$child_pid" ] && grep -q "^traced $child_pid " <<<"$trace_out"'
   assert "$shell: the trace never lists the session process" '[ -n "$session_pid" ] && ! grep -qE "^(traced|other) $session_pid " <<<"$trace_out"'
 done
+
+# A task pause that did not finish leaves pause/ behind. The next pause renames it and writes a fresh pause/.
+task_folder_block="$(sh_block_after "$pause_skill" 'For a task pause, create the folder in one Bash call')"
+assert "task folder block is in the skill text" 'grep -qF "pause-abandoned-" <<<"$task_folder_block"'
+for shell in $test_shells; do
+  task_dir="$work_dir/$shell-abandoned/my task"
+  mkdir -p "$task_dir/pause/agents"; printf '# Job: old\n' >"$task_dir/pause/job.md"
+  rc=0; "$shell" -c "task_dir='$task_dir'
+$task_folder_block" >/dev/null 2>&1 || rc=$?
+  abandoned_jobs="$(find "$task_dir" -maxdepth 2 -path '*/pause-abandoned-*/job.md' | wc -l | tr -d ' ')"
+  assert "$shell: an unfinished pause/ becomes pause-abandoned-<time> and a fresh pause/ is made" '[ "$rc" = 0 ] && [ -d "$task_dir/pause/agents" ] && [ ! -e "$task_dir/pause/job.md" ] && [ "$abandoned_jobs" = 1 ]'
+done
+
 finish

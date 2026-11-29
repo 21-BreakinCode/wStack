@@ -50,7 +50,22 @@ mkdir "$job_dir"
 mkdir "$job_dir/agents"
 ```
 
-If the folder exists, the plain `mkdir` fails. Then take a new time and try again. For a task pause, set `job_dir="$task_dir/pause"` and run the last two lines. If `$task_dir/pause/` exists, an earlier job of the task was not continued. Tell the user to continue it first, and stop.
+If the folder exists, the plain `mkdir` fails. Then take a new time and try again.
+
+A task `pause/` folder counts only while the task status is `paused`. Here the status is never `paused`, because "Find the context" step 4 refused that case. So an existing `$task_dir/pause/` is from a pause that did not finish. The block renames it to `pause-abandoned-<YYYYMMDD-HHMMSS>/` and keeps it as history. If it prints `renamed`, tell the user. For a task pause, create the folder in one Bash call. Start the call with `task_dir=<abs task folder>`.
+
+```sh
+job_dir="$task_dir/pause"
+abandoned_dir="$task_dir/pause-abandoned-$(date +%Y%m%d-%H%M%S)"
+if [ -d "$job_dir" ] && [ ! -e "$abandoned_dir" ]; then
+  mv "$job_dir" "$abandoned_dir"
+  echo "renamed $job_dir to $abandoned_dir"
+fi
+mkdir "$job_dir"
+mkdir "$job_dir/agents"
+```
+
+If the plain `mkdir` fails, run the block again.
 
 Write `$job_dir/job.md` from this template. Fill "## Job" and "## Read first" from your own context and from git. Write `pending` under the other sections. Later steps fill them.
 
