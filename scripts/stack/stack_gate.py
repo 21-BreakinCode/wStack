@@ -11,6 +11,7 @@ import sys
 VERBS = ("swap", "allow", "allow_real")
 ENV_GROUP = "env"
 GLOB_CHARS = re.compile(r"[*?\[]")
+GLOB_REAL_ON_VAULT = "a Vault value needs an exact allow_real entry"
 URL = re.compile(r"^[a-z][a-z0-9+.-]*(:[a-z0-9+.-]+)*://\S+$", re.I)
 BUCKET_URL = re.compile(r"^(gs|s3)://", re.I)
 TOPIC = re.compile(r"^projects/[^/]+/topics/[^/]+$")
@@ -103,6 +104,13 @@ def ranked_entries(stack_yaml_keys: dict, key_group: str, path: str) -> list:
     return sorted(matches, key=lambda match: (bool(GLOB_CHARS.search(match[1])), -len(match[1])))  # stable on ties
 
 
+def glob_allow_real_on_vault(glob: str, entry: object, key_info: dict) -> bool:
+    """True when a glob allow_real entry is the best match of a Vault key. A glob such as * would let a whole real
+    credential file into the stack, so a Vault key needs an exact allow_real entry, or a swap."""
+    return (_verb_of(entry) == "allow_real" and bool(GLOB_CHARS.search(glob))
+            and (key_info or {}).get("source") == "vault")
+
+
 def classify(keys: dict, stack_yaml_keys: dict) -> dict:
     """Check keys.json content for one service against that service's stack.yaml `keys` block."""
     unclassified: list[str] = []
@@ -124,6 +132,8 @@ def classify(keys: dict, stack_yaml_keys: dict) -> dict:
             used.update((group, glob) for group, glob, _ in matches)
             if not matches:
                 unclassified.append(label)
+            elif glob_allow_real_on_vault(matches[0][1], matches[0][2], info):
+                unclassified.append(f"{label} ({GLOB_REAL_ON_VAULT})")
             elif _verb_of(matches[0][2]) == "allow" and (info or {}).get("markers"):
                 needs_real.append(label)
 

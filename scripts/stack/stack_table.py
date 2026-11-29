@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from stack_gate import ENV_GROUP, _verb_of, ranked_entries  # noqa: E402
+from stack_gate import ENV_GROUP, _verb_of, glob_allow_real_on_vault, ranked_entries  # noqa: E402
 from stack_plan import _yaml_json  # noqa: E402
 from stack_state import STACK_ID, load_json, state_dir  # noqa: E402
 
@@ -127,7 +127,8 @@ def _swap_substitute(value: str, apps: list, infra_images: dict):
 
 
 def _key_rows(app: str, app_keys: dict, stack_keys: dict, apps: list, catalog: dict, infra_images: dict) -> list:
-    """(row, names) of each swap key with markers and each allow_real key. The names are the row's kind."""
+    """(row, names) of each swap key with markers and each allow_real key. The names are the row's kind. A Vault key
+    under a glob allow_real gets no row: the key gate lists it as unclassified."""
     candidates = []
     groups = list((app_keys.get("files") or {}).items()) + [(ENV_GROUP, app_keys.get(ENV_GROUP) or {})]
     for group, paths in groups:
@@ -141,7 +142,7 @@ def _key_rows(app: str, app_keys: dict, stack_keys: dict, apps: list, catalog: d
                 kind, substitute = _swap_substitute(swap_value, apps, infra_images)
                 candidates = candidates + [(_row(app, resource, "replaced", substitute, catalog.get(kind) or []),
                                             {kind} - {None})]
-            elif verb == "allow_real":
+            elif verb == "allow_real" and not glob_allow_real_on_vault(ranked[0][1], entry, info):
                 candidates = candidates + [(_row(app, resource, "real", "none", [entry["allow_real"]]), set())]
     return candidates
 

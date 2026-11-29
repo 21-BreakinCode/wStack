@@ -102,6 +102,19 @@ assert "exact swap beats earlier broad allow_real" '[ "$(classify "$keys_json" "
 assert "shadowed entries are not stale" '[ "$(classify "$keys_json" "$shadow_yaml" | field stale_entries)" = "[]" ]'
 longer_yaml='{"example-config/config.yaml": {"*": {"swap": "broad"}, "storage.*": {"allow": "narrow"}, "a.b.timeout": {"swap": "x"}}, "env": {"STORAGE_HOST": {"swap": "x"}}}'
 assert "longer glob beats shorter (allow wins on marked key)" '[ "$(classify "$keys_json" "$longer_yaml" | field needs_real)" = "[\"example-config/config.yaml: storage.bucket_name\"]" ]'
+vault_file_keys='{"files": {"example-sa/sa.json": {"sa.json": {"source": "vault", "ref": "vault:secret/acme/sa#*", "markers": ["vault"]}},
+  "example-config/config.yaml": {"a.b.timeout": {"source": "literal", "ref": null, "markers": []}}}, "env": {}}'
+glob_real_on_vault="example-sa/sa.json: sa.json (a Vault value needs an exact allow_real entry)"
+assert "a glob allow_real does not cover a Vault key" \
+  '[ "$(classify "$vault_file_keys" "{\"example-sa/*\": {\"*\": {\"allow_real\": \"broad\"}}, \"example-config/config.yaml\": {\"*\": {\"allow_real\": \"x\"}}}" | field unclassified)" = "[\"$glob_real_on_vault\"]" ]'
+assert "a glob allow_real still covers a literal key" \
+  '[ "$(classify "$vault_file_keys" "{\"example-sa/sa.json\": {\"sa.json\": {\"swap\": \"x\"}}, \"example-config/config.yaml\": {\"*\": {\"allow_real\": \"x\"}}}" | field unclassified)" = "[]" ]'
+assert "an exact allow_real covers a Vault key" \
+  '[ "$(classify "$vault_file_keys" "{\"example-sa/sa.json\": {\"sa.json\": {\"allow_real\": \"the dev key\"}}, \"example-config/config.yaml\": {\"*\": {\"allow\": \"n\"}}}" | field unclassified)" = "[]" ]'
+assert "a glob swap covers a Vault key" \
+  '[ "$(classify "$vault_file_keys" "{\"example-sa/sa.json\": {\"*\": {\"swap\": \"x\"}}, \"example-config/config.yaml\": {\"*\": {\"allow\": \"n\"}}}" | field unclassified)" = "[]" ]'
+assert "a glob allow_real on a Vault key is used, so it is not stale" \
+  '[ "$(classify "$vault_file_keys" "{\"example-sa/sa.json\": {\"*\": {\"allow_real\": \"broad\"}}, \"example-config/config.yaml\": {\"*\": {\"allow\": \"n\"}}}" | field stale_entries)" = "[]" ]'
 
 echo "== CLI"
 printf '{"app-x": %s}' "$keys_json" > "$work_dir/keys.json"
