@@ -54,6 +54,13 @@ assert "a range over a field lists the field with a [] suffix" \
   '[ "$(vault_of "$range_tpl")" = "[[\"p/a\", [\"ids[]\"]]]" ]'
 assert "a range over a field renders one item that holds the field marker" \
   '[ "$(text_of "$range_tpl")" = "$(printf "ids:\n  - \"vault:p/a#ids\"")" ]'
+nested_tpl='uri: {{ with secret (print "p/a") }}{{ .Data.data.mongo.uri }}{{ end }}'
+assert "a nested field is listed by its dotted name" \
+  '[ "$(vault_of "$nested_tpl")" = "[[\"p/a\", [\"mongo.uri\"]]]" ]'
+assert "a nested field renders the marker vault:<path>#<dotted name>" \
+  '[ "$(text_of "$nested_tpl")" = "uri: vault:p/a#mongo.uri" ]'
+assert "a range over a nested field lists the dotted name with a [] suffix" \
+  '[ "$(vault_of "{{ with secret (print \"p/a\") }}{{ range .Data.data.cfg.ids }}{{ . }}{{ end }}{{ end }}")" = "[[\"p/a\", [\"cfg.ids[]\"]]]" ]'
 assert "a range over a field is not unsupported" \
   '[ "$(unsupported_of "$range_tpl")" = "[]" ]'
 

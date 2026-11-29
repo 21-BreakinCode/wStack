@@ -170,8 +170,10 @@ bad_template "a range over a field not directly inside the with secret block is 
   'x: {{ with secret (print "secret/acme/one") }}{{ if true }}{{ range .Data.data.ids }}{{ . }}{{ end }}{{ end }}{{ end }}'
 bad_template ".Data alone is refused" "$only_kv2" \
   'x: {{ with secret (print "secret/acme/one") }}{{ .Data }}{{ end }}'
-bad_template "a field below .Data.data.<field> is refused" "$only_kv2" \
-  'x: {{ with secret (print "secret/acme/one") }}{{ .Data.data.cfg.password }}{{ end }}'
+bad_template "a nested read outside a with secret block is refused" 'no render.data for .Data.data.cfg.password' \
+  'x: {{ .Data.data.cfg.password }}'
+bad_template "a nested \$.Data read is refused" "$only_kv2" \
+  'x: {{ with secret (print "secret/acme/one") }}{{ $.Data.data.cfg.password }}{{ end }}'
 bad_template "\$.Data is refused" "$only_kv2" \
   'x: {{ with secret (print "secret/acme/one") }}{{ $.Data.data.x }}{{ end }}'
 # whole_map_passes <label> <template line>: prepare exits 0 when worker-a also maps toJson to sprig_toJson
@@ -194,6 +196,16 @@ list_prep="$work_dir/list-prep"
 python3 "$render_py" prepare "$work_dir/whole-plan.json" "$list_prep" >/dev/null
 assert "seed gives a range field a list of one field marker" \
   'grep -qF "{\"product_ids\": [\"vault:secret/acme/worker-a/blocklist#product_ids\"]}" "$list_prep/seed.sh"'
+whole_map_passes "a nested read .Data.data.<a>.<b> passes" \
+  'x: {{ with secret (print "secret/acme/worker-a/db") }}{{ .Data.data.mongo.uri }}{{ .Data.data.mongo.pool.size }}{{ end }}'
+nested_prep="$work_dir/nested-prep"
+python3 "$render_py" prepare "$work_dir/whole-plan.json" "$nested_prep" >/dev/null
+assert "seed gives a nested field a nested map with the marker vault:<path>#<dotted name>" \
+  'grep -qF "{\"mongo\": {\"uri\": \"vault:secret/acme/worker-a/db#mongo.uri\", \"pool\": {\"size\": \"vault:secret/acme/worker-a/db#mongo.pool.size\"}}}" "$nested_prep/seed.sh"'
+seed_of() { python3 -I -c 'import json, sys; sys.path.insert(0, sys.argv[1]); from stack_render import seed_script
+print(seed_script({"p/a": json.loads(sys.argv[2])}).splitlines()[1])' "$repo_root/scripts/stack" "$1"; }
+assert "seed: a map wins over a string and a list wins over a string, in either order" \
+  '[ "$(seed_of "[\"m\", \"m.u\", \"i[]\", \"i\", \"j\", \"j[]\"]")" = "printf '"'"'%s'"'"' '"'"'{\"m\": {\"u\": \"vault:p/a#m.u\"}, \"i\": [\"vault:p/a#i\"], \"j\": [\"vault:p/a#j\"]}'"'"' | vault kv put p/a - >/dev/null" ]'
 # rename_fails <target>: render.functions maps readIt to <target>
 rename_fails() {
   printf '%s\n' 'x: {{ with readIt (print "secret/acme/one") }}{{ .Data.data.x }}{{ end }}' > "$env_tree/packages/worker-a/bad.tpl"
@@ -329,6 +341,12 @@ key_entry = _key_entry_for(_vault_values({"secret/acme/one": {"ids": ["vault:sec
 print(key_entry(sys.argv[2], "blocklist.ids[0]")["ref"])' "$repo_root/scripts/stack" "$1"; }
 assert "the gate marks a static list item key as a Vault value of its field" \
   '[ "$(static_list_ref "vault:secret/acme/one#ids")" = "vault:secret/acme/one#ids" ]'
+# static_nested_ref <key value>: the ref that the gate gives a key, against a static value list with a nested field
+static_nested_ref() { python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from stack_render import _key_entry_for, _vault_values
+key_entry = _key_entry_for(_vault_values({"secret/acme/one": {"mongo": {"uri": "vault:secret/acme/one#mongo.uri"}}}))
+print(key_entry(sys.argv[2], "mongo.uri")["ref"])' "$repo_root/scripts/stack" "$1"; }
+assert "the gate marks a static nested key as a Vault value of its top field" \
+  '[ "$(static_nested_ref "vault:secret/acme/one#mongo.uri")" = "vault:secret/acme/one#mongo" ]'
 compact_line="$(printf 'vault:secret/acme/chat#cfg\t{"db":{"password":"%s"},"port":5432}' "$object_leaf")"
 assert "secrets.list holds the compact JSON form of an object field, keys sorted as Go writes them" \
   'grep -qxF "$compact_line" "$render_dir/secrets.list"'

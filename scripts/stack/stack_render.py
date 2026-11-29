@@ -32,7 +32,7 @@ DATA_CHAIN = re.compile(r"(?<![\w$)\]])(\$?)((?:\.[A-Za-z_]\w*)+)")
 SECRET_CALL = re.compile(r"(?<![\w.$])secret\b")
 # the bare dot, .X.Y, or $.X.Y; not a field of a variable ($x.Y) or a number (1.5)
 DOT_REF = re.compile(r"(?<![\w$])(\$?)\.(\w+(?:\.\w+)*)?")
-KV2_FIELD = re.compile(r"Data\.data(?:\.\w+)?")  # the only reads of a secret that the value list holds
+KV2_FIELD = re.compile(r"Data\.data(?:\.\w+)*")  # the only reads of a secret that the value list holds
 LEADING_WORD = re.compile(r"\s*(\w+)")
 REFUSED_MOUNTS = {"auth", "sys", "identity", "cubbyhole"}  # tokens, policies, and identities, never configuration
 # Go encoding/json (toJSON, toJSONPretty) writes these as \u escapes
@@ -211,14 +211,22 @@ def value_list_template(paths: list) -> str:
 
 def seed_script(fields_by_path: dict) -> str:
     """vault kv put lines that seed each field with its own marker, so the static render holds markers. A field
-    F[] (a range read) gets a list of one marker. The data map goes as JSON on stdin, so a list stays a list."""
+    F[] (a range read) gets a list of one marker. A dotted field a.b gets a nested map. When one name is read
+    two ways, a map wins over a list, and a list over a string. The data map goes as JSON on stdin, so a list
+    and a map stay what they are."""
     lines = ["set -e"]
     for path, fields in fields_by_path.items():
-        data = {}
+        data: dict = {}
         for field in fields or [PLACEHOLDER_FIELD]:
             name = field[:-len(LIST_SUFFIX)] if field.endswith(LIST_SUFFIX) else field
             marker = f"{VAULT_MARKER_PREFIX}{path}#{name}"
-            data[name] = [marker] if field.endswith(LIST_SUFFIX) or isinstance(data.get(name), list) else marker
+            *parents, leaf = name.split(".")
+            node = data
+            for parent in parents:
+                node[parent] = node[parent] if isinstance(node.get(parent), dict) else {}
+                node = node[parent]
+            if not isinstance(node.get(leaf), dict):
+                node[leaf] = [marker] if field.endswith(LIST_SUFFIX) or isinstance(node.get(leaf), list) else marker
         lines.append(f"printf '%s' {shlex.quote(json.dumps(data))} | vault kv put {shlex.quote(path)} - >/dev/null")
     return "\n".join(lines) + "\n"
 
