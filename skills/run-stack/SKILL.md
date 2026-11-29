@@ -12,11 +12,11 @@ Never run a raw `docker logs`, `exec`, `cp`, or `inspect`.
 
 ## Steps
 
-1. Find the stack id. Each folder name under `$HOME/.wstack/stacks/` is a stack id, and its `plan.json` holds `status`. Take the id of the stack for the current repository whose `status` is `up`. If several match, ask the user which one. If none is up, tell the user to run `/wstack:build-stack` and stop.
+1. Get the stack id: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/stack-build.sh" --tree "<tree>" --id`. `<tree>` is the root of the current git worktree. Exit 2 means that no stack has this tree as its root. Tell the user to run `/wstack:build-stack`, and stop.
 2. Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/stack-run.sh" <stack id> [--feature <file>] [--scenario <name>]`. Pass `--feature` and `--scenario` as the user gave them, and nothing else.
 3. Act on the exit code.
-   - 0: the run passed and the script wrote the pass stamp. Print the report path and the result line.
+   - 0: the run passed. Print the report path and the result line.
    - 1: the run failed, or Docker failed. Print the report path and the result line. If the script wrote no report, run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/stack-logs.sh" <stack id> <app>` for the app that failed, and show the output.
-   - 2: bad arguments, or the bundle folder is in use. Print the stderr text and stop.
-   - 3: a tree record problem. Tell the user to run `/wstack:build-stack`. It asks for a new approval.
-   - 5: an app changed since the build. Tell the user to run `/wstack:build-stack` again. It needs no new approval.
+   - 2: bad arguments, or the bundle folder is in use. Print the output and stop.
+   - 3: the stack is not up, or a tree approval is missing. Tell the user to run `/wstack:build-stack`.
+   - 5: an app changed since the build. Read `${CLAUDE_PLUGIN_ROOT}/skills/build-stack/SKILL.md`. Get the vault path as its "Config" section says, then run its "The build loop". The loop takes the stack down and builds it again. When the loop exits 0, run step 2 again.

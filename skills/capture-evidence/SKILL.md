@@ -50,13 +50,13 @@ Record the session with VHS. Save the recording as `.webm` or `.mp4` in the `raw
 
 ### Stack check
 
-A check of kind `stack` runs the scenarios on a local stack. Run the script, not the `run-stack` skill:
+A check of kind `stack` runs the scenarios on a local stack. `<stack id>` is the id that `stack-build.sh` printed in "Order" step 1 of `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/verify.md`. Run the script, not the `run-stack` skill:
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/stack-run.sh" <stack id> --bundle "/tmp/wstack-evidence/<task_id>/stack" --task <task_id> --task-dir "$task_dir"
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/stack-run.sh" <stack id> --bundle "/tmp/wstack-evidence/<task_id>/stack" --fresh-bundle --task <task_id> --task-dir "$task_dir"
 ```
 
-If the check names a feature file or a scenario, add `--feature <file>` or `--scenario <name>`. The bundle folder must be new or empty. Exit 0 is a pass. Exit 1 is a fail. The evidence line points at the report: `- <check> → stack/report.html → pass|fail`. The other exit codes are in "Order" step 1 of `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/verify.md`.
+If the check names a feature file or a scenario, add `--feature <file>` or `--scenario <name>`. `--fresh-bundle` deletes the bundle of an earlier try. Exit 0 is a pass. Exit 1 is a fail. The evidence line points at the report: `- <check> → stack/report.html → pass|fail`. The other exit codes are in "Order" step 1 of `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/verify.md`.
 
 ## Compress
 

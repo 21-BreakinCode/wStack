@@ -39,13 +39,29 @@ done
 assert "CLAUDE.md lists build-stack and run-stack as user-invoked" 'grep -qF "\`build-stack\` and \`run-stack\` are also user-invoked" "$repo_root/CLAUDE.md"'
 bare_script_refs=0
 for stack_skill in build-stack run-stack; do
-  grep -E 'scripts/' "$repo_root/skills/$stack_skill/SKILL.md" | grep -vE '\$\{CLAUDE_PLUGIN_ROOT\}/scripts/' >/dev/null && bare_script_refs=1
+  # each scripts/ path on its own, so a full path cannot hide a bare one on the same line
+  grep -oE '[^[:space:]"`(]*scripts/' "$repo_root/skills/$stack_skill/SKILL.md" | grep -vxF '${CLAUDE_PLUGIN_ROOT}/scripts/' >/dev/null && bare_script_refs=1
 done
 assert "stack skills name scripts only as CLAUDE_PLUGIN_ROOT paths" '[ "$bare_script_refs" -eq 0 ]'
+build_skill="$repo_root/skills/build-stack/SKILL.md"
+run_skill="$repo_root/skills/run-stack/SKILL.md"
+assert "R148: build-stack loops on stack-build.sh and names exit codes 0, 4, 3, 1, and 2" \
+  'grep -qF "scripts/stack-build.sh\" --vault \"<vault>\" --tree \"<tree>\"" "$build_skill" && grep -qF -- "- 0: " "$build_skill" && grep -qF -- "- 4: " "$build_skill" && grep -qF -- "- 3: " "$build_skill" && grep -qF -- "- 1 or 2: " "$build_skill"'
+assert "R148: build-stack runs no build step script itself" \
+  '! grep -qE "stack-(plan|render|confirm-tree)\.sh|stack_(table|records)\.py" "$build_skill"'
+assert "R148: the build-stack flags take the id from --id, and --forget uninstalls the hooks first (R134)" \
+  'grep -qF "stack-build.sh\" --tree \"<tree>\" --id" "$build_skill" && grep -F -- "- \`--forget\`: " "$build_skill" | grep -qE "uninstall <stack id>.*, then .*<stack id> --forget"'
+assert "R150: run-stack takes the id from --id and runs the build loop on exit 5" \
+  'grep -qF "stack-build.sh\" --tree \"<tree>\" --id" "$run_skill" && grep -F -- "- 5: " "$run_skill" | grep -qF "The build loop"'
 verify_md="$repo_root/skills/start-task/references/verify.md"
-assert "verify.md names the stack check kind, the --task flag, and the stop reason" 'grep -qF "kind \`stack\`" "$verify_md" && grep -qF -- "--task <task_id> --task-dir" "$verify_md" && grep -qF "stack approval needed: <tree>: <end event>" "$verify_md"'
-assert "verify.md rebuilds on stack-run exit 5 and keeps the no-ask rule" 'grep -qF "stack-up.sh\" <stack id> --down" "$verify_md" && grep -qF "Never ask the user between tries." "$verify_md"'
+assert "verify.md names the stack check kind and keeps the no-ask rule" 'grep -qF "kind \`stack\`" "$verify_md" && grep -qF "Never ask the user between tries." "$verify_md"'
+assert "R152: verify.md builds the stack with the task flags and stops on each approval" \
+  'grep -qF "stack-build.sh\" --vault \"\$vault\" --tree \"<repository folder>\" --task <task_id> --task-dir \"\$task_dir\"" "$verify_md" && grep -qF "stack approval needed: <each next: and choose line>" "$verify_md"'
+assert "R150: verify.md runs stack-build.sh again on stack-run exit 3 or 5, and never rebuilds with stack-up.sh" \
+  'grep -F -- "- 3 or 5: " "$verify_md" | grep -qF "Run \`stack-build.sh\` again" && ! grep -qF "stack-up.sh" "$verify_md"'
 assert "capture-evidence has a Stack check section with the bundle path" 'grep -qx "### Stack check" "$repo_root/skills/capture-evidence/SKILL.md" && grep -qF "/tmp/wstack-evidence/<task_id>/stack" "$repo_root/skills/capture-evidence/SKILL.md"'
+assert "R150: the stack check empties the bundle of an earlier try" \
+  'grep -qF -- "--bundle \"/tmp/wstack-evidence/<task_id>/stack\" --fresh-bundle" "$repo_root/skills/capture-evidence/SKILL.md"'
 assert "README.md exists" '[ -f "$readme" ]'
 assert "README names the resume-work hand-off, the retro drift check, and the init-service contract offer" 'grep -qF "it prints \`cd \"<workspace_cwd>\" && claude \"/wstack:start-task --task <task_id>\"\`" "$readme" && grep -qF "drift check of the service contract" "$readme" && grep -qF "<retro>.contract-before.yaml" "$readme" && grep -qF "asks whether to launch a contract task" "$readme"'
 assert "spec.md names pause.md, pause-<time>.md, paused_from, and the retro drift walk" 'spec="$repo_root/docs/spec.md"; grep -qF "  pause.md " "$spec" && grep -qF "  pause-<time>.md " "$spec" && grep -qF "paused_from: " "$spec" && grep -qF -- "- Drift walk:" "$spec" && grep -qF -- "- Contract write:" "$spec"'
