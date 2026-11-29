@@ -304,6 +304,41 @@ def worker_jobs_run():
     assert slow["exit_code"] is None and "timed out after 3 s" in slow["output"], slow
     refused = stack.run("worker-a", "sleep 1")
     assert refused["exit_code"] is None and refused["output"].startswith("stack.run refused:"), refused
+    with_env = stack.run("worker-a", ["sh", "-c", "echo \"mode=$OP_MODE\""], env={"OP_MODE": "made-up-mode"})
+    assert with_env["exit_code"] == 0 and "mode=made-up-mode" in with_env["output"], with_env
+
+
+def legacy_stub_and_storage():
+    """
+    Given: a runtime stub for legacy-d and an object put into storage
+    When:  the runner reads the stub through the recorder and lists the bucket
+    Then:  the recorder answers the runtime stub, and the bucket holds the object
+    Edges: example-service -> worker-a
+    Kind:  happy
+    """
+    import urllib.request
+    stack.stub("legacy-d", "orders/1", {"id": 1}, status=201)
+    with urllib.request.urlopen("http://recorder:18000/stub/worker-a/legacy-d/orders/1", timeout=10) as reply:
+        assert reply.status == 201 and reply.read() == b'{"id": 1}', reply.status
+    stack.storage_put("made-up-bucket", "in/one.bin", b"made-up bytes")
+    assert stack.storage_list("made-up-bucket") == ["in/one.bin"], stack.storage_list("made-up-bucket")
+
+
+def legacy_stub_is_gone():
+    """
+    Given: the scenario before set a runtime stub
+    When:  the runner reads the same stub path
+    Then:  the recorder answers 404, so the stub did not leak
+    Edges: example-service -> worker-a
+    Kind:  happy
+    """
+    import urllib.error
+    import urllib.request
+    try:
+        urllib.request.urlopen("http://recorder:18000/stub/worker-a/legacy-d/orders/1", timeout=10)
+        raise AssertionError("the runtime stub of the scenario before still answers")
+    except urllib.error.HTTPError as error:
+        assert error.code == 404, error.code
 PY
 jobs_bundle="$work_dir/bundle-jobs"
 jobs_started=$SECONDS
@@ -313,6 +348,12 @@ assert "the jobs scenario passes, as a partial run with exit 1, within 120 s" \
   '[ "$status" = 1 ] && [ "$(results_value "$jobs_bundle" worker_jobs_run "r[\"result\"]")" = pass ] && [ $((SECONDS - jobs_started)) -lt 120 ]'
 assert "a scenario that calls only stack.run is not marked injected" \
   '[ "$(results_value "$jobs_bundle" worker_jobs_run "r[\"injected\"]")" = False ]'
+assert "stack.stub and storage_put work across the runner, the recorder, and the storage emulator" \
+  '[ "$(results_value "$jobs_bundle" legacy_stub_and_storage "r[\"result\"] + str(r[\"injected\"])")" = passFalse ]'
+assert "a runtime stub does not reach the next scenario" \
+  '[ "$(results_value "$jobs_bundle" legacy_stub_is_gone "r[\"result\"]")" = pass ]'
+assert "the report shows the env names of a job, never the value" \
+  'grep -qF -- "stack.run worker-a: sh -c" "$jobs_bundle/report.md" && grep -qF ", env OP_MODE, exit 0" "$jobs_bundle/report.md" && ! grep -rqF made-up-mode "$jobs_bundle/report.md" "$jobs_bundle/results.json"'
 assert "the watcher printed one line per job" \
   '[[ "$out" == *": worker-a exit 3"* ]] && [[ "$out" == *": worker-a no exit code"* ]] && [[ "$out" == *": refused"* ]]'
 assert "the bundle keeps a redacted log of each job that ran, with the label in place of the secret" \
