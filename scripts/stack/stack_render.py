@@ -21,7 +21,7 @@ from stack_tpl import (BLOCK_KEYWORDS, LIST_SUFFIX, RANGE_FIELD, VAULT_MARKER_PR
                        apply_render_map, flatten_manifests, pod_spec, static_values)
 
 USAGE = """usage: stack_render.py prepare <plan.json> <work dir>
-       stack_render.py write <work dir> <render dir> <keys file>"""
+       stack_render.py write <work dir> <render dir> <keys file> [<static keys file>]"""
 MIN_SECRET_LENGTH = 8  # a shorter value cannot be redacted safely by value
 STRING_LITERAL = re.compile(r'"(?:[^"\\\n]|\\.)*"|`[^`]*`|\'(?:[^\'\\\n]|\\.)*\'')
 LEFT_TRIM = re.compile(r"-[ \t\r\n]")
@@ -43,6 +43,7 @@ FORBIDDEN_WORD = re.compile(r"\b(file|plugin|writeToFile|executeTemplate|env)\b"
 SAFE_NAME = re.compile(r"[-._A-Za-z0-9]+")
 ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 PLACEHOLDER_FIELD = "placeholder"
+LIST_INDEX = re.compile(r"\[\d+\]")
 SECRET_RANGE = "secret-range"  # an open range .Data.data.<field> right inside a with secret block
 RENDER_PARTS = ("functions", "values", "data")
 
@@ -448,10 +449,29 @@ def _write_app(app_dir: str, raw_manifests: list) -> dict:
     return env
 
 
-def write(work_dir: str, render_dir: str, keys_path: str) -> str:
-    """Write the files of each app, /render/secrets.list, and the keys file. Return a counts line."""
+def _static_vault_sources(keys: dict, static_keys: dict) -> dict:
+    """keys with each literal key made vault, with the static ref and the vault marker, when the static render
+    marked the key at the same place vault: the same path, else the path with each [n] read as [0]. A short list
+    item or nested leaf is in no value text, so only the static render can tell that it came from Vault."""
+    def promoted(static_group: dict, path: str, entry: dict) -> dict:
+        static_entry = static_group.get(path) or static_group.get(LIST_INDEX.sub("[0]", path)) or {}
+        if entry["source"] != "literal" or static_entry.get("source") != "vault":
+            return entry
+        return {"source": "vault", "ref": static_entry.get("ref"), "markers": list(dict.fromkeys(["vault"] + entry["markers"]))}
+    static_files = static_keys.get("files") or {}
+    return {"files": {group: {path: promoted(static_files.get(group) or {}, path, entry) for path, entry in paths.items()}
+                      for group, paths in keys["files"].items()},
+            "env": {name: promoted(static_keys.get("env") or {}, name, entry) for name, entry in keys["env"].items()}}
+
+
+def write(work_dir: str, render_dir: str, keys_path: str, static_keys_path: str = "") -> str:
+    """Write the files of each app, /render/secrets.list, and the keys file. Return a counts line. A real render
+    passes the approved static keys file, so a key keeps the vault source that the static render gave it."""
     with open(os.path.join(work_dir, "apps.tsv"), encoding="utf-8") as rows:
         apps = [row.split("\t", 1)[0] for row in rows if row.strip()]
+    static_all = load_json(static_keys_path, None) if static_keys_path else {}
+    if not isinstance(static_all, dict):
+        raise ValueError("the static keys file is missing or not a JSON object")
     all_keys, secret_lines = {}, set()
     for app in apps:
         app_work = os.path.join(render_dir, ".work", app)
@@ -461,6 +481,7 @@ def write(work_dir: str, render_dir: str, keys_path: str) -> str:
         redactable = sorted(((ref, value) for ref, value in vault_values if len(value) >= MIN_SECRET_LENGTH),
                             key=lambda pair: -len(pair[1]))
         keys = flatten_manifests(load_json(os.path.join(app_work, "manifests.json"), []), _key_entry_for(vault_values), env)
+        keys = _static_vault_sources(keys, static_all.get(app) or {})
         # value-list.tpl names each path of static_values in prepare, so its keys are every path the render reads
         all_keys[app] = dict(_redacted_keys(keys, redactable),
                              short_secret_fields=sorted(ref for ref, value in vault_values if len(value) < MIN_SECRET_LENGTH),
@@ -484,7 +505,7 @@ def main(argv: list) -> int:
             print(f"stack-render: {error}", file=sys.stderr)
             return 2
         return 0
-    if len(argv) == 4 and argv[0] == "write":
+    if len(argv) in (4, 5) and argv[0] == "write":
         try:
             print(write(*argv[1:]))
         except Exception:  # an error message can quote a rendered value, so only a fixed line leaves

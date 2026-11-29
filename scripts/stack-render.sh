@@ -142,10 +142,12 @@ start_volume
 if [ "$mode" = real ]; then
   vault_args=(-e VAULT_ADDR -v "$token_file:/vault-token:ro")
   container_token_file=/vault-token
+  static_keys_args=(/state/keys-static.json) # approved above (R149); a key keeps the vault source it had there
 else
   start_static_vault
   vault_args=(--network "$network" -e "VAULT_ADDR=http://$vault_name:8200")
   container_token_file=/render/.work/dev-token
+  static_keys_args=()
 fi
 
 step_mounts=(-v "$volume:/render" -v "$work_dir:/in:ro" -v "$stack_dir:/scripts:ro")
@@ -153,7 +155,7 @@ in_container "${step_mounts[@]}" -v "$env_tree:/env-repo:ro" "${vault_args[@]}" 
   --entrypoint sh "$render_image" /scripts/render_in_container.sh render "$container_token_file"
 in_container "${step_mounts[@]}" --network none --entrypoint sh "$yq_image" /scripts/render_in_container.sh json
 in_container "${step_mounts[@]}" --network none -v "$state_dir:/state" \
-  "$tools_image" python -I /scripts/stack_render.py write /in /render "/state/$keys_file"
+  "$tools_image" python -I /scripts/stack_render.py write /in /render "/state/$keys_file" ${static_keys_args[@]+"${static_keys_args[@]}"}
 
 counts="unknown counts"
 if printf '%s\n' "$step_output" | grep -Eqx 'rendered [0-9]+ services, [0-9]+ keys'; then counts="$step_output"; fi

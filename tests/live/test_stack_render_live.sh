@@ -54,7 +54,7 @@ docker run --rm --label "$test_label" -e VAULT_ADDR -e "VAULT_TOKEN=$root_token"
   || { echo "FAIL: VAULT_ADDR does not reach this test's dev Vault"; exit 1; }
 vault_cli kv put secret/acme/worker-a/storage "bucket=$secret_bucket" "project=$short_project" >/dev/null
 # a lone - makes vault kv put read the whole data map as JSON from stdin, so cfg is a JSON object
-printf '{"token": "%s", "cfg": {"db": {"password": "%s"}}, "ids": ["%s", "short"], "mongo": {"uri": "%s"}}' \
+printf '{"token": "%s", "cfg": {"db": {"password": "%s"}}, "ids": ["%s", "short"], "mongo": {"uri": "%s", "db": "dbx"}}' \
   "$secret_token" "$secret_leaf" "$secret_item" "$secret_uri" \
   | docker exec -i -e VAULT_ADDR=http://127.0.0.1:8200 -e "VAULT_TOKEN=$root_token" "$vault_name" vault kv put secret/acme/chat - >/dev/null
 render_tokens="$work_dir/render-tokens" # outside HOME, for the leak check of the command output
@@ -210,16 +210,17 @@ approve_static_table
 assert "a static render gives one list item, marked as a Vault value of its field" \
   '[ "$(list_sources "$state_dir/keys-static.json")" = "[0] vault vault:secret/acme/chat#ids" ]'
 render
-# an item under MIN_SECRET_LENGTH is not in the value texts, as a short leaf of an object field is not
-assert "a real render lists each item; an item of 8 or more characters is a Vault value of its field" \
-  '[ "$status" = 0 ] && [ "$(list_sources "$state_dir/keys.json")" = "$(printf "[0] vault vault:secret/acme/chat#ids\n[1] literal None")" ]'
+# item [1] is under MIN_SECRET_LENGTH, so only the approved static keys file tells that it came from Vault
+assert "a real render lists each item as a Vault value of its field, a short item too" \
+  '[ "$status" = 0 ] && [ "$(list_sources "$state_dir/keys.json")" = "$(printf "[0] vault vault:secret/acme/chat#ids\n[1] vault vault:secret/acme/chat#ids")" ]'
 assert "secrets.list holds a list item under its field ref" \
   'in_holder grep -qxF "$(printf "vault:secret/acme/chat#ids\t%s" "$secret_item")" /render/secrets.list'
 cp "$work_dir/values.orig" "$values_tpl"
 rm "$env_tree/packages/worker-a/templates/ids.yaml"
 
 echo "== a nested field read"
-printf '%s\n' 'nested:' '  {{- with secret (print "secret/acme/chat") }}' '  uri: {{ .Data.data.mongo.uri }}' '  {{- end }}' >> "$values_tpl"
+printf '%s\n' 'nested:' '  {{- with secret (print "secret/acme/chat") }}' '  uri: {{ .Data.data.mongo.uri }}' '  db: {{ .Data.data.mongo.db }}' \
+  '  {{- end }}' >> "$values_tpl"
 printf '%s\n' 'apiVersion: v1' 'kind: ConfigMap' 'metadata:' '  name: worker-nested' 'data:' '  nested.yaml: |' \
   '{{ toYaml .Values.nested | indent 4 }}' > "$env_tree/packages/worker-a/templates/nested.yaml"
 # nested_source <keys file>: "<path> <source> <ref>" per key of the worker-nested/nested.yaml group
@@ -228,10 +229,10 @@ for path, entry in sorted(json.load(open(sys.argv[1]))["worker-a"]["files"]["wor
     print(path, entry["source"], entry["ref"])' "$1"; }
 approve_static_table
 assert "a static render marks a nested leaf as a Vault value of its top field" \
-  '[ "$(nested_source "$state_dir/keys-static.json")" = "uri vault vault:secret/acme/chat#mongo" ]'
+  '[ "$(nested_source "$state_dir/keys-static.json")" = "$(printf "db vault vault:secret/acme/chat#mongo\nuri vault vault:secret/acme/chat#mongo")" ]'
 render
-assert "a real render marks a nested leaf as a Vault value of its top field" \
-  '[ "$status" = 0 ] && [ "$(nested_source "$state_dir/keys.json")" = "uri vault vault:secret/acme/chat#mongo" ]'
+assert "a real render marks a nested leaf as a Vault value of its top field, a 3-character leaf too" \
+  '[ "$status" = 0 ] && [ "$(nested_source "$state_dir/keys.json")" = "$(printf "db vault vault:secret/acme/chat#mongo\nuri vault vault:secret/acme/chat#mongo")" ]'
 assert "secrets.list holds a nested leaf under its top field ref" \
   'in_holder grep -qxF "$(printf "vault:secret/acme/chat#mongo\t%s" "$secret_uri")" /render/secrets.list'
 cp "$work_dir/values.orig" "$values_tpl"
