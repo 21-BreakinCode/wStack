@@ -418,14 +418,17 @@ mkdir -p "$short_dir/.work/worker-a"
 printf 'worker-a\tpackages/worker-a\n' > "$work_dir/write-in/apps.tsv"
 python3 -c 'import json, sys
 out, static_file = sys.argv[1:3]
-raw = [{"kind": "ConfigMap", "metadata": {"name": "short"}, "data": {"config.yaml": "ids: [abc, def]\nmongo: {uri: xyz}\nlevel: low\n"}}]
-parsed = [{"kind": "ConfigMap", "metadata": {"name": "short"}, "data": {"config.yaml": {"ids": ["abc", "def"], "mongo": {"uri": "xyz"}, "level": "low"}}}]
+raw = [{"kind": "ConfigMap", "metadata": {"name": "short"}, "data": {"config.yaml": "ids: [abc, def]\nmongo: {uri: xyz}\nlevel: low\nbucket: acme-videos-dev\ntoken: made-up-token-1\n"}}]
+parsed = [{"kind": "ConfigMap", "metadata": {"name": "short"}, "data": {"config.yaml": {"ids": ["abc", "def"], "mongo": {"uri": "xyz"}, "level": "low",
+                                                                                      "bucket": "acme-videos-dev", "token": "made-up-token-1"}}}]
 for name, data in (("manifests.raw.json", raw), ("manifests.json", parsed),
-                   ("value-list.json", {"secret/acme/one": {"ids": ["abc", "def"], "mongo": {"uri": "xyz"}}})):
+                   ("value-list.json", {"secret/acme/one": {"ids": ["abc", "def"], "mongo": {"uri": "xyz"}, "user": "acme-videos-dev",
+                                                            "token": "made-up-token-1"}})):
     json.dump(data, open(f"{out}/{name}", "w"))
 vault = lambda ref: {"source": "vault", "ref": ref, "markers": ["vault"]}
 json.dump({"worker-a": {"files": {"short/config.yaml": {"ids[0]": vault("vault:secret/acme/one#ids"),
-    "mongo.uri": vault("vault:secret/acme/one#mongo"), "level": {"source": "literal", "ref": None, "markers": []}}}, "env": {}}},
+    "mongo.uri": vault("vault:secret/acme/one#mongo"), "level": {"source": "literal", "ref": None, "markers": []},
+    "bucket": {"source": "literal", "ref": None, "markers": ["bucket"]}, "token": vault("vault:secret/acme/one#token")}}, "env": {}}},
     open(static_file, "w"))' "$short_dir/.work/worker-a" "$work_dir/short-static.json"
 cp -R "$short_dir/.work" "$work_dir/short-work-copy"
 python3 "$render_py" write "$work_dir/write-in" "$short_dir" "$work_dir/short-keys.json" "$work_dir/short-static.json" >/dev/null
@@ -438,6 +441,10 @@ assert "a 3-character nested leaf keeps the static vault source of its own key" 
   '[ "$(short_entry "$work_dir/short-keys.json" mongo.uri)" = "vault vault:secret/acme/one#mongo vault,url" ]'
 assert "a key that the static render marked literal stays literal" \
   '[ "$(short_entry "$work_dir/short-keys.json" level)" = "literal None " ]'
+assert "a static literal key stays literal when its real value equals a Vault value" \
+  '[ "$(short_entry "$work_dir/short-keys.json" bucket)" = "literal None bucket" ]'
+assert "a static vault key whose real value equals a Vault value stays vault" \
+  '[ "$(short_entry "$work_dir/short-keys.json" token)" = "vault vault:secret/acme/one#token vault" ]'
 assert "the short values stay out of secrets.list, by the MIN_SECRET_LENGTH rule" \
   '! cut -f2 "$short_dir/secrets.list" | grep -qxE "abc|def|xyz"'
 rm -rf "$short_dir/.work" && mv "$work_dir/short-work-copy" "$short_dir/.work"
