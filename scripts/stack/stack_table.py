@@ -13,7 +13,8 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from stack_gate import ENV_GROUP, _verb_of, glob_allow_real_on_vault, ranked_entries  # noqa: E402
+from stack_gate import (ENV_GROUP, GLOB_REAL_ON_VAULT, NEEDS_REAL, UNCLASSIFIED, _verb_of,  # noqa: E402
+                        glob_allow_real_on_vault, ranked_entries)
 from stack_plan import _yaml_json  # noqa: E402
 from stack_state import STACK_ID, load_json, state_dir  # noqa: E402
 
@@ -127,8 +128,9 @@ def _swap_substitute(value: str, apps: list, infra_images: dict):
 
 
 def _key_rows(app: str, app_keys: dict, stack_keys: dict, apps: list, catalog: dict, infra_images: dict) -> list:
-    """(row, names) of each swap key with markers and each allow_real key. The names are the row's kind. A Vault key
-    under a glob allow_real gets no row: the key gate lists it as unclassified."""
+    """(row, names) of each swap key with markers, each allow_real key, and each key that the key gate stops on. The
+    names are the row's kind. A key that the gate stops on is real, with the gate reason, so no such key drops out of
+    the table."""
     candidates = []
     groups = list((app_keys.get("files") or {}).items()) + [(ENV_GROUP, app_keys.get(ENV_GROUP) or {})]
     for group, paths in groups:
@@ -137,12 +139,17 @@ def _key_rows(app: str, app_keys: dict, stack_keys: dict, apps: list, catalog: d
             entry = ranked[0][2] if ranked else None
             verb, info = _verb_of(entry), info or {}
             resource = f"{group}: {path} ({info.get('ref') or 'literal'})"
-            if verb == "swap" and info.get("markers"):
+            if verb is None or glob_allow_real_on_vault(ranked[0][1], entry, info):
+                gate_reason = UNCLASSIFIED if verb is None else f"{UNCLASSIFIED}: {GLOB_REAL_ON_VAULT}"
+                candidates = candidates + [(_row(app, resource, "real", "none", [gate_reason]), set())]
+            elif verb == "allow" and info.get("markers"):
+                candidates = candidates + [(_row(app, resource, "real", "none", [NEEDS_REAL]), set())]
+            elif verb == "swap" and info.get("markers"):
                 swap_value = "" if entry["swap"] is None else str(entry["swap"])
                 kind, substitute = _swap_substitute(swap_value, apps, infra_images)
                 candidates = candidates + [(_row(app, resource, "replaced", substitute, catalog.get(kind) or []),
                                             {kind} - {None})]
-            elif verb == "allow_real" and not glob_allow_real_on_vault(ranked[0][1], entry, info):
+            elif verb == "allow_real":
                 candidates = candidates + [(_row(app, resource, "real", "none", [entry["allow_real"]]), set())]
     return candidates
 

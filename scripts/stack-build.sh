@@ -11,12 +11,14 @@
 #   2. stack-plan.sh. Without --depth, the depth of the last plan. An app without --choose keeps its last tree.
 #      Then exit 1 if git cannot compute the tree id of a chosen tree, so built.json never holds null (R155).
 #   3. The tree records: a next line per missing record (stack_records.py missing-trees, with the task flags).
-#   4. The static render and table: a next line if the table is not approved.
+#   4. The static render, the key gate on its keys (exit 1 on an unclassified, marked, or malformed key; stale
+#      entries print as notes), and the table: a next line if the table is not approved.
 #   5. The hooks: a next line if stack-hooks.sh list install names a repository without a recorded hook. A
 #      repository whose install is refused gets a "no hook: <repo>: <reason>" line instead, also in no-hook.txt
 #      for the run report (R155). The install skips it and installs the others (R156).
 #   6. Exit 3 here if steps 3 to 5 printed a next line, so no Vault read comes before those approvals.
-#   7. The real render and the full table: a next line if the table is not approved, then exit 3.
+#   7. The real render, the key gate on its keys, and the full table: a next line if the table is not approved,
+#      then exit 3.
 #   8. stack-up.sh with the task flags.
 # --id prints the id of the stack whose root tree holds <path>, and writes nothing. Run --down first to change the
 # depth or a tree of a stack that is up.
@@ -197,6 +199,7 @@ for app, built_id in current_tree_ids(plan).items():
 
 add_tree_lines
 "$BASH" "$script_dir/stack-render.sh" "$stack_id" --static || step_failed $?
+python3 "$stack_dir/stack_up.py" gate "$stack_id" --static || step_failed $?
 add_table_line static --static
 eligible="$("$BASH" "$script_dir/stack-hooks.sh" list install "$stack_id")" || exit 2
 recorded="$("$BASH" "$script_dir/stack-hooks.sh" list uninstall "$stack_id")" || exit 2
@@ -220,6 +223,7 @@ fi
 stop_for_approvals
 
 "$BASH" "$script_dir/stack-render.sh" "$stack_id" || step_failed $?
+python3 "$stack_dir/stack_up.py" gate "$stack_id" || step_failed $?
 add_table_line full
 stop_for_approvals
 "$BASH" "$script_dir/stack-up.sh" "$stack_id" ${task_args[@]+"${task_args[@]}"} || step_failed $?

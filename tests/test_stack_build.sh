@@ -23,7 +23,8 @@ echo '{"example-service": {"files": {}, "env": {"STORAGE_EMULATOR_HOST": {"sourc
   > "$HOME/canned-keys.json"
 
 # A docker in front of the shared fake: the write step of stack-render.sh copies the canned key set into its /state
-# mount, as the tools container writes keys.json or keys-static.json.
+# mount, as the tools container writes keys.json or keys-static.json. canned-keys-real.json, if present, is the key
+# set of the real render.
 { echo '#!/usr/bin/env bash'; printf 'shared_fake=%q\n' "$repo_root/tests/fixtures/bin/docker"; cat <<'SH'; } > "$work_dir/bin/docker"
 set -euo pipefail
 if [ "${1:-}" = run ] && [[ " $* " == *" /scripts/stack_render.py write "* ]]; then
@@ -33,7 +34,9 @@ if [ "${1:-}" = run ] && [[ " $* " == *" /scripts/stack_render.py write "* ]]; t
     if [ "$previous" = /render ] && [ -z "$keys_path" ]; then keys_path="$arg"; fi  # write /in /render <keys file>
     previous="$arg"
   done
-  cp "$HOME/canned-keys.json" "$state_mount/${keys_path#/state/}"
+  canned="$HOME/canned-keys.json"
+  if [ "$keys_path" = /state/keys.json ] && [ -f "$HOME/canned-keys-real.json" ]; then canned="$HOME/canned-keys-real.json"; fi
+  cp "$canned" "$state_mount/${keys_path#/state/}"
   echo "rendered 1 services, 1 keys"
 fi
 exec "$shared_fake" "$@"
@@ -243,4 +246,42 @@ run_next_lines
 build
 assert "env default: the stack comes up and built.json holds the env tree id" \
   '[ "$status" = 0 ] && [ "$(plan_status)" = up ] && python3 -c "import json, sys; sys.exit(not json.load(open(sys.argv[1])).get(\"env-repo\"))" "$state_dir/built.json"'
+
+echo "== the key gate runs after each render, before its table"
+"$BASH" "$repo_root/scripts/stack-up.sh" "$stack_id" --down >/dev/null
+# The real render splits a whole-file Vault value into leaf keys: private_key has no stack.yaml entry, and the
+# marked client_email has only allow. STALE_KEY matches no rendered key.
+python3 -c '
+import json, sys
+keys = json.load(open(sys.argv[1]))
+leaf = {"source": "vault", "ref": "vault:secret/acme/sa#*"}
+keys["example-service"]["files"] = {"example-sa/sa.json": {"private_key": dict(leaf, markers=["vault"]),
+                                                           "client_email": dict(leaf, markers=["vault", "email"])}}
+json.dump(keys, open(sys.argv[2], "w"))' "$HOME/canned-keys.json" "$HOME/canned-keys-real.json"
+stack_yaml="$vault/01Project/Acme/Services/example-service/stack/stack.yaml"
+cp "$stack_yaml" "$work_dir/stack.yaml.good"
+python3 -c '
+import sys
+anchor = "    STORAGE_EMULATOR_HOST: { swap: \"${WSTACK_GCS_HOST}\" }\n"
+text = open(sys.argv[1]).read()
+added = "    STALE_KEY: { allow: a key the render no longer has }\n  \"example-sa/*\":\n    client_email: { allow: a plain address }\n"
+open(sys.argv[1], "w").write(text.replace(anchor, anchor + added, 1))' "$stack_yaml"
+build
+run_next_lines
+build
+assert "real gate: an unclassified key exits 1 and names the key path and the reason" \
+  '[ "$status" = 1 ] && [[ "$out" == *"example-service: unclassified key: example-sa/sa.json: private_key"* ]]'
+assert "real gate: a marked key under allow names its reason" \
+  '[[ "$out" == *"example-service: a marked key needs swap or allow_real: example-sa/sa.json: client_email"* ]]'
+assert "real gate: a stale entry prints as a note" \
+  '[[ "$out" == *"example-service: note: stack.yaml entry matches no rendered key: env: STALE_KEY"* ]]'
+assert "real gate: no full table, no next line, and no compose call" \
+  '[[ "$out" == *"static table is approved"* ]] && [[ "$out" != *"full table"* ]] && [ -z "$(next_lines)" ] && ! grep -q "^docker compose" "$FAKE_LOG"'
+cp "$HOME/canned-keys-real.json" "$HOME/canned-keys.json"
+build
+assert "static gate: an unclassified key exits 1 before the static table and before any Vault read" \
+  '[ "$status" = 1 ] && [[ "$out" == *"example-service: unclassified key: example-sa/sa.json: private_key"* ]] && [[ "$out" != *"static table"* ]] && ! grep -q "vault-token" "$FAKE_LOG"'
+assert "static gate: a stale entry prints as a note there too" \
+  '[[ "$out" == *"example-service: note: stack.yaml entry matches no rendered key: env: STALE_KEY"* ]]'
+cp "$work_dir/stack.yaml.good" "$stack_yaml"
 finish

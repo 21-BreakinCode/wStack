@@ -49,9 +49,11 @@ keys = {"example-service": {
                 "legacy.url": {"source": "literal", "ref": None, "markers": ["url"]},
                 "worker.url": {"source": "literal", "ref": None, "markers": ["url"]},
                 "alerts.chatToken": {"source": "vault", "ref": "vault:secret/acme/chat#token", "markers": ["vault"]},
-                "timeout": {"source": "literal", "ref": None, "markers": []}},
+                "timeout": {"source": "literal", "ref": None, "markers": []},
+                "admin.email": {"source": "literal", "ref": None, "markers": ["email"]}},
                       "example-sa/sa.json": {"sa.json": {"source": "vault", "ref": "vault:secret/acme/sa#*", "markers": ["vault"]}}},
-            "env": {"STORAGE_EMULATOR_HOST": {"source": "literal", "ref": None, "markers": ["host"]}},
+            "env": {"STORAGE_EMULATOR_HOST": {"source": "literal", "ref": None, "markers": ["host"]},
+                    "NEW_KEY": {"source": "literal", "ref": None, "markers": []}},
             "short_secret_fields": []},
         "worker-a": {"files": {}, "env": {"LOG_LEVEL": {"source": "literal", "ref": None, "markers": []}},
                      "short_secret_fields": []}}
@@ -159,7 +161,12 @@ assert "a URL of an app in the stack goes to the local app through the recorder,
   'has_row "| example-service | example-config/config.yaml: worker.url (literal) | replaced | http://\${WSTACK_URL_WORKER_A}/ (local worker-a through the recorder) |  |"'
 assert "an allow_real key is real with its reason" \
   'has_row "| example-service | example-config/config.yaml: alerts.chatToken (vault:secret/acme/chat#token) | real | none | the team reads alerts in the dev channel |"'
-assert "a glob allow_real gives a Vault key no real row" '! grep -qF "example-sa" "$md"'
+assert "a glob allow_real Vault key is real and names the gate reason" \
+  'has_row "| example-service | example-sa/sa.json: sa.json (vault:secret/acme/sa#*) | real | none | unclassified key: a Vault value needs an exact allow_real entry |"'
+assert "a key with no stack.yaml entry is real and named unclassified" \
+  'has_row "| example-service | env: NEW_KEY (literal) | real | none | unclassified key |"'
+assert "a marked key under allow is real and names the gate reason" \
+  'has_row "| example-service | example-config/config.yaml: admin.email (literal) | real | none | a marked key needs swap or allow_real |"'
 assert "an allow key gives no row" '! grep -qF ": timeout (" "$md" && ! grep -qF "LOG_LEVEL" "$md"'
 assert "an image-only compose service is a substitute, and a gaps entry named by the service joins it" \
   'has_row "| example-service | service: postgres | replaced | postgres:14@$digest_a | development database version: 14.x |"'
@@ -185,7 +192,10 @@ expected_order='(all) real internet egress
 (all) real vault: secret/acme/chat, secret/acme/example/storage
 (all) blocked api.acme.example
 (all) blocked hooks.chat.example
+example-service real env: NEW_KEY (literal)
+example-service real example-config/config.yaml: admin.email (literal)
 example-service real example-config/config.yaml: alerts.chatToken (vault:secret/acme/chat#token)
+example-service real example-sa/sa.json: sa.json (vault:secret/acme/sa#*)
 example-service real image registry: docker.io
 example-service real image registry: gcr.io
 example-service real image registry: ghcr.io
