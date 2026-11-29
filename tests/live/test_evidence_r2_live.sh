@@ -14,8 +14,9 @@ whoami_json="$(cf auth whoami 2>/dev/null || true)"
 task_id="$(date +%Y-%m-%d)-wstack-selftest-$RANDOM$RANDOM"
 prefix="evidence/$task_id/"
 work_dir="$(mktemp -d)"
-cleanup() { bash "$repo_root/scripts/evidence-delete.sh" --task-id "$task_id" --bucket "$bucket" >/dev/null 2>&1 || true; rm -rf "$work_dir"; }
+cleanup() { bash "$repo_root/scripts/evidence-delete.sh" --task-id "$task_id" --bucket "$bucket" --pr 1 >/dev/null 2>&1 || true; rm -rf "$work_dir"; }
 trap cleanup EXIT
+mkdir -p "$work_dir/bin"; printf '#!/usr/bin/env bash\necho MERGED\n' > "$work_dir/bin/gh"; chmod +x "$work_dir/bin/gh"; export PATH="$work_dir/bin:$PATH"  # the self-test has no pull request
 
 echo "selftest hello" > "$work_dir/note.txt"
 list_keys() { cf r2 objects list --bucket-name "$bucket" --prefix "$prefix" | jq -r '.[].key'; }
@@ -27,7 +28,7 @@ keys_after_upload="$(list_keys)"
 echo "listed after upload: $keys_after_upload"
 assert "object is listed" '[ "$keys_after_upload" = "${prefix}note.txt" ]'
 
-delete_out="$(bash "$repo_root/scripts/evidence-delete.sh" --task-id "$task_id" --bucket "$bucket")"
+delete_out="$(bash "$repo_root/scripts/evidence-delete.sh" --task-id "$task_id" --bucket "$bucket" --pr 1)"
 echo "delete output: $delete_out"
 keys_after_delete="$(list_keys)"
 assert "object is gone" '[ -z "$keys_after_delete" ]'
