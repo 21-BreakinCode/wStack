@@ -76,10 +76,12 @@ def _summary(results: list, gaps: list) -> list:
             f"- Coverage gaps: {len(gaps)}."]
 
 
-def _coverage(gaps: list, stub_edges) -> list:
+def _coverage(gaps: list, stub_edges, real_edges=None) -> list:
+    covered = ("None. The stack has no real edge, so the run proved no cross-service call." if real_edges == 0
+               else "None. Each real edge has a passing happy scenario and a passing failure scenario.")
     lines = [_table(("edge", "missing scenario kind"),
                     [(_edge_text([(gap["from"], gap["to"])]), ", ".join(gap["missing"])) for gap in gaps])
-             if gaps else "None. Each real edge has a passing happy scenario and a passing failure scenario."]
+             if gaps else covered]
     return lines + [""] + [f"- {_edge_text([edge])}: stubbed, not proved" for edge in stub_edges or []]
 
 
@@ -110,12 +112,12 @@ def _drift(drift: dict) -> list:
 
 
 def report_md(results: list, gaps: list, table_md: str, drift: dict, commits: dict, limits, stub_edges=(),
-              outside_edges=(), no_hooks=()) -> str:
+              outside_edges=(), no_hooks=(), real_edges=None) -> str:
     """The report page in the order of spec section 12. Every injected scenario row shows injected. The limits list
     each edge from a caller outside the stack (ruling R145), and each '<repo>: <reason>' with no pre-push hook (R155)."""
     sections = [
         _summary(results, gaps),
-        _coverage(gaps, stub_edges),
+        _coverage(gaps, stub_edges, real_edges),
         _scenarios(results),
         [table_md.rstrip("\n"), ""] + [f"- {limit}" for limit in limits]  # a blank line ends a Markdown table
         + [f"- {_edge_text([edge])}: a caller outside the stack, not proved" for edge in outside_edges or []]
@@ -245,8 +247,9 @@ def write_report(stack_id: str, bundle_dir: str, results_path: str) -> int:
             no_hooks = [line.rstrip("\n") for line in handle if line.strip()]
     except FileNotFoundError:
         no_hooks = []
+    real_edges = sum(1 for edge in edges if edge.get("class") == "real")
     text = report_md(results, gaps, render_md(rows), drift_of(plan), commits, LIMITS, stub_edges, outside_edges,
-                     no_hooks)
+                     no_hooks, real_edges)
     write_json_atomic(os.path.join(bundle_dir, "results.json"), results)
     with open(os.path.join(bundle_dir, "report.md"), "w", encoding="utf-8") as handle:
         handle.write(text)
@@ -255,6 +258,8 @@ def write_report(stack_id: str, bundle_dir: str, results_path: str) -> int:
                   for gap in gaps), end="")
     if not _ran(results):
         print("stack-run: no scenario ran: no stamp")
+    if real_edges == 0:
+        print("stack-run: no real edge: the run proved no cross-service call")
     return 0 if stamp_ready(results, gaps) else 1
 
 

@@ -43,7 +43,7 @@ stubs:
 - `env_source`: all slices of one stack use the same env repo. If the service has no development values file, use the closest values file that is not production. Set `compare_ref` to the branch that file deploys from. Add a `gaps` line that names the environment you used.
 - `keys`: every rendered key must match one entry. `swap: <value>` replaces the value. `allow: <reason>` keeps a plain value. `allow_real: <reason>` keeps a value that reaches a real resource. Globs are allowed.
 - A marked value needs `swap` or `allow_real`, because `allow` is not enough. The gate marks each value from Vault. It also marks each value that looks like a URL, host, bucket, topic, project ID, email, or chat channel.
-- A ConfigMap file in YAML or JSON gives one key per leaf, in dot form. A Secret data key is one key, named after itself: `config/production.yml: { production.yml: { swap: ... } }`.
+- A ConfigMap file in YAML or JSON gives one key per leaf, in dot form. So does a Secret file whose key ends in `.yml`, `.yaml`, or `.json`. Any other Secret file is one key, named after itself: `edgerc/edgerc: { edgerc: { swap: ... } }`.
 - If the code picks its behavior from an environment name, for example `NODE_ENV`, check what that name selects in the code. Swap the values that it points at a real resource.
 - `gaps`: what the local run does not reproduce for this app.
 - `render`: values and template functions that the deploy tool adds at deploy time.
@@ -105,10 +105,10 @@ def round_trip_completes():
 ```
 
 - Each top-level function with all five header lines is one scenario. A partial header stops the build.
-- `Kind` is `happy` or `failure`. `Edges` names app pairs in the call direction.
+- `Kind` is `happy` or `failure`. `Edges` names app pairs in the call direction. In a stack of one app, write `Edges: none` and nothing else on that line.
 - The helper calls are `stack.http`, `stack.publish`, `stack.wait_message`, `stack.storage_list`, `stack.calls`, `stack.inject`, `stack.wait_until`, and `stack.run_id`.
 - Each real edge needs a passing happy scenario and a passing failure scenario. A real edge is an edge between two apps that both run in the stack. Otherwise `/wstack:run-stack` writes no pass stamp.
-
+- A stack with no real edge can still get a pass stamp. The output and the report then say that the run proved no cross-service call.
 ## The org deny list
 
 `stack-deny.txt` in the org folder, next to `Services/`, lists the hosts that no container can resolve. Write one host per line. A host blocks its subdomains too. A line that starts with `#` is a comment. If the file does not exist, no host is blocked, so write it before the first build. List the real hosts of your development resources.

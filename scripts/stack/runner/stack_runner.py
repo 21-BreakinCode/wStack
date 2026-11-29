@@ -13,6 +13,7 @@ import sys
 import time
 
 HEADER_FIELDS = ("given", "when", "then", "edges", "kind")
+NO_EDGES = "none"  # the Edges value of a scenario in a stack of one app
 HEADER_LINE = re.compile(r"^\s*(Given|When|Then|Edges|Kind)\s*:\s*(.*)$")
 
 
@@ -39,9 +40,11 @@ def parse_headers(path: str) -> list:
         scenario = {"name": node.name, "line": node.lineno}
         for field in HEADER_FIELDS:
             scenario[field] = fields.get(field)
-        if scenario["edges"] is not None:
-            scenario["edges"] = _parse_edges(scenario["edges"])
-        scenario["complete"] = all(scenario[field] for field in HEADER_FIELDS)
+        edges_text = scenario["edges"]
+        if edges_text is not None:
+            scenario["edges"] = _parse_edges(edges_text)
+        has_edges = bool(scenario["edges"]) or (edges_text or "").strip().lower() == NO_EDGES
+        scenario["complete"] = has_edges and all(scenario[field] for field in HEADER_FIELDS if field != "edges")
         scenarios.append(scenario)
     return scenarios
 
