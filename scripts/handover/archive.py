@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from handover.discover import OrgUnresolved, derive_org  # noqa: E402
-from handover.obsidian_cli import ObsidianCliError, run_cli  # noqa: E402
+from handover.obsidian_cli import ObsidianCliError, cli_move  # noqa: E402
 
 ARCHIVED_PREFIX = "archived/"
 STATE_TAG = "status/archived"
@@ -80,10 +80,16 @@ def archive_one(vault, source):
         raise ValueError(f"{source}: outside the vault")
     plan = plan_archive(str(relative), vault)
     with open(vault / relative, newline="") as note:
-        rewritten = rewrite_frontmatter(note.read())
+        original = note.read()
+    rewritten = rewrite_frontmatter(original)
     plan["destination"].mkdir(parents=True, exist_ok=True)
-    run_cli("move", f"file={relative.stem}", f"to={plan['move_to']}")
-    with open(vault / plan["move_to"], "w", newline="") as moved:
+    cli_move(str(relative), str(plan["move_to"]))
+    # Ruling RK7b: write only after a confirmed move, so a wrong move never copies or overwrites a note.
+    destination = vault / plan["move_to"]
+    landed = destination.is_file() and destination.read_bytes().decode(errors="replace") == original
+    if (vault / relative).exists() or not landed:
+        raise ObsidianCliError(f"the move did not land at {plan['move_to']}, so nothing is written")
+    with open(destination, "w", newline="") as moved:
         moved.write(rewritten)
 
 

@@ -13,7 +13,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "handover"))
-from obsidian_cli import ObsidianCliError, run_cli  # noqa: E402
+from obsidian_cli import ObsidianCliError, cli_move, run_cli  # noqa: E402
 
 FINISHED_STATUSES = ("delivered", "cancelled")
 TASK_ID_PATTERN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z][a-z0-9-]{0,31}")  # task_id_ok in scripts/lib/task-dir.sh
@@ -44,12 +44,6 @@ def read_status(spec_path):
         if line.startswith("status:"):
             return line[len("status:"):].strip()
     return ""
-
-
-def cli_move(from_rel, to_rel):
-    output = run_cli("move", "path=" + from_rel, "to=" + to_rel)
-    if not output.startswith("Moved:"):
-        raise ObsidianCliError(output or "empty output from obsidian move")
 
 
 def precheck_failure(vault):

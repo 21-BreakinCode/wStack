@@ -58,7 +58,9 @@ with tempfile.TemporaryDirectory() as work:
     fake = Path(work) / "fake-obsidian"
     fake.write_text('#!/usr/bin/env bash\n'
                     '[ "${FAKE_FAIL:-}" = 1 ] && { echo "Error: File not found"; exit 0; }\n'
-                    'to="${3#to=}"; mv "$FAKE_VAULT/$FAKE_SOURCE" "$FAKE_VAULT/$to"\n')
+                    '[ "${FAKE_SILENT:-}" = 1 ] && exit 0\n'
+                    'case "$2" in path=*) from="${2#path=}" ;; *) echo "Error: no path= argument"; exit 0 ;; esac\n'
+                    'to="${3#to=}"; mv "$FAKE_VAULT/${FAKE_MOVES:-$from}" "$FAKE_VAULT/$to"; echo "Moved: $from"\n')
     fake.chmod(0o755)
     env = dict(os.environ, WSTACK_OBSIDIAN_BIN=str(fake), FAKE_VAULT=str(vault), FAKE_SOURCE=source)
 
@@ -68,6 +70,19 @@ with tempfile.TemporaryDirectory() as work:
     failed = run("--vault", str(vault), source, FAKE_FAIL="1")
     assert failed.returncode == 1 and "Error: File not found" in failed.stdout + failed.stderr, failed
     assert (vault / source).exists(), "a failed move leaves the file alone"
+
+    # RK7b: a move that does not land writes nothing, so no copy appears and no other note loses its text
+    silent = run("--vault", str(vault), source, FAKE_SILENT="1")
+    assert silent.returncode == 1 and "Moved:" not in silent.stdout, silent
+    assert (vault / source).exists() and not (vault / "04Archive/Acme/widget__x.md").exists(), "no copy after a silent move"
+    other = "01Project/Acme/Services/widget/handover/other/widget__x.md"
+    (vault / other).parent.mkdir(parents=True)
+    (vault / other).write_text("---\ntags: [other]\n---\nother text\n")
+    wrong = run("--vault", str(vault), source, FAKE_MOVES=other)
+    assert wrong.returncode == 1 and "nothing is written" in wrong.stdout, wrong
+    assert (vault / "04Archive/Acme/widget__x.md").read_text() == "---\ntags: [other]\n---\nother text\n", "other note kept"
+    assert (vault / source).exists(), "the source stays after a wrong move"
+    os.rename(vault / "04Archive/Acme/widget__x.md", vault / other)
 
     outside = run("--vault", str(vault), "../elsewhere.md")
     assert outside.returncode == 1 and "outside the vault" in outside.stdout + outside.stderr, outside
