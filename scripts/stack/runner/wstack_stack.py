@@ -198,9 +198,10 @@ class _Stack:
             control = {}
         _write_json_file(fault_file, {**control, str(port): {**fault, "count": count}})
 
-    def run(self, app: str, command: list, timeout: float = 600, service: str | None = None) -> dict:
+    def run(self, app: str, command: list, timeout: float = 600, service: str | None = None,
+            env: dict | None = None) -> dict:
         """Run a one-shot job of app on the host: docker compose run of its slice service (service, or the only one)
-        with command, a list of strings. The host checks the request. It returns {"exit_code": int or None, "output":
+        with command, a list of strings. env is {NAME: value}, passed as -e NAME=value. The host checks the request. It returns {"exit_code": int or None, "output":
         the last 200 lines, redacted}. exit_code is None when the host refused the request or the job timed out, and
         output then says which."""
         self._job_count += 1
@@ -208,7 +209,7 @@ class _Stack:
         jobs_dir = os.environ.get("WSTACK_JOBS_DIR", JOBS_DIR)
         result_path = os.path.join(jobs_dir, request_id + ".result.json")
         _write_json_file(os.path.join(jobs_dir, request_id + ".request.json"),
-                         {"app": app, "service": service, "command": command, "timeout": timeout})
+                         {"app": app, "service": service, "command": command, "timeout": timeout, "env": env})
         is_valid_timeout = isinstance(timeout, (int, float)) and not isinstance(timeout, bool) \
             and 0 < timeout <= MAX_JOB_TIMEOUT_S
         limit = JOB_RESULT_MARGIN_S + (timeout if is_valid_timeout else 0)
@@ -219,8 +220,9 @@ class _Stack:
             time.sleep(POLL_S)
         with open(result_path, encoding="utf-8") as handle:
             result = jsonlib.load(handle)
-        self.jobs = self.jobs + [{"app": app, "command": command, "exit_code": result.get("exit_code"),
-                                  "log": result.get("log")}]
+        # env names only: a value can be a token, and stack.jobs goes into results.json and the report
+        self.jobs = self.jobs + [{"app": app, "command": command, "env": sorted(env) if isinstance(env, dict) else [],
+                                  "exit_code": result.get("exit_code"), "log": result.get("log")}]
         return {"exit_code": result.get("exit_code"), "output": result.get("output", "")}
 
     def wait_until(self, check, timeout: float, interval: float = 1.0) -> None:

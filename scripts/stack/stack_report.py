@@ -104,8 +104,9 @@ def _job_line(row: dict, job: dict) -> str:
     is_list = isinstance(command, list) and all(isinstance(part, str) for part in command)
     exit_text = "no exit code" if job.get("exit_code") is None else f"exit {job['exit_code']}"
     log = f", [{job['log']}]({job['log']})" if job.get("log") else ""
+    env = f", env {', '.join(job['env'])}" if job.get("env") else ""
     return (f"- {row['file']}::{row['scenario']}: stack.run {job.get('app')}: "
-            f"{shlex.join(command) if is_list else json.dumps(command)}, {exit_text}{log}")
+            f"{shlex.join(command) if is_list else json.dumps(command)}{env}, {exit_text}{log}")
 
 
 def _against(head, commit) -> str:

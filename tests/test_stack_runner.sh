@@ -144,9 +144,10 @@ print("request:", json.dumps(seen["request"], sort_keys=True))
 print("jobs:", json.dumps(stack.jobs, sort_keys=True))
 print("no temp file left:", sorted(os.listdir(jobs_dir)) == ["abcd1234-1.result.json"])
 thread = fake_host({"exit_code": None, "output": "stack.run refused: made-up reason"})
-second = stack.run("worker-a", ["yarn", "op:chk"], service="worker-api")
+second = stack.run("worker-a", ["yarn", "op:chk"], service="worker-api", env={"OP_DAY": "made-up-day"})
 thread.join()
-print("second name:", seen["name"], json.dumps(seen["request"]["service"]))
+print("second name:", seen["name"], json.dumps(seen["request"]["service"]), json.dumps(seen["request"]["env"]))
+print("jobs keep env names, not values:", json.dumps(stack.jobs[-1]["env"]), "made-up-day" not in json.dumps(stack.jobs))
 print("second:", json.dumps(second, sort_keys=True))
 stack._start_scenario()
 print("jobs after a new scenario:", stack.jobs)
@@ -163,13 +164,15 @@ assert "stack.run returns exit_code and output, without the log key" \
   'grep -qxF "result: {\"exit_code\": 3, \"output\": \"made-up job line\\n\"}" <<< "$helper_checks"'
 assert "the request file is /jobs/<run id>-<n>.request.json" \
   'grep -qxF "request name: abcd1234-1.request.json" <<< "$helper_checks"'
-assert "the request holds app, service null, command, and timeout" \
-  'grep -qxF "request: {\"app\": \"worker-a\", \"command\": [\"yarn\", \"op:gen\"], \"service\": null, \"timeout\": 30}" <<< "$helper_checks"'
+assert "the request holds app, service null, command, env null, and timeout" \
+  'grep -qxF "request: {\"app\": \"worker-a\", \"command\": [\"yarn\", \"op:gen\"], \"env\": null, \"service\": null, \"timeout\": 30}" <<< "$helper_checks"'
 assert "stack.jobs lists app, command, exit code, and log of each job of the scenario" \
-  'grep -qxF "jobs: [{\"app\": \"worker-a\", \"command\": [\"yarn\", \"op:gen\"], \"exit_code\": 3, \"log\": \"logs/jobs/abcd1234-1.log\"}]" <<< "$helper_checks"'
+  'grep -qxF "jobs: [{\"app\": \"worker-a\", \"command\": [\"yarn\", \"op:gen\"], \"env\": [], \"exit_code\": 3, \"log\": \"logs/jobs/abcd1234-1.log\"}]" <<< "$helper_checks"'
 assert "the helper leaves no temp file in the jobs folder" 'grep -qxF "no temp file left: True" <<< "$helper_checks"'
-assert "the next request is number 2 and passes the service" \
-  'grep -qxF "second name: abcd1234-2.request.json \"worker-api\"" <<< "$helper_checks"'
+assert "the next request is number 2 and passes the service and env" \
+  'grep -qxF "second name: abcd1234-2.request.json \"worker-api\" {\"OP_DAY\": \"made-up-day\"}" <<< "$helper_checks"'
+assert "stack.jobs keeps the env names only, never a value" \
+  'grep -qxF "jobs keep env names, not values: [\"OP_DAY\"] True" <<< "$helper_checks"'
 assert "a refused request returns exit_code None and the reason" \
   'grep -qxF "second: {\"exit_code\": null, \"output\": \"stack.run refused: made-up reason\"}" <<< "$helper_checks"'
 assert "a new scenario empties stack.jobs" 'grep -qxF "jobs after a new scenario: []" <<< "$helper_checks"'
@@ -200,14 +203,14 @@ echo '{"status": "up", "services": {"worker-a": {}, "example-service": {}}}' > "
 echo '{"services": {"worker-api": {"labels": {"wstack.app": "worker-a"}}}}' > "$jobs_state/compose/worker-a.json"
 echo '{"services": {"example-api": {"labels": ["wstack.app=example-service"]}, "example-cron": {"labels": ["wstack.app=example-service"]}, "example-init": {}}}' \
   > "$jobs_state/compose/example-service.json"
-check_job() {  # <request JSON>: "ok <service> <timeout> <command JSON>" or "refused <reason>"
+check_job() {  # <request JSON>: "ok <service> <timeout> <command JSON>[ <env args JSON>]" or "refused <reason>"
   HOME="$jobs_home" python3 -I - "$repo_root/scripts/stack" "$1" <<'PY'
 import json, sys
 sys.path.insert(0, sys.argv[1])
 from stack_jobs import check_request
 try:
-    service, command, timeout = check_request(json.loads(sys.argv[2]), "acme-1a2b3c4d")
-    print("ok", service, timeout, json.dumps(command))
+    service, command, timeout, env_args = check_request(json.loads(sys.argv[2]), "acme-1a2b3c4d")
+    print("ok", service, timeout, json.dumps(command) + (" " + json.dumps(env_args) if env_args else ""))
 except ValueError as error:
     print("refused", error)
 PY
@@ -236,6 +239,21 @@ for bad_timeout in 0 -1 3601 true '"60"' NaN Infinity; do
 done
 assert "a timeout of 3600 is accepted" \
   '[ "$(check_job "{\"app\": \"worker-a\", \"service\": null, \"command\": [\"x\"], \"timeout\": 3600}")" = "ok worker-api 3600 [\"x\"]" ]'
+env_job() {  # <env JSON>
+  check_job "{\"app\": \"worker-a\", \"service\": null, \"command\": [\"x\"], \"timeout\": 5, \"env\": $1}"
+}
+assert "env becomes NAME=value arguments in name order" \
+  '[ "$(env_job "{\"OP_MODE\": \"full run\", \"A_1\": \"\"}")" = "ok worker-api 5 [\"x\"] [\"A_1=\", \"OP_MODE=full run\"]" ]'
+assert "env null or empty adds no argument" \
+  '[ "$(env_job null)" = "ok worker-api 5 [\"x\"]" ] && [ "$(env_job "{}")" = "ok worker-api 5 [\"x\"]" ]'
+for bad_env in '["A=1"]' '{"lower": "1"}' '{"1A": "1"}' '{"A-B": "1"}' '{"WSTACK_URL_X": "1"}' '{"A": 1}' \
+  '{"A": "two\nlines"}' '{"A": "cr\rhere"}' '{"A": "a\u0000b"}'; do
+  assert "a bad env is refused: $bad_env" '[[ "$(env_job "$bad_env")" == "refused "*"env"* ]]'
+done
+many_env="{$(for i in $(seq 1 21); do printf '"N_%s": "v",' "$i"; done | sed 's/,$//')}"
+twenty_env="{$(for i in $(seq 1 20); do printf '"N_%s": "v",' "$i"; done | sed 's/,$//')}"
+assert "env with 21 entries is refused, and 20 are accepted" \
+  '[[ "$(env_job "$many_env")" == "refused "*"env"* ]] && [[ "$(env_job "$twenty_env")" == ok* ]]'
 assert "a request that is not an object is refused" '[[ "$(check_job "[1]")" == refused* ]]'
 echo '{"status": "down", "services": {"worker-a": {}}}' > "$jobs_state/plan.json"
 assert "a stack that is not up is refused" \

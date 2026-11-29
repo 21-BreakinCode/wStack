@@ -330,6 +330,10 @@ assert "R119: the job compose call gets the resolver IP and no host variable" \
 assert "the watcher prints one line per job, with no command text" \
   'grep -qxF "stack-run: job abcd1234-1: worker-a exit 3" "$work_dir/watch.out" && ! grep -q "op:gen" "$work_dir/watch.out"'
 : > "$FAKE_LOG"
+request abcd1234-10 '{"app": "worker-a", "service": null, "command": ["yarn", "op:gen"], "timeout": 30, "env": {"OP_MODE": "made-up-mode", "OP_DAY": "1"}}' || true
+assert "stack.run env: each entry is one -e NAME=value before the service, in name order" \
+  'grep -q " run --rm --no-deps -T --name wstack-$stack_id-job-abcd1234-10 -e OP_DAY=1 -e OP_MODE=made-up-mode worker-api yarn op:gen$" "$FAKE_LOG" && ! grep -q made-up-mode "$work_dir/watch.out"'
+: > "$FAKE_LOG"
 request abcd1234-2 '{"app": "worker-a", "service": null, "command": "yarn op:gen", "timeout": 30}' || true
 assert "a refused request gets exit_code None and a one-line reason, and starts no job" \
   '[[ "$(result_of abcd1234-2)" == "{\"exit_code\": null, \"output\": \"stack.run refused: "*"command"* ]] && ! grep -q " run " "$FAKE_LOG"'
