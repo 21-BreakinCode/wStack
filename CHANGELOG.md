@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.3 - 2026-11-29
+
+- **fix:** A Secret `.yml`, `.yaml`, or `.json` entry splits into leaf keys in the render container too. The pinned yq 4.30.8 read the old pattern differently.
+- **fix:** A glob `allow_real` never covers a Vault key. A Vault value needs an exact `allow_real` entry or a swap.
+- **fix:** The static seed covers a Vault field read through a pipe, such as `.Data.data.webhook_url | sprig_b64enc`.
+- **fix:** A static render failure prints the first consul-template or helm error line. A nil values key adds a hint about `render.values`. A real render still prints only the label.
+- **fix:** Key names keep a Vault value that is a plain identifier, such as `service_account`. Values and logs stay redacted.
+
 ## 0.13.2 - 2026-11-29
 
 - **fix:** A Secret file whose key ends in `.yml`, `.yaml`, or `.json` gives one gate key per leaf, like a ConfigMap file. Other Secret files stay one key.

@@ -163,8 +163,15 @@ render
 assert "the chart error exits 1 with helm error" '[ "$status" = 1 ] && [[ "$out" == *"helm error"* ]]'
 assert "the chart error output does not hold the value" '[[ "$out" != *"$secret_bucket"* ]]'
 assert "the chart error leaves no volume" '! volume_exists'
+assert "a failed real render prints no tool error line" '[[ "$out" != *"detail:"* ]] && [[ "$out" != *"hint:"* ]]'
 render --static
 assert "a failed static render exits 1 with helm error" '[ "$status" = 1 ] && [[ "$out" == *"helm error"* ]]'
+assert "a failed static render prints the first helm error line, with the placeholder" \
+  '[[ "$out" == *"stack-render: worker-a: detail: Error: "*"vault:secret/acme/worker-a/storage#bucket"* ]]'
+printf '%s\n' '{{ .Values.nothere.tag }}' > "$env_tree/packages/worker-a/templates/fail.yaml"
+render --static
+assert "a static nil values key prints the nil pointer line and the render.values hint" \
+  '[ "$status" = 1 ] && [[ "$out" == *"detail: "*"nil pointer evaluating"* ]] && [[ "$out" == *"hint: a nil values key usually means a missing render.values entry"* ]]'
 assert "a failed static render leaves no keys-static.json" '[ ! -e "$state_dir/keys-static.json" ]'
 assert "a failed static render leaves no volume, network, or container" '[ -z "$(static_leftovers)" ]'
 rm "$env_tree/packages/worker-a/templates/fail.yaml"
@@ -255,8 +262,25 @@ assert "the env file holds the resolved value" \
   '[ "$(in_holder sh -c ". /render/worker-a/env; printf %s \"\$CHAT_TOKEN\"")" = "$secret_token" ]'
 rm "$env_tree/packages/worker-a/templates/env.yaml"
 
+echo "== a field read through a pipe"
+secret_hook="made-up-hook-$(random_hex)"
+vault_cli kv put secret/acme/alerts "webhook_url=$secret_hook" >/dev/null
+printf '%s\n' 'hook:' '  {{- with secret (print "secret/acme/alerts") }}' '  url: {{ .Data.data.webhook_url | sprig_b64enc }}' \
+  '  {{- end }}' >> "$values_tpl"
+printf '%s\n' 'apiVersion: v1' 'kind: Secret' 'metadata:' '  name: worker-hook' 'data:' '  url: {{ .Values.hook.url }}' \
+  > "$env_tree/packages/worker-a/templates/hook.yaml"
+hook_source() { python3 -c 'import json, sys; entry = json.load(open(sys.argv[1]))["worker-a"]["files"]["worker-hook/url"]["url"]; print(entry["source"], entry["ref"])' "$1"; }
+approve_static_table
+assert "a static render seeds a field read through a pipe and marks its key as that field" \
+  '[ "$(hook_source "$state_dir/keys-static.json")" = "vault vault:secret/acme/alerts#webhook_url" ]'
+render
+assert "a real render marks the piped field key as that Vault field" \
+  '[ "$status" = 0 ] && [ "$(hook_source "$state_dir/keys.json")" = "vault vault:secret/acme/alerts#webhook_url" ]'
+cp "$work_dir/values.orig" "$values_tpl"
+rm "$env_tree/packages/worker-a/templates/hook.yaml"
+
 echo "== leak check"
-secret_forms=("$secret_bucket" "$secret_token" "$secret_leaf" "$secret_item" "$secret_uri" "$(printf %s "$secret_bucket" | base64)"
+secret_forms=("$secret_hook" "$(printf %s "$secret_hook" | base64)" "$secret_bucket" "$secret_token" "$secret_leaf" "$secret_item" "$secret_uri" "$(printf %s "$secret_bucket" | base64)"
   "$(printf %s "$secret_token" | base64)" "$(printf %s "$secret_leaf" | base64)")
 for form in "${secret_forms[@]}"; do
   assert "no secret form in the temp HOME" '! grep -rqF -- "$form" "$HOME"'

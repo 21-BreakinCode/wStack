@@ -63,6 +63,15 @@ assert "a range over a nested field lists the dotted name with a [] suffix" \
   '[ "$(vault_of "{{ with secret (print \"p/a\") }}{{ range .Data.data.cfg.ids }}{{ . }}{{ end }}{{ end }}")" = "[[\"p/a\", [\"cfg.ids[]\"]]]" ]'
 assert "a range over a field is not unsupported" \
   '[ "$(unsupported_of "$range_tpl")" = "[]" ]'
+piped_tpl='hook: {{ with secret (print "secret/acme/alerts") }}{{ .Data.data.webhook_url | sprig_b64enc }}{{ end }}'
+assert "a field read through a pipe is listed as a read of that field" \
+  '[ "$(vault_of "$piped_tpl")" = "[[\"secret/acme/alerts\", [\"webhook_url\"]]]" ]'
+assert "a field read through a pipe renders the plain marker" \
+  '[ "$(text_of "$piped_tpl")" = "hook: vault:secret/acme/alerts#webhook_url" ]'
+assert "a nested field read through two pipes is listed by its dotted name" \
+  '[ "$(vault_of "{{ with secret (print \"p/a\") }}{{ .Data.data.cfg.key | quote | sprig_b64enc }}{{ end }}")" = "[[\"p/a\", [\"cfg.key\"]]]" ]'
+assert "a pipe that starts with another value is still unsupported" \
+  '[ "$(unsupported_of "{{ with secret (print \"p/a\") }}{{ .Values.x | sprig_b64enc }}{{ end }}")" = "[\".Values.x\"]" ]'
 
 echo "== apply_render_map"
 assert "renames a function inside an action" \
@@ -108,6 +117,8 @@ assert "a leaf of a secret file keeps its vault marker" \
   '[ "$(flat "flat[\"files\"][\"worker-secret/app.yml\"][\"tracker.token\"][\"ref\"]")" = "\"vault:secret/acme/tracker#token\"" ]'
 assert "a data .json secret is decoded and parsed into leaf keys" \
   '[ "$(flat "sorted(flat[\"files\"][\"worker-secret/sa.json\"])")" = "[\"token_uri\", \"type\"]" ]'
+assert "a stringData .json secret is parsed into leaf keys" \
+  '[ "$(flat "sorted(flat[\"files\"][\"worker-secret/example-service-account.json\"])")" = "[\"client_email\", \"type\"]" ]'
 assert "a secret file with another name stays one key, so INI text does not stop the parse" \
   '[ "$(flat "list(flat[\"files\"][\"worker-secret/edgerc\"])")" = "[\"edgerc\"]" ]'
 assert "env names come from the deployment and the cronjob" \
@@ -121,6 +132,23 @@ assert "a valueFrom env var reads its resolved value" \
 print(flatten_manifests(json.load(open(sys.argv[2])), None, {\"FROM_REF\": \"vault:secret/acme/chat#token\"})[\"env\"][\"FROM_REF\"][\"ref\"])" "$stack_dir" "$manifests_json")" = "vault:secret/acme/chat#token" ]'
 assert "no literal value reaches the output" \
   '! flat "flat" | grep -q "acme-plain\|storage.acme.example"'
+
+echo "== manifests_to_json.sh on the pinned yq image"
+# the render container runs the pinned yq, which can read a regex escape differently than the local yq
+if docker info >/dev/null 2>&1; then
+  pinned_yq="$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["yq"])' "$stack_dir/images.json")"
+  pinned_json="$(docker run --rm -v "$stack_dir:/scripts:ro" -v "$fixture_dir:/fixture:ro" --entrypoint sh "$pinned_yq" \
+    /scripts/manifests_to_json.sh /fixture/rendered-manifests.yaml)"
+  secret_entry_type() { printf '%s' "$pinned_json" | python3 -I -c 'import json, sys
+secret = [m for m in json.load(sys.stdin) if m.get("kind") == "Secret"][0]
+print(type(secret[sys.argv[1]][sys.argv[2]]).__name__)' "$1" "$2"; }
+  assert "pinned yq parses a stringData .json secret" '[ "$(secret_entry_type stringData example-service-account.json)" = dict ]'
+  assert "pinned yq parses a stringData .yml secret" '[ "$(secret_entry_type stringData app.yml)" = dict ]'
+  assert "pinned yq decodes and parses a data .json secret" '[ "$(secret_entry_type data sa.json)" = dict ]'
+  assert "pinned yq keeps a secret file with another name as text" '[ "$(secret_entry_type stringData edgerc)" = str ]'
+else
+  echo "  SKIP  Docker is not running: manifests_to_json.sh not checked on the pinned yq image"
+fi
 
 echo "== images"
 images_json="$stack_dir/images.json"

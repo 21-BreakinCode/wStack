@@ -202,6 +202,18 @@ nested_prep="$work_dir/nested-prep"
 python3 "$render_py" prepare "$work_dir/whole-plan.json" "$nested_prep" >/dev/null
 assert "seed gives a nested field a nested map with the marker vault:<path>#<dotted name>" \
   'grep -qF "{\"mongo\": {\"uri\": \"vault:secret/acme/worker-a/db#mongo.uri\", \"pool\": {\"size\": \"vault:secret/acme/worker-a/db#mongo.pool.size\"}}}" "$nested_prep/seed.sh"'
+whole_map_passes "a field read through a pipe passes" \
+  'hook: {{ with secret (print "secret/acme/alerts") }}{{ .Data.data.webhook_url | b64enc }}{{ end }}'
+piped_prep="$work_dir/piped-prep"
+python3 "$render_py" prepare "$work_dir/whole-plan.json" "$piped_prep" >/dev/null
+assert "seed holds a field read through a pipe, not the placeholder" \
+  'grep -qF "{\"webhook_url\": \"vault:secret/acme/alerts#webhook_url\"}" "$piped_prep/seed.sh"'
+whole_map_passes "a whole-map read next to field reads of the same path passes" \
+  'x: {{ with secret (print "secret/acme/sa") }}{{ .Data.data | toJson | b64enc }}{{ .Data.data.type }}{{ .Data.data.client_email | quote }}{{ end }}'
+both_prep="$work_dir/both-prep"
+python3 "$render_py" prepare "$work_dir/whole-plan.json" "$both_prep" >/dev/null
+assert "seed of a path read whole and by field holds every named field" \
+  'grep -qF "{\"type\": \"vault:secret/acme/sa#type\", \"client_email\": \"vault:secret/acme/sa#client_email\"}" "$both_prep/seed.sh"'
 seed_of() { python3 -I -c 'import json, sys; sys.path.insert(0, sys.argv[1]); from stack_render import seed_script
 print(seed_script({"p/a": json.loads(sys.argv[2])}).splitlines()[1])' "$repo_root/scripts/stack" "$1"; }
 assert "seed: a map wins over a string and a list wins over a string, in either order" \
@@ -328,6 +340,20 @@ assert "a Secret key is vault" '[ "$(key_field "worker-secret/token" token sourc
 assert "an env key is marked by its value" '[ "$(key_field env STORAGE_HOST markers)" = "[\"host\"]" ]'
 assert "a key name that holds a vault value is redacted" \
   '[ "$(key_field "$config_group" "storage.[vault:secret/acme/worker-a/storage#bucket]" source)" = "\"literal\"" ]'
+# redacted_names <key name>: the key name and its group name after _redacted_keys, with a Vault field type of
+# "service_account" (a plain identifier) and a Vault field key of "Ab3xY9-made-up" (not one)
+redacted_names() { python3 -I -c 'import json, sys; sys.path.insert(0, sys.argv[1]); from stack_render import _redacted_keys
+keys = {"files": {"sa/" + sys.argv[2]: {sys.argv[2]: {}}}, "env": {}}
+redactable = [("vault:secret/acme/sa#key", "Ab3xY9-made-up"), ("vault:secret/acme/sa#name", "twenty_letters_plain"),
+              ("vault:secret/acme/sa#type", "service_account")]
+files = _redacted_keys(keys, redactable)["files"]
+print(" ".join([list(files)[0], list(list(files.values())[0])[0]]))' "$repo_root/scripts/stack" "$1"; }
+assert "a key name keeps a Vault value that is a plain lowercase identifier" \
+  '[ "$(redacted_names gcs_service_account_json_path)" = "sa/gcs_service_account_json_path gcs_service_account_json_path" ]'
+assert "a key name still redacts a Vault value with a digit or an uppercase letter" \
+  '[ "$(redacted_names token_Ab3xY9-made-up)" = "sa/token_[vault:secret/acme/sa#key] token_[vault:secret/acme/sa#key]" ]'
+assert "a key name still redacts a lowercase Vault value of 20 characters" \
+  '[ "$(redacted_names x_twenty_letters_plain)" = "sa/x_[vault:secret/acme/sa#name] x_[vault:secret/acme/sa#name]" ]'
 assert "short secret fields are listed by name" \
   '[ "$(python3 -c "import json,sys; print(json.dumps(json.load(open(sys.argv[1]))[\"worker-a\"][\"short_secret_fields\"]))" "$keys_file")" = "[\"vault:secret/acme/worker-a/storage#project\"]" ]'
 assert "keys.json holds no vault value" \
@@ -509,4 +535,39 @@ HOME="$fake_home" bash "$repo_root/scripts/stack-confirm-subs.sh" worker-a-0000a
 real_render
 assert "R149: with the static table approved, the real render goes on to Docker" \
   '[ "$real_status" = 1 ] && [ "$real_out" = "stack-render: docker error: volume create" ] && grep -q "^volume create" "$docker_log"'
+
+echo "== a render step failure prints the tool error line in static mode only"
+cat > "$fake_bin/docker" <<'SH'
+#!/usr/bin/env bash
+# A fake docker: every call works, except the render step, which prints detail and hint lines and a label.
+echo "$*" >> "$FAKE_DOCKER_LOG"
+case "$*" in
+  *"render_in_container.sh render"*)
+    printf '%s\n' "worker-a: detail: Error: template: x.yaml:3:9: executing \"x.yaml\" at <.Values.image.tag>: nil pointer evaluating interface {}.tag" \
+      "worker-a: hint: a nil values key usually means a missing render.values entry, for example image.tag" "worker-a: helm error"
+    exit 1 ;;
+  "volume inspect"*) exit 1 ;;
+esac
+SH
+render_step_out() { # <stack-render.sh arguments>...: sets step_out and step_status
+  : > "$docker_log"
+  step_status=0
+  step_out="$(PATH="$fake_bin:$PATH" FAKE_DOCKER_LOG="$docker_log" HOME="$fake_home" VAULT_ADDR=http://127.0.0.1:9 \
+    bash "$repo_root/scripts/stack-render.sh" "$@" 2>&1)" || step_status=$?
+}
+# the real render goes first: a static render deletes keys-static.json, so the approval no longer holds
+render_step_out worker-a-0000aaaa
+assert "real: a render step failure prints only the label line" \
+  '[ "$step_status" = 1 ] && [ "$step_out" = "stack-render: render failed: exit 1, worker-a: helm error" ]'
+assert "real: the render step is not called in static mode" \
+  'grep -q "render_in_container.sh render /vault-token$" "$docker_log"'
+render_step_out worker-a-0000aaaa --static
+assert "static: a render step failure exits 1 with the label line first" \
+  '[ "$step_status" = 1 ] && [ "$(printf "%s\n" "$step_out" | head -n 1)" = "stack-render: render failed: exit 1, worker-a: helm error" ]'
+assert "static: the tool error line follows" \
+  '[[ "$step_out" == *"stack-render: worker-a: detail: Error: template: x.yaml:3:9: executing"*"nil pointer evaluating interface {}.tag"* ]]'
+assert "static: the render.values hint follows" \
+  '[[ "$step_out" == *"stack-render: worker-a: hint: a nil values key usually means a missing render.values entry, for example image.tag"* ]]'
+assert "static: the render step is called in static mode" \
+  'grep -q "render_in_container.sh render /render/.work/dev-token static$" "$docker_log"'
 finish

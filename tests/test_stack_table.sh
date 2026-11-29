@@ -49,7 +49,8 @@ keys = {"example-service": {
                 "legacy.url": {"source": "literal", "ref": None, "markers": ["url"]},
                 "worker.url": {"source": "literal", "ref": None, "markers": ["url"]},
                 "alerts.chatToken": {"source": "vault", "ref": "vault:secret/acme/chat#token", "markers": ["vault"]},
-                "timeout": {"source": "literal", "ref": None, "markers": []}}},
+                "timeout": {"source": "literal", "ref": None, "markers": []}},
+                      "example-sa/sa.json": {"sa.json": {"source": "vault", "ref": "vault:secret/acme/sa#*", "markers": ["vault"]}}},
             "env": {"STORAGE_EMULATOR_HOST": {"source": "literal", "ref": None, "markers": ["host"]}},
             "short_secret_fields": []},
         "worker-a": {"files": {}, "env": {"LOG_LEVEL": {"source": "literal", "ref": None, "markers": []}},
@@ -60,6 +61,7 @@ example_stack = {
                       "*.url": {"allow": "a shorter glob loses"}, "legacy.url": {"swap": "${WSTACK_URL_LEGACY_D}"},
                       "worker.url": {"swap": "http://${WSTACK_URL_WORKER_A}/"},
                       "alerts.chatToken": {"allow_real": "the team reads alerts in the dev channel"}},
+             "example-sa/*": {"*": {"allow_real": "a glob never makes a Vault key real"}},
              "env": {"STORAGE_EMULATOR_HOST": {"swap": "${WSTACK_GCS_HOST}"}}},
     "gaps": {"postgres": "development database version: 14.x", "fake-gcs-server": "buckets start empty",
              "autoscaling": "one replica only"}}
@@ -157,6 +159,7 @@ assert "a URL of an app in the stack goes to the local app through the recorder,
   'has_row "| example-service | example-config/config.yaml: worker.url (literal) | replaced | http://\${WSTACK_URL_WORKER_A}/ (local worker-a through the recorder) |  |"'
 assert "an allow_real key is real with its reason" \
   'has_row "| example-service | example-config/config.yaml: alerts.chatToken (vault:secret/acme/chat#token) | real | none | the team reads alerts in the dev channel |"'
+assert "a glob allow_real gives a Vault key no real row" '! grep -qF "example-sa" "$md"'
 assert "an allow key gives no row" '! grep -qF ": timeout (" "$md" && ! grep -qF "LOG_LEVEL" "$md"'
 assert "an image-only compose service is a substitute, and a gaps entry named by the service joins it" \
   'has_row "| example-service | service: postgres | replaced | postgres:14@$digest_a | development database version: 14.x |"'
