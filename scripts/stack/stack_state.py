@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -20,6 +21,10 @@ USAGE = """usage: stack_state.py <command> [args]
   tree-record-name <tree_path>"""
 
 
+# The one stack id rule. guard.sh and the shell scripts repeat this pattern as a literal.
+STACK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+
+
 def stacks_root() -> Path:
     return Path(os.environ["HOME"]) / ".wstack" / "stacks"
 
@@ -33,6 +38,8 @@ def stack_id(root_app: str, tree_path: str) -> str:
 
 
 def state_dir(stack_id: str) -> Path:
+    if not STACK_ID.fullmatch(stack_id):
+        raise ValueError(f"bad stack id: {stack_id}")
     return stacks_root() / stack_id
 
 
@@ -89,10 +96,6 @@ def index_stacks_for(common_dir: str, branch: str) -> list[str]:
 def forget(stack_id: str) -> None:
     """Delete the state folder of a stack (ruling R136): the id must pass the STACK_ID rule, and the folder must sit
     directly under stacks_root()."""
-    from stack_records import STACK_ID  # stack_records imports this module, so the import waits until the call
-
-    if not STACK_ID.fullmatch(stack_id):
-        raise ValueError(f"bad stack id: {stack_id}")
     folder = state_dir(stack_id).resolve()
     if folder.parent != stacks_root().resolve():
         raise ValueError(f"not directly under the stacks folder: {folder}")
@@ -114,7 +117,11 @@ def main(argv: list[str]) -> int:
     if command not in commands or len(args) != commands[command][0]:
         print(USAGE, file=sys.stderr)
         return 2
-    commands[command][1](args)
+    try:
+        commands[command][1](args)
+    except ValueError as error:
+        print(f"stack_state: {error}", file=sys.stderr)
+        return 2
     return 0
 
 

@@ -81,9 +81,12 @@ def bind(volumes, target):
 
 
 print("== names")
-check("compose_names gives the project, network, volume, and image prefix",
-      lambda: names == {"project": f"wstack-{sid}", "network": f"wstack-{sid}-net",
-                        "volume": f"wstack-{sid}-render", "image_prefix": f"wstack-{sid}"})
+check("compose_names gives the project, network, volume, holder, and image prefix",
+      lambda: {key: value for key, value in names.items() if key != "tools_image"}
+      == {"project": f"wstack-{sid}", "network": f"wstack-{sid}-net", "volume": f"wstack-{sid}-render",
+          "holder": f"wstack-{sid}-holder", "image_prefix": f"wstack-{sid}"})
+check("compose_names gives the tools image with a 12 character tag",
+      lambda: re.fullmatch(r"wstack-tools:[0-9a-f]{12}", names["tools_image"]) is not None)
 other_sid = stack_id("example-service", f"{trees}/example-service-second-worktree")
 other = compose_names(other_sid)
 check("Review Focus 1: two trees of one repository give two stack ids",
@@ -263,6 +266,16 @@ def bad_host_refused(host):
 check("a deny entry that is not a host name is refused",
       lambda: all(bad_host_refused(host) for host in ('a"b.example', "a}.example", "a b.example", "*.example")))
 PY
+
+names_out="$(python3 "$stack_dir/stack_compose.py" names example-1)"
+for pair in project=wstack-example-1 network=wstack-example-1-net volume=wstack-example-1-render \
+  holder=wstack-example-1-holder; do
+  assert "names CLI prints $pair" 'grep -qx -- "$pair" <<< "$names_out"'
+done
+assert "names CLI prints image_prefix" 'grep -qx "image_prefix=wstack-example-1" <<< "$names_out"'
+assert "names CLI prints tools_image" 'grep -Eqx "tools_image=wstack-tools:[0-9a-f]{12}" <<< "$names_out"'
+names_rc=0; python3 "$stack_dir/stack_compose.py" names _bad >/dev/null 2>&1 || names_rc=$?
+assert "names CLI refuses a leading underscore, exit 2" '[ "$names_rc" -eq 2 ]'
 
 driver_status=0
 driver_out="$(python3 -I "$work_dir/driver.py" "$stack_dir" "$work_dir" 2>&1)" || driver_status=$?

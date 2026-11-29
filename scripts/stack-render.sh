@@ -17,6 +17,7 @@ bad_call() { echo "stack-render: $1" >&2; exit 2; }
 stack_id="$1"
 mode=real
 [ $# -eq 1 ] || mode=static
+# the pattern of stack_state.STACK_ID
 [[ "$stack_id" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || bad_call "bad stack id: $stack_id"
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -37,11 +38,14 @@ docker info >/dev/null 2>&1 || bad_call "Docker is not running"
 run_id="$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
 stack_label="wstack.stack=$stack_id"
 run_label="wstack.render-run=$run_id"
+names_out="$(python3 "$stack_dir/stack_compose.py" names "$stack_id")"
+name_of() { sed -n "s/^$1=//p" <<< "$names_out"; }
+project="$(name_of project)"
 if [ "$mode" = real ]; then
-  volume="wstack-$stack_id-render" holder="wstack-$stack_id-holder" keys_file=keys.json
+  volume="$(name_of volume)" holder="$(name_of holder)" keys_file=keys.json
   holder_labels=(--label "$stack_label")
 else
-  volume="wstack-$stack_id-static-$run_id" holder="wstack-$stack_id-static-$run_id-holder" keys_file=keys-static.json
+  volume="$project-static-$run_id" holder="$project-static-$run_id-holder" keys_file=keys-static.json
   holder_labels=(--label "$stack_label" --label "$run_label")
   network="$volume" vault_name="$volume-vault"
   dev_root_token="wstack-static-dev-root" # root token of the throwaway dev Vault, not a real token
@@ -78,10 +82,10 @@ in_container() {
   step_output="$(docker run --rm --label "$stack_label" --label "$run_label" "$@" 2>/dev/null)" || status=$?
   [ "$status" -eq 0 ] || render_failed "$status" "$step_output"
 }
-# local_image <name>: builds scripts/stack/images/<name>.Dockerfile once per content, prints the tag
+# local_image <name> [tag]: builds scripts/stack/images/<name>.Dockerfile once per content, prints the tag
 local_image() {
-  local dockerfile="$stack_dir/images/$1.Dockerfile" tag
-  tag="wstack-$1:$(shasum -a 256 "$dockerfile" | cut -c1-12)"
+  local dockerfile="$stack_dir/images/$1.Dockerfile" tag="${2:-}"
+  [ -n "$tag" ] || tag="wstack-$1:$(shasum -a 256 "$dockerfile" | cut -c1-12)"
   docker image inspect "$tag" >/dev/null 2>&1 \
     || docker build -q -t "$tag" -f "$dockerfile" "$stack_dir/images" >/dev/null 2>&1 \
     || { echo "stack-render: cannot build image $tag" >&2; return 1; }
@@ -120,7 +124,7 @@ start_static_vault() {
 
 env_tree="$(python3 "$stack_dir/stack_render.py" prepare "$state_dir/plan.json" "$work_dir")" || exit 2
 render_image="$(local_image render)" || exit 1
-tools_image="$(local_image tools)" || exit 1
+tools_image="$(local_image tools "$(name_of tools_image)")" || exit 1
 yq_image="$(pinned_image yq)"
 vault_image="$(pinned_image vault)"
 

@@ -4,7 +4,6 @@ the files under the state folder (R61), ports.json (R64), and the plan status (R
 Its inputs hold key paths, refs, and markers, never a rendered value, so no line it prints holds one."""
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -19,9 +18,9 @@ from stack_compose import (compose_names, corefile, duplicate_services, infra_co
 from stack_coverage import current_tree_ids  # noqa: E402
 from stack_gate import classify  # noqa: E402
 from stack_records import subs_approved  # noqa: E402
-from stack_state import index_add, load_json, state_dir, write_json_atomic  # noqa: E402
-from stack_table import (STACK_DIR, STACK_ID, BadCall, _deny_list, _load_object, _read_slice,  # noqa: E402
-                         _tree_and_branch, _vault_paths, build_rows, table_text)
+from stack_state import STACK_ID, index_add, load_json, state_dir, write_json_atomic  # noqa: E402
+from stack_table import (STACK_DIR, BadCall, _deny_list, _load_object, _read_slice,  # noqa: E402
+                         _tree_and_branch, _vault_paths, build_rows, table_sha)
 
 USAGE = """usage: stack_up.py check <stack id>
        stack_up.py files <stack id>
@@ -62,7 +61,7 @@ def _gate_lines(plan: dict, keys: dict, slices: dict) -> tuple:
 
 def _table_lines(stack_id: str, rows: list) -> list:
     """The table approval (spec section 8, gate step 6), then each row that cannot start."""
-    sha = hashlib.sha256(table_text(stack_id, False).encode("utf-8")).hexdigest()  # as stack_table.py sha prints it
+    sha = table_sha(stack_id, False)
     approval = [] if subs_approved(stack_id, sha) else [
         f"the substitution table {sha} is not approved: run stack_table.py write {stack_id}, "
         f"then stack-confirm-subs.sh {stack_id} {sha}"]
@@ -89,7 +88,7 @@ def _render_lines(stack_id: str) -> list:
     """A line when the render volume or a running holder container is missing. The tmpfs files are gone once no
     container mounts the volume (spike S-a), so a stopped holder means no render."""
     volume = subprocess.run(["docker", "volume", "inspect", compose_names(stack_id)["volume"]], capture_output=True)
-    holder = subprocess.run(["docker", "inspect", "-f", "{{.State.Running}}", f"wstack-{stack_id}-holder"],
+    holder = subprocess.run(["docker", "inspect", "-f", "{{.State.Running}}", compose_names(stack_id)["holder"]],
                             capture_output=True, text=True)
     if volume.returncode == 0 and holder.returncode == 0 and holder.stdout.strip() == "true":
         return []

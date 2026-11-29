@@ -13,8 +13,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stack_compose import GCS_PORT, LOCAL_PROJECT, PUBSUB_PORT, RUNNER_KEY, compose_names, recorder_ports  # noqa: E402
 from stack_coverage import coverage_gaps, current_tree_ids, repo_scopes, write_stamp  # noqa: E402
-from stack_state import load_json, state_dir, write_json_atomic  # noqa: E402
-from stack_table import (STACK_DIR, STACK_ID, BadCall, _deny_list, _load_object, _read_slice,  # noqa: E402
+from stack_state import STACK_ID, load_json, state_dir, write_json_atomic  # noqa: E402
+from stack_table import (STACK_DIR, BadCall, _deny_list, _load_object, _read_slice,  # noqa: E402
                          _vault_paths, app_variable, build_rows, render_md)
 
 USAGE = """usage: stack_report.py stale <stack id>

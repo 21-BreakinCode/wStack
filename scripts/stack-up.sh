@@ -31,6 +31,7 @@ elif [ $# -gt 0 ]; then
   { [ $# -eq 4 ] && [ "$1" = --task ] && [ "$3" = --task-dir ]; } || usage
   task_args=("$@")
 fi
+# the pattern of stack_state.STACK_ID
 [[ "$stack_id" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || bad_call "bad stack id: $stack_id"
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -38,8 +39,9 @@ stack_dir="$script_dir/stack"
 up_py="$stack_dir/stack_up.py"
 state_dir="$(python3 "$stack_dir/stack_state.py" state-dir "$stack_id")"
 compose_dir="$state_dir/compose"
-project="wstack-$stack_id" # the compose_names rule of stack_compose.py
-network="$project-net" volume="$project-render" holder="$project-holder"
+names_out="$(python3 "$stack_dir/stack_compose.py" names "$stack_id")"
+name_of() { sed -n "s/^$1=//p" <<< "$names_out"; }
+project="$(name_of project)" network="$(name_of network)" volume="$(name_of volume)" holder="$(name_of holder)"
 
 compose_env=() compose_files=() secret_env_names=()
 # compose/env holds the wStack values without secrets that every compose call gets in its environment (ruling R62).

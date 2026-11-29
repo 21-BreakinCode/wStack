@@ -30,8 +30,9 @@ evidence_init() {
   stack_id="$1"
   state_dir="$(python3 "$evidence_scripts_dir/stack/stack_state.py" state-dir "$stack_id")"
   compose_dir="$state_dir/compose"
-  project="wstack-$stack_id" # the compose_names rule of stack_compose.py
-  volume="$project-render" network="$project-net"
+  names_out="$(python3 "$evidence_scripts_dir/stack/stack_compose.py" names "$stack_id")"
+  project="$(sed -n 's/^project=//p' <<< "$names_out")"
+  volume="$(sed -n 's/^volume=//p' <<< "$names_out")" network="$(sed -n 's/^network=//p' <<< "$names_out")"
   { [ -f "$compose_dir/infra.json" ] && [ -f "$compose_dir/env" ]; } \
     || fail "no compose files for stack $stack_id: run stack-up.sh $stack_id first"
   # docker run would create a missing volume as a new empty one

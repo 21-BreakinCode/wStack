@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from stack_state import state_dir  # noqa: E402
+from stack_state import STACK_ID, state_dir  # noqa: E402
 from stack_table import app_variable  # noqa: E402
 
 STACK_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -33,8 +33,12 @@ DENY_HOST = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z
 
 def compose_names(stack_id: str) -> dict:
     """The names that keep two stacks apart (spec section 3)."""
+    if not STACK_ID.fullmatch(stack_id):
+        raise ValueError(f"bad stack id: {stack_id}")
     prefix = f"wstack-{stack_id}"
-    return {"project": prefix, "network": f"{prefix}-net", "volume": f"{prefix}-render", "image_prefix": prefix}
+    tools_tag = hashlib.sha256(Path(TOOLS_DOCKERFILE).read_bytes()).hexdigest()[:12]
+    return {"project": prefix, "network": f"{prefix}-net", "volume": f"{prefix}-render", "holder": f"{prefix}-holder",
+            "image_prefix": prefix, "tools_image": f"wstack-tools:{tools_tag}"}
 
 
 def _project_keys(names: dict) -> dict:
@@ -128,7 +132,6 @@ def infra_compose(plan: dict, images: dict, edges: list, slices: dict) -> dict:
     names = compose_names(plan["stack_id"])
     volume = names["volume"]
     resolver_dir = str(state_dir(plan["stack_id"]) / "resolver")
-    tools_tag = hashlib.sha256(Path(TOOLS_DOCKERFILE).read_bytes()).hexdigest()[:12]  # the stack-render.sh rule
     services = {
         "pubsub": {"image": images["pubsub-emulator"],
                    "command": ["gcloud", "beta", "emulators", "pubsub", "start",
@@ -142,7 +145,7 @@ def infra_compose(plan: dict, images: dict, edges: list, slices: dict) -> dict:
         "resolver": {"image": images["coredns"], "command": ["-conf", "/etc/coredns/Corefile"],
                      "volumes": [_read_only_bind(resolver_dir, "/etc/coredns")]},
         "recorder": _recorder_service(images, edges, slices, volume),
-        "tools": {"image": f"wstack-tools:{tools_tag}", "command": ["sleep", "infinity"],
+        "tools": {"image": names["tools_image"], "command": ["sleep", "infinity"],
                   "volumes": [f"{volume}:/render", _read_only_bind(STACK_DIR, "/scripts")]},  # the tap (R63)
     }
     return {**_project_keys(names), "services": services}
@@ -224,3 +227,21 @@ def corefile(deny_list: list) -> str:
     templates = "".join(f'    template ANY ANY {{\n        match "{pattern}"\n'
                         "        rcode NXDOMAIN\n        fallthrough\n    }\n" for pattern in patterns)
     return ". {\n    log\n" + templates + "    forward . /etc/resolv.conf\n}\n"
+
+
+def main(argv: list) -> int:
+    """names <stack id>: the compose_names of one stack as key=value lines, for the shell scripts."""
+    if len(argv) != 2 or argv[0] != "names":
+        print("usage: stack_compose.py names <stack id>", file=sys.stderr)
+        return 2
+    try:
+        names = compose_names(argv[1])
+    except ValueError as error:
+        print(f"stack_compose: {error}", file=sys.stderr)
+        return 2
+    print("\n".join(f"{key}={value}" for key, value in names.items()))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

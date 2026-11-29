@@ -13,12 +13,15 @@ bad_call() { echo "stack-swap: $1" >&2; exit 2; }
 
 [ $# -eq 1 ] || usage
 stack_id="$1"
+# the pattern of stack_state.STACK_ID
 [[ "$stack_id" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || bad_call "bad stack id: $stack_id"
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 stack_dir="$script_dir/stack"
 state_dir="$(python3 "$stack_dir/stack_state.py" state-dir "$stack_id")"
-volume="wstack-$stack_id-render"
+names_out="$(python3 "$stack_dir/stack_compose.py" names "$stack_id")"
+name_of() { sed -n "s/^$1=//p" <<< "$names_out"; }
+volume="$(name_of volume)"
 
 status=0
 python3 "$stack_dir/stack_swap.py" plan "$stack_id" || status=$?
@@ -32,7 +35,7 @@ docker info >/dev/null 2>&1 || { echo "stack-swap: Docker is not running"; exit 
 # docker run would create a missing volume as a new empty one
 docker volume inspect "$volume" >/dev/null 2>&1 || bad_call "no volume $volume: run stack-render.sh $stack_id first"
 tools_dockerfile="$stack_dir/images/tools.Dockerfile"
-tools_image="wstack-tools:$(shasum -a 256 "$tools_dockerfile" | cut -c1-12)" # the stack-render.sh rule
+tools_image="$(name_of tools_image)"
 docker image inspect "$tools_image" >/dev/null 2>&1 \
   || docker build -q -t "$tools_image" -f "$tools_dockerfile" "$stack_dir/images" >/dev/null 2>&1 \
   || { echo "stack-swap: cannot build image $tools_image"; exit 1; }

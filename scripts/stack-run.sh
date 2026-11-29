@@ -50,6 +50,7 @@ while [ $# -gt 0 ]; do
   esac
   shift 2
 done
+# the pattern of stack_state.STACK_ID
 [[ "$stack_id" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || bad_call "bad stack id: $stack_id"
 [ -z "$feature" ] || [ -f "$feature" ] || bad_call "no feature file: $feature"
 [ -z "$scenario" ] || [[ "$scenario" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || bad_call "bad scenario name: $scenario"

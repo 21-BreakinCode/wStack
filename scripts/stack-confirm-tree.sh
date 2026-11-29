@@ -27,7 +27,8 @@ while [ $# -gt 0 ]; do
 done
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-[[ "$stack_id" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || fail "not a stack id: $stack_id"
+# the pattern of stack_state.STACK_ID
+[[ "$stack_id" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || fail "not a stack id: $stack_id"
 state_dir="$(python3 "$script_dir/stack/stack_state.py" state-dir "$stack_id")"
 [ -f "$state_dir/plan.json" ] || fail "no plan.json for stack $stack_id"
 jq -e --arg tree "$tree" '[(.services // {})[].chosen_tree, .env_repo.chosen_tree] | any(. == $tree)' \

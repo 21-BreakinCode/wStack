@@ -30,6 +30,12 @@ stack_state.write_json_atomic(Path(sys.argv[2]), {"k": 1})
 PY
 assert "write_json_atomic leaves no temp file" '[ "$(ls "$work_dir/out")" = "a.json" ]'
 
+rc=0; "${cli[@]}" state-dir _leading 2>/dev/null || rc=$?
+assert "state-dir refuses a leading underscore, exit 2" '[ "$rc" -eq 2 ]'
+rc=0; "${cli[@]}" state-dir "a/../b" 2>/dev/null || rc=$?
+assert "state-dir refuses a slash, exit 2" '[ "$rc" -eq 2 ]'
+assert "STACK_ID is the one pattern" 'python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import stack_state as s; assert s.STACK_ID.fullmatch(\"a_b.c-1\") and not s.STACK_ID.fullmatch(\"_a\")" "$repo_root/scripts/stack"'
+
 rc=0; "${cli[@]}" bogus 2>/dev/null || rc=$?
 assert "bad command exits 2" '[ "$rc" -eq 2 ]'
 finish

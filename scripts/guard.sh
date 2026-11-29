@@ -241,7 +241,8 @@ tree_approval_reason() {  # <segment>
     esac
   done
   plan="$HOME/.wstack/stacks/$stack_id/plan.json"
-  [[ "$stack_id" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] && [ -n "$tree" ] && [ -f "$plan" ] || { echo "unknown tree"; return 0; }
+  # The stack id pattern below is stack_state.STACK_ID.
+  [[ "$stack_id" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] && [ -n "$tree" ] && [ -f "$plan" ] || { echo "unknown tree"; return 0; }
   app="$(jq -r --arg tree "$tree" '[(.services // {} | to_entries[] | select(.value.chosen_tree == $tree) | .key),
     (.env_repo // {} | select(.chosen_tree == $tree) | .app)] | .[0] // empty' "$plan" 2>/dev/null || true)"
   [ -n "$app" ] || { echo "unknown tree"; return 0; }  # git runs only on a tree that plan.json names
@@ -276,7 +277,8 @@ subs_approval_reason() {  # <segment>
   fi
   stack_id="${args[0]-}" sha="${args[1]-}"
   table_file="$HOME/.wstack/stacks/$stack_id/substitutions.md"
-  if [[ ! "$stack_id" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || [ ! -f "$table_file" ]; then echo "$mismatch"; return 0; fi
+  # the pattern of stack_state.STACK_ID
+  if [[ ! "$stack_id" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || [ ! -f "$table_file" ]; then echo "$mismatch"; return 0; fi
   # One read for the hash and the rows. The x keeps the trailing new lines that $( ) drops.
   table_text="$(cat "$table_file" && printf x)" || { echo "$mismatch"; return 0; }
   table_text="${table_text%x}"

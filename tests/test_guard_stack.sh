@@ -40,4 +40,11 @@ pass||cd "$other_repo" && git push --no-verify origin x
 pass||cd ~ && git push --no-verify origin x
 EOF
 
+# Rule 6 with a stack id that starts with an underscore: the id is not a stack id, so the hash does not match (ruling RK6a).
+mkdir -p "$HOME/.wstack/stacks/_bad"; printf 'x\n' > "$HOME/.wstack/stacks/_bad/substitutions.md"
+bad_sha="$(printf 'x\n' | shasum -a 256 | cut -c1-64)"
+run_guard "scripts/stack-confirm-subs.sh _bad $bad_sha"
+assert "rule 6: a leading underscore stack id gets the mismatch reason (RK6a)" \
+  '[ "$reason" = "wStack: table file does not match the hash" ]'
+
 finish

@@ -16,12 +16,11 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from stack_state import load_json, state_dir, tree_record_name  # noqa: E402
+from stack_state import STACK_ID, load_json, state_dir, tree_record_name  # noqa: E402
 from stack_trees import _git  # noqa: E402
 
 TASK_ENDED_STATUSES = ("delivered", "cancelled")
 SHA256 = re.compile(r"[0-9a-f]{64}")
-STACK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")  # the stack-render.sh rule
 
 
 def _approval_entries(plan: dict) -> list:

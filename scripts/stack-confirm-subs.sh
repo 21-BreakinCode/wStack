@@ -11,7 +11,8 @@ fail() { echo "stack-confirm-subs: $1" >&2; exit 2; }
 [ $# -eq 2 ] || { echo "usage: stack-confirm-subs.sh <stack id> <sha256>" >&2; exit 2; }
 stack_id="$1" approved_sha="$2"
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-[[ "$stack_id" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || fail "not a stack id: $stack_id"
+# the pattern of stack_state.STACK_ID
+[[ "$stack_id" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || fail "not a stack id: $stack_id"
 [[ "$approved_sha" =~ ^[0-9a-f]{64}$ ]] || fail "not a sha256 (64 lower case hex characters): $approved_sha"
 state_dir="$(python3 "$script_dir/stack/stack_state.py" state-dir "$stack_id")"
 table_file="$state_dir/substitutions.md"

@@ -15,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stack_gate import ENV_GROUP, _verb_of, ranked_entries  # noqa: E402
 from stack_plan import _yaml_json  # noqa: E402
-from stack_state import load_json, state_dir  # noqa: E402
+from stack_state import STACK_ID, load_json, state_dir  # noqa: E402
 
 USAGE = "usage: stack_table.py write|sha <stack id> [--static]"
 STACK_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -24,7 +24,6 @@ STATUS_ORDER = ("real", "replaced", "blocked", "not reproduced")
 COLUMNS = ("service", "resource", "status", "substitute", "gaps")
 HEADER = "| service | remote resource | status | local substitute | known gaps |\n|---|---|---|---|---|\n"
 EGRESS_GAP = "the deny list and the key gate do not stop a hard-coded IP address"
-STACK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")  # the stack-render.sh rule
 WSTACK_VARIABLE = re.compile(r"\$\{(WSTACK_[A-Z0-9_]+)\}")
 TREE_VARIABLE = re.compile(r"\$\{WSTACK_TREE_([A-Z0-9_]+)\}")
 ARG_REFERENCE = re.compile(r"\$\{(\w+)\}|\$(\w+)")
@@ -307,17 +306,26 @@ def table_text(stack_id: str, static: bool) -> str:
     return f"Table hash: {digest}\n\n{render_md(rows)}"
 
 
+def _text_sha(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def table_sha(stack_id: str, static: bool) -> str:
+    """The sha256 hex that a user approves: the hash of the whole substitutions.md text."""
+    return _text_sha(table_text(stack_id, static))
+
+
 def main(argv: list) -> int:
     static = argv[2:] == ["--static"]
     if len(argv) not in (2, 3) or argv[0] not in ("write", "sha") or (len(argv) == 3 and not static):
         print(USAGE, file=sys.stderr)
         return 2
     try:
-        text = table_text(argv[1], static).encode("utf-8")
+        text = table_text(argv[1], static)
     except (BadCall, ValueError) as error:
         print(f"stack-table: {error}", file=sys.stderr)
         return 2
-    digest = hashlib.sha256(text).hexdigest()
+    digest = _text_sha(text)
     if argv[0] == "sha":
         print(digest)
         return 0
@@ -325,7 +333,7 @@ def main(argv: list) -> int:
     descriptor, temp_path = tempfile.mkstemp(dir=os.path.dirname(path), prefix="substitutions.md.")
     try:
         with os.fdopen(descriptor, "wb") as handle:
-            handle.write(text)
+            handle.write(text.encode("utf-8"))
         os.replace(temp_path, path)
     except BaseException:
         os.unlink(temp_path)

@@ -15,8 +15,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stack_compose import recorder_ports, service_env  # noqa: E402
 from stack_gate import ENV_GROUP, _verb_of, ranked_entries  # noqa: E402
 from stack_render import SAFE_NAME, _text  # noqa: E402
-from stack_state import load_json, state_dir, write_json_atomic  # noqa: E402
-from stack_table import STACK_ID, WSTACK_VARIABLE, BadCall, _load_object, _read_slice  # noqa: E402
+from stack_state import STACK_ID, load_json, state_dir, write_json_atomic  # noqa: E402
+from stack_table import WSTACK_VARIABLE, BadCall, _load_object, _read_slice  # noqa: E402
 
 USAGE = """usage: stack_swap.py plan <stack id>
        stack_swap.py apply <render dir> <swaps.json>"""
