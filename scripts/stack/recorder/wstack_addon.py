@@ -5,6 +5,8 @@ functions run on plain Python 3.9."""
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import json
 import logging
 import math
@@ -16,6 +18,7 @@ from datetime import datetime, timezone
 STUB_PORT = 18000
 STUB_ROOT = "/stubs"
 STUB_PREFIX = "/stub/"
+RUNTIME_STUB_FILE = "/render/stubs/runtime.json"  # stack.stub writes it; the runner empties it before each scenario
 FAULT_FILE = "/render/recorder/fault.json"
 CALLS_FILE = "/render/recorder/calls.jsonl"
 FAULT_KINDS = ("status", "delay", "drop")
@@ -47,6 +50,39 @@ def stub_response(path: str, stub_root: str) -> tuple[int, bytes, str] | None:
             with open(real_path, "rb") as handle:
                 return 200, handle.read(), mimetypes.guess_type(candidate)[0] or "application/octet-stream"
     return NO_STUB
+
+
+def runtime_stub_response(path: str, runtime_file: str) -> tuple[int, bytes, str] | None:
+    """(status, body, content type) of the stack.stub entry "<to app>/<rest>" for /stub/<from app>/<to app>/<rest>, or
+    None. A missing, unreadable, or malformed file or entry is no runtime stub."""
+    parts = path.split("?", 1)[0][len(STUB_PREFIX):].split("/", 2)
+    if not path.startswith(STUB_PREFIX) or len(parts) < 3 or not parts[2]:
+        return None
+    try:
+        with open(runtime_file, encoding="utf-8") as handle:
+            stubs = json.load(handle)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as error:
+        logger.warning("wstack: runtime stub file %s is unreadable, so no runtime stub: %s", runtime_file, error)
+        return None
+    entry = stubs.get(f"{parts[1]}/{parts[2]}") if isinstance(stubs, dict) else None
+    try:
+        status, content_type = entry["status"], entry["content_type"]
+        body = base64.b64decode(entry["body_b64"], validate=True)
+    except (TypeError, KeyError, binascii.Error):
+        return None
+    is_status = isinstance(status, int) and not isinstance(status, bool) and 200 <= status <= 599
+    return (status, body, content_type) if is_status and isinstance(content_type, str) else None
+
+
+def answer_stub(path: str, runtime_file: str, stub_root: str) -> tuple[int, bytes, str] | None:
+    """The answer of the stub listener: None outside /stub/, 400 for a bad path, then a stack.stub entry of the
+    current scenario, then the slice stub files."""
+    file_answer = stub_response(path, stub_root)
+    if file_answer is None or file_answer == BAD_STUB_PATH:
+        return file_answer
+    return runtime_stub_response(path, runtime_file) or file_answer
 
 
 def next_fault(control: dict, edge_port: int) -> tuple[dict | None, dict]:
@@ -96,12 +132,13 @@ def take_fault(fault_file: str, edge_port: int) -> dict | None:
 
 
 async def request(flow) -> None:
-    """On the stub listener, answer every call from the stub files. On an edge listener, apply its next fault."""
+    """On the stub listener, answer every call from the stack.stub entries, then the stub files. On an edge listener,
+    apply its next fault."""
     from mitmproxy import http
 
     port = flow.client_conn.sockname[1]
     if port == STUB_PORT:
-        status, body, content_type = stub_response(flow.request.path, STUB_ROOT) or NO_STUB
+        status, body, content_type = answer_stub(flow.request.path, RUNTIME_STUB_FILE, STUB_ROOT) or NO_STUB
         flow.response = http.Response.make(status, body, {"Content-Type": content_type})
         return
     fault = take_fault(FAULT_FILE, port)

@@ -85,6 +85,35 @@ bad_paths = {
 for label, path in bad_paths.items():
     check(f"400 wstack: bad stub path for {label}", lambda path=path: stub_response(path, root) == BAD)
 
+# stack.stub: runtime stubs in the render volume come before the slice stub files
+runtime_file = f"{work_dir}/render/stubs/runtime.json"
+answer = wstack_addon.answer_stub
+check("with no runtime stub file, the slice stub file answers",
+      lambda: answer("/stub/example-service/legacy-d/report.txt", runtime_file, root) == (200, b"report", "text/plain"))
+write(runtime_file, json.dumps({
+    "legacy-d/report.txt": {"status": 503, "body_b64": "bWFkZS11cCBydW50aW1l", "content_type": "text/plain"},
+    "legacy-d/orders/1": {"status": 200, "body_b64": "eyJpZCI6IDF9", "content_type": "application/json"},
+    "legacy-d/../outside/secret.json": {"status": 200, "body_b64": "eA==", "content_type": "text/plain"}}).encode())
+check("a runtime stub answers before the slice stub file of the same path, with its status",
+      lambda: answer("/stub/example-service/legacy-d/report.txt", runtime_file, root)
+      == (503, b"made-up runtime", "text/plain"))
+check("a runtime stub answers any caller of that app, and the query string is dropped",
+      lambda: answer("/stub/worker-b/legacy-d/orders/1?page=2", runtime_file, root)
+      == (200, b'{"id": 1}', "application/json"))
+check("a path with no runtime stub falls back to the slice stub files",
+      lambda: answer("/stub/example-service/legacy-d/orders", runtime_file, root)
+      == (200, b"plain orders", "application/octet-stream")
+      and answer("/stub/example-service/legacy-d", runtime_file, root) == (200, b'{"orders": 3}', "application/json"))
+check("a bad path stays 400 even when a runtime key matches it",
+      lambda: answer("/stub/example-service/legacy-d/../outside/secret.json", runtime_file, root) == BAD)
+check("a path outside /stub/ gets no stub answer", lambda: answer("/orders", runtime_file, root) is None)
+write(runtime_file, b"{not json")
+check("an unreadable runtime stub file falls back to the slice stub files",
+      lambda: answer("/stub/example-service/legacy-d/report.txt", runtime_file, root) == (200, b"report", "text/plain"))
+write(runtime_file, json.dumps({"legacy-d/report.txt": {"status": "x"}}).encode())
+check("a malformed runtime entry falls back to the slice stub files",
+      lambda: answer("/stub/example-service/legacy-d/report.txt", runtime_file, root) == (200, b"report", "text/plain"))
+
 control = {"18001": {"status": 503, "count": 2}, "18002": {"delay": 1, "count": 1}}
 snapshot = copy.deepcopy(control)
 first, after_first = next_fault(control, 18001)

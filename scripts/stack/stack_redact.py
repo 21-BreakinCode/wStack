@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Redaction by value (spec section 12, layers 1 and 3). Runs in a container that mounts the render volume.
 `redact` copies stdin to stdout and replaces each form in the secrets list with its [vault:<path>#<field>] label.
-`scan <dir>` exits 1 when a file under the folder still holds a form. Standard library only. Neither command
-prints a form: messages name files and counts only. Names in headers and parameters are scripts/redact-log.sh."""
+`scan <dir>` exits 1 when a file under the folder still holds a form, and prints the file, line, and Vault ref of
+each hit. A public texts file (text that a person wrote: the deny list, stack.yaml, the values template literals)
+removes each form of each of its texts from the list, for both commands. Standard library only. Neither command
+prints a form. Names in headers and parameters are scripts/redact-log.sh."""
 from __future__ import annotations
 
 import functools
@@ -12,18 +14,25 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from stack_render import MIN_SECRET_LENGTH  # noqa: E402
+from stack_render import MIN_SECRET_LENGTH, secret_forms  # noqa: E402
 
-USAGE = """usage: stack_redact.py redact [<secrets list>]
-       stack_redact.py scan <dir> [<secrets list>]"""
+USAGE = """usage: stack_redact.py redact [<secrets list> [<public texts>]]
+       stack_redact.py scan <dir> [<secrets list> [<public texts>]]"""
 DEFAULT_SECRETS = "/render/secrets.list"
+DEFAULT_PUBLIC = "/public-texts.txt"  # lib/stack-evidence.sh mounts the stack's public-texts.txt here when it exists
 
 
-def load_secrets(path: str) -> list:
-    """Return a (form, label) pair per <ref><TAB><form> line, longest form first. The label is [<ref>]."""
+def load_secrets(path: str, public_path: str = "") -> list:
+    """Return a (form, label) pair per <ref><TAB><form> line, longest form first. The label is [<ref>]. A form of a
+    line of public_path is not a secret form: a person wrote that text, so it is public. A Vault value that reaches a
+    file only through a Vault read is in no public text, so it stays."""
     with open(path, encoding="utf-8", newline="") as handle:
         lines = [line for line in handle.read().split("\n") if line]
-    pairs = [(form, f"[{ref}]") for ref, form in (line.split("\t", 1) for line in lines)]
+    public_forms = set()
+    if public_path and os.path.isfile(public_path):
+        with open(public_path, encoding="utf-8") as handle:
+            public_forms = set().union(*(secret_forms(text) for text in handle.read().split("\n") if text))
+    pairs = [(form, f"[{ref}]") for ref, form in (line.split("\t", 1) for line in lines) if form not in public_forms]
     return sorted(pairs, key=lambda pair: (-len(pair[0]), pair[0]))
 
 
@@ -54,12 +63,20 @@ def _raise(error: OSError) -> None:
 
 
 def scan_bundle(bundle_dir: str, secrets) -> list:
-    """Return the sorted paths of the files under bundle_dir that hold a form of 8 or more characters outside the
-    labels of the list. A label is masked first: a value that is part of a label is ref text, not a leak. A folder
+    """The sorted paths of the files with a hit of scan_hits."""
+    return sorted({path for path, _line, _ref in scan_hits(bundle_dir, secrets)})
+
+
+def scan_hits(bundle_dir: str, secrets) -> list:
+    """Return a sorted (path, line number, ref) per form of 8 or more characters outside the labels of the list in a
+    file under bundle_dir. A label is masked first: a value that is part of a label is ref text, not a leak. A folder
     that cannot be read raises, so the scan never passes a folder it did not see."""
-    forms = [form.encode("utf-8") for form, _label in secrets if len(form) >= MIN_SECRET_LENGTH]
+    ref_by_form = {}
+    for form, label in sorted(secrets, key=lambda pair: pair[1]):
+        if len(form) >= MIN_SECRET_LENGTH:
+            ref_by_form.setdefault(form.encode("utf-8"), label[1:-1])
     labels_longest_first = sorted({label.encode("utf-8") for _form, label in secrets}, key=len, reverse=True)
-    hits = []
+    hits = set()
     for folder, _subfolders, names in os.walk(bundle_dir, onerror=_raise):
         for name in names:
             path = os.path.join(folder, name)
@@ -67,20 +84,24 @@ def scan_bundle(bundle_dir: str, secrets) -> list:
             with open(path, "rb") as handle:
                 content = handle.read()
             for label in labels_longest_first:
-                content = content.replace(label, b"\0")
-            if any(form in content for form in forms):
-                hits.append(path)
+                content = content.replace(label, b"\0")  # keeps the newlines, so line numbers stay right
+            for form, ref in ref_by_form.items():
+                start = content.find(form)
+                while start != -1:
+                    hits.add((path, content.count(b"\n", 0, start) + 1, ref))
+                    start = content.find(form, start + 1)
     return sorted(hits)
 
 
 def main(argv: list) -> int:
     is_redact = argv[:1] == ["redact"]
-    if not ((is_redact and len(argv) <= 2) or (argv[:1] == ["scan"] and len(argv) in (2, 3))):
+    if not ((is_redact and len(argv) <= 3) or (argv[:1] == ["scan"] and len(argv) in (2, 3, 4))):
         print(USAGE, file=sys.stderr)
         return 2
-    secrets_arg = argv[1:] if is_redact else argv[2:]
+    list_args = argv[1:] if is_redact else argv[2:]
     try:
-        secrets = load_secrets(secrets_arg[0] if secrets_arg else DEFAULT_SECRETS)
+        secrets = load_secrets(list_args[0] if list_args else DEFAULT_SECRETS,
+                               list_args[1] if len(list_args) > 1 else DEFAULT_PUBLIC)
         if is_redact:
             # bytes that are not UTF-8 and \r\n line ends pass through unchanged
             source = io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8", errors="surrogateescape", newline="")
@@ -90,14 +111,14 @@ def main(argv: list) -> int:
                 sink.write(redact_line(line, secrets))
             sink.flush()
             return 0
-        hits = scan_bundle(argv[1], secrets)
+        hits = scan_hits(argv[1], secrets)
     except Exception:  # an error message can quote a form, so only a fixed line leaves
         print(f"stack-redact: {argv[0]} failed", file=sys.stderr)
         return 2
-    for path in hits:
-        print(f"stack-redact: a secret form is in {path}", file=sys.stderr)
+    for path, line_number, ref in hits:
+        print(f"stack-redact: {path}:{line_number}: {ref}", file=sys.stderr)
     if hits:
-        print(f"stack-redact: {len(hits)} files hold a secret form", file=sys.stderr)
+        print(f"stack-redact: {len({hit[0] for hit in hits})} files hold a secret form", file=sys.stderr)
     return 1 if hits else 0
 
 

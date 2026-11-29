@@ -11,11 +11,11 @@ work_dir="$(cd "$work_dir" && pwd -P)"
 
 cat > "$work_dir/driver.py" <<'PY'
 """Test driver: prints one '<PASS|FAIL><TAB><label>' line per check."""
-import base64, json, os, subprocess, sys
+import base64, json, os, re, subprocess, sys
 stack_dir, work_dir = sys.argv[1:3]
 sys.path.insert(0, stack_dir)
-from stack_render import secret_forms
-from stack_redact import load_secrets, redact_line, scan_bundle, short_values
+from stack_render import _vault_values, secret_forms, secret_list_lines, MIN_SECRET_LENGTH
+from stack_redact import load_secrets, redact_line, scan_bundle, scan_hits, short_values
 
 CLI = [sys.executable, "-I", os.path.join(stack_dir, "stack_redact.py")]
 TOKEN, QUOTE, SHORT = "a+b.c*xyz", 'p"w\\d+x?y', "x7q2p"
@@ -95,7 +95,11 @@ scan_output = (scanned.stdout + scanned.stderr).decode()
 check("scan_bundle returns the file with a planted base64 form",
       lambda: scan_bundle(bundle, secrets) == [os.path.join(bundle, "logs", "worker-a.log")])
 check("scan exits 1 on a hit and names the file", lambda: scanned.returncode == 1 and "worker-a.log" in scan_output)
-check("scan output holds no form", lambda: not any(form in scan_output for form, _ in secrets if len(form) >= 8))
+refs_masked = scan_output
+for _form, ref_label in secrets:
+    refs_masked = refs_masked.replace(ref_label[1:-1], "")  # a hit line names its ref, which is label text
+check("scan output holds no form outside the refs it names",
+      lambda: not any(form in refs_masked for form, _ in secrets if len(form) >= 8))
 check("scan exits 0 on a clean folder",
       lambda: subprocess.run(CLI + ["scan", clean, secrets_path], capture_output=True).returncode == 0)
 check("the scan of redacted text whose labels hold a value is clean", lambda: scan_bundle(clean, secrets) == [])
@@ -107,6 +111,68 @@ missing = subprocess.run(CLI + ["redact", os.path.join(work_dir, "nope.list")], 
                          capture_output=True)
 check("redact without a secrets list fails with exit 2 and an empty stdout",
       lambda: missing.returncode == 2 and missing.stdout == b"")
+
+# The bundle lost to the final scan: a GCP service-account key in Vault, and a report that shows the deny list
+PRIVATE_KEY = "-----BEGIN PRIVATE KEY-----\nMIIEmadeupkeybodyAAAA\n-----END PRIVATE KEY-----\n"
+SA_KEY = {"type": "service_account", "project_id": "acme-dev", "private_key_id": "0123456789abcdef",
+          "private_key": PRIVATE_KEY, "client_email": "worker-a@acme-dev.iam.gserviceaccount.com",
+          "client_id": "123456789012345678901", "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+          "token_uri": "https://oauth2.googleapis.com/token",
+          "auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
+          "client_x509_cert_url": "https://www.googleapis.com/robot/v1/metadata/x509/worker-a%40acme-dev.iam.gserviceaccount.com",
+          "universe_domain": "googleapis.com"}
+VALUE_LIST = {"secret/example-service": {"sa_key": json.dumps(SA_KEY)}, "secret/worker-a": dict(SA_KEY)}
+SA_REF = "vault:secret/example-service#sa_key"
+
+
+def write_list(path, lines):
+    with open(path, "w", encoding="utf-8", newline="") as handle:
+        handle.write("".join(sorted(lines)))
+    return path
+
+
+old_lines = {f"{ref}\t{form}\n" for ref, value in _vault_values(VALUE_LIST) if len(value) >= MIN_SECRET_LENGTH
+             for form in secret_forms(value)}
+old_list = write_list(os.path.join(work_dir, "old-secrets.list"), old_lines)
+report_dir = os.path.join(work_dir, "report-bundle")
+report_md = ("# Stack run report\n\n## Limits\n\n| service | remote resource | status | substitute |\n|---|---|---|---|\n"
+             "| (all) | dns: googleapis.com | blocked | none |\n")
+write(os.path.join(report_dir, "report.md"), report_md.encode())
+write(os.path.join(report_dir, "results.json"), json.dumps(
+    [{"scenario": "s1", "substitutes": ["(all): dns: googleapis.com -> blocked"]}], indent=2).encode())
+old_hits = scan_hits(report_dir, load_secrets(old_list))
+check("repro: the universe_domain leaf of a service-account key matches the deny row in report.md and results.json",
+      lambda: (os.path.join(report_dir, "report.md"), 7, SA_REF) in old_hits
+      and any(path.endswith("results.json") for path, _line, _ref in old_hits))
+new_list = write_list(os.path.join(work_dir, "new-secrets.list"), secret_list_lines(VALUE_LIST))
+new_forms = {form for form, _label in load_secrets(new_list)}
+public_fields = ("type", "universe_domain", "auth_uri", "token_uri", "auth_provider_x509_cert_url")
+check("the render lists no form of a public service-account field, in a JSON field or as Vault fields",
+      lambda: not any(SA_KEY[field] in new_forms for field in public_fields))
+check("the render still lists the private key, its lines, and the client email",
+      lambda: {"MIIEmadeupkeybodyAAAA", json.dumps(PRIVATE_KEY)[1:-1], SA_KEY["client_email"]} <= new_forms)
+check("with the new list, the report with the deny row has no hit", lambda: scan_hits(report_dir, load_secrets(new_list)) == [])
+public_path = os.path.join(work_dir, "public-texts.txt")
+write(public_path, b"googleapis.com\nexample-local-bucket\n")
+check("with the old list and a public texts file that holds the deny host, the report has no hit",
+      lambda: scan_hits(report_dir, load_secrets(old_list, public_path)) == [])
+check("a public text drops its encoded forms too",
+      lambda: base64.b64encode(b"googleapis.com").decode() not in {f for f, _l in load_secrets(old_list, public_path)})
+check("a Vault value that is not a public text stays a form when a public texts file is given",
+      lambda: "MIIEmadeupkeybodyAAAA" in {f for f, _l in load_secrets(old_list, public_path)})
+leak_dir = os.path.join(work_dir, "leak-bundle")
+write(os.path.join(leak_dir, "report.md"), (report_md + "| worker-a | key | MIIEmadeupkeybodyAAAA |\n").encode())
+leak = subprocess.run(CLI + ["scan", leak_dir, old_list, public_path], capture_output=True)
+leak_output = (leak.stdout + leak.stderr).decode()
+check("a real private key value in the report is a hit: exit 1, and the line names the file, line, and Vault ref",
+      lambda: leak.returncode == 1
+      and f"stack-redact: {os.path.join(leak_dir, 'report.md')}:8: {SA_REF}" in leak_output.splitlines())
+check("the hit lines hold no value", lambda: "MIIEmade" not in leak_output and "googleapis" not in leak_output)
+public_redact = subprocess.run(CLI + ["redact", old_list, public_path], input=b"dns: googleapis.com key MIIEmadeupkeybodyAAAA\n",
+                               capture_output=True)
+check("redact keeps a public text and still labels a secret",
+      lambda: re.fullmatch(r"dns: googleapis.com key \[vault:secret/[a-z-]+#(sa_key|private_key)\]\n",
+                           public_redact.stdout.decode()))
 PY
 
 check_out="$(python3 -I "$work_dir/driver.py" "$repo_root/scripts/stack" "$work_dir" 2>&1)" || true
@@ -117,5 +183,5 @@ while IFS= read -r line; do
     *) echo "$line" ;;
   esac
 done <<< "$check_out"
-assert "the driver ran 19 checks" '[ "$(printf "%s\n" "$check_out" | grep -c "^PASS\|^FAIL")" = 19 ]'
+assert "the driver ran 29 checks" '[ "$(printf "%s\n" "$check_out" | grep -c "^PASS\|^FAIL")" = 29 ]'
 finish

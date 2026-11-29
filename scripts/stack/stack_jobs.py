@@ -25,6 +25,8 @@ USAGE = "usage: stack_jobs.py watch <stack id> <run id> <jobs dir> <log dir>"
 JOB_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stack-job.sh")
 REQUEST_SUFFIX, RESULT_SUFFIX = ".request.json", ".result.json"
 MAX_TIMEOUT_S = 3600
+MAX_ENV_ENTRIES = 20
+ENV_NAME = re.compile(r"[A-Z_][A-Z0-9_]*")
 MAX_REQUEST_BYTES = 65536
 OUTPUT_LINES = 200
 POLL_S = 0.5
@@ -36,13 +38,15 @@ def _labels(service: dict) -> dict:
 
 
 def check_request(request, stack_id: str) -> tuple:
-    """(service, command, timeout in whole seconds) of a valid request, else ValueError with the reason. Valid: the
-    stack is up, app is one of its services, service is a compose service of the app's slice with the label
-    wstack.app: <app> (or None when the slice has only one), command is a non-empty list of strings, and timeout is a
-    number above 0 and at most 3600."""
+    """(service, command, timeout in whole seconds, env NAME=value list) of a valid request, else ValueError with the
+    reason. Valid: the stack is up, app is one of its services, service is a compose service of the app's slice with
+    the label wstack.app: <app> (or None when the slice has only one), command is a non-empty list of strings, timeout
+    is a number above 0 and at most 3600, and env is None or at most 20 NAME: value strings. A NAME matches
+    [A-Z_][A-Z0-9_]* and never starts with WSTACK_, so a job cannot change the wStack wiring. A value is one line."""
     if not isinstance(request, dict):
         raise ValueError("the request is not a JSON object")
-    app, service, command, timeout = (request.get(key) for key in ("app", "service", "command", "timeout"))
+    app, service, command, timeout, env = (request.get(key)
+                                           for key in ("app", "service", "command", "timeout", "env"))
     plan = load_json(state_dir(stack_id) / "plan.json", {})
     if plan.get("status") != "up":
         raise ValueError(f"stack {stack_id} is not up")
@@ -62,7 +66,15 @@ def check_request(request, stack_id: str) -> tuple:
         raise ValueError("command must be a non-empty list of strings")
     if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0 < timeout <= MAX_TIMEOUT_S:
         raise ValueError(f"timeout must be a number above 0 and at most {MAX_TIMEOUT_S}")
-    return service, command, math.ceil(timeout)
+    env = {} if env is None else env
+    if not (isinstance(env, dict) and len(env) <= MAX_ENV_ENTRIES):
+        raise ValueError(f"env must be an object of at most {MAX_ENV_ENTRIES} entries")
+    for name, value in env.items():
+        if not ENV_NAME.fullmatch(name) or name.startswith("WSTACK_"):
+            raise ValueError("env names match [A-Z_][A-Z0-9_]* and never start with WSTACK_")
+        if not isinstance(value, str) or any(char in value for char in "\n\r\0"):
+            raise ValueError(f"env value of {name} must be a one-line string")
+    return service, command, math.ceil(timeout), [f"{name}={env[name]}" for name in sorted(env)]
 
 
 def _read_request(path: str):
@@ -90,10 +102,12 @@ def _tail(path: str) -> str:
     return "".join(lines[-OUTPUT_LINES:])
 
 
-def run_job(stack_id: str, request_id: str, log_dir: str, service: str, command: list, timeout_s: int) -> dict:
+def run_job(stack_id: str, request_id: str, log_dir: str, service: str, command: list, timeout_s: int,
+            env_args: list) -> dict:
     """Run one checked job through stack-job.sh. On timeout, remove the job container, so compose run ends."""
     container, log_name = f"wstack-{stack_id}-job-{request_id}", f"{request_id}.log"
-    process = subprocess.Popen(["bash", JOB_SCRIPT, stack_id, log_dir, container, log_name, service, *command],
+    process = subprocess.Popen(["bash", JOB_SCRIPT, stack_id, log_dir, container, log_name, service, *env_args, "--",
+                                *command],
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, text=True)
     is_timed_out = False
     try:
@@ -139,9 +153,9 @@ def handle_request(stack_id: str, run_id: str, jobs_dir: str, log_dir: str, name
         if not re.fullmatch(re.escape(run_id) + r"-[0-9]{1,6}", request_id):
             raise ValueError("the request file name is not <run id>-<n>.request.json of this run")
         request = _read_request(request_path)
-        service, command, timeout_s = check_request(request, stack_id)
+        service, command, timeout_s, env_args = check_request(request, stack_id)
         app = request["app"]
-        result = run_job(stack_id, request_id, log_dir, service, command, timeout_s)
+        result = run_job(stack_id, request_id, log_dir, service, command, timeout_s, env_args)
     except (ValueError, OSError) as error:
         result = {"exit_code": None, "output": f"stack.run refused: {error}"}
     except Exception as error:  # a bad request never stops the loop

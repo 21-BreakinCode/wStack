@@ -330,6 +330,10 @@ assert "R119: the job compose call gets the resolver IP and no host variable" \
 assert "the watcher prints one line per job, with no command text" \
   'grep -qxF "stack-run: job abcd1234-1: worker-a exit 3" "$work_dir/watch.out" && ! grep -q "op:gen" "$work_dir/watch.out"'
 : > "$FAKE_LOG"
+request abcd1234-10 '{"app": "worker-a", "service": null, "command": ["yarn", "op:gen"], "timeout": 30, "env": {"OP_MODE": "made-up-mode", "OP_DAY": "1"}}' || true
+assert "stack.run env: each entry is one -e NAME=value before the service, in name order" \
+  'grep -q " run --rm --no-deps -T --name wstack-$stack_id-job-abcd1234-10 -e OP_DAY=1 -e OP_MODE=made-up-mode worker-api yarn op:gen$" "$FAKE_LOG" && ! grep -q made-up-mode "$work_dir/watch.out"'
+: > "$FAKE_LOG"
 request abcd1234-2 '{"app": "worker-a", "service": null, "command": "yarn op:gen", "timeout": 30}' || true
 assert "a refused request gets exit_code None and a one-line reason, and starts no job" \
   '[[ "$(result_of abcd1234-2)" == "{\"exit_code\": null, \"output\": \"stack.run refused: "*"command"* ]] && ! grep -q " run " "$FAKE_LOG"'
@@ -355,6 +359,34 @@ kill "$watch_pid"
 wait "$watch_pid" || true
 assert "the watcher stops on SIGTERM" '! kill -0 "$watch_pid" 2>/dev/null'
 rm -f "$HOME/.fake-docker.env"
+
+echo "== the public texts of a stack: text a person wrote is no secret form in the final scan"
+public_id="acme-public-1a2b"
+public_state="$HOME/.wstack/stacks/$public_id"
+public_org="$work_dir/public-org"
+mkdir -p "$public_state" "$public_org/Services/worker-a/stack" "$work_dir/env-repo/packages/worker-a"
+printf '%s\n' '# made-up deny list' 'googleapis.com' 'example-dev.invalid' > "$public_org/stack-deny.txt"
+printf '%s\n' 'env_source:' '  values: packages/worker-a/values.yml.tpl' 'keys:' '  env:' \
+  '    BUCKET_NAME: { swap: example-local-bucket }' '    LOG_LEVEL: { allow: "a level name, no resource" }' \
+  > "$public_org/Services/worker-a/stack/stack.yaml"
+printf '%s\n' 'bucket: "made-up-literal-bucket"' '{{ with secret "secret/worker-a" }}' \
+  'token: {{ .Data.data.token }}' 'url: https://{{ .Data.data.host }}/v1' '{{ end }}' \
+  > "$work_dir/env-repo/packages/worker-a/values.yml.tpl"
+python3 -I - "$public_state/plan.json" "$public_org" "$work_dir/env-repo" <<'PY'
+import json, sys
+path, org, env_tree = sys.argv[1:4]
+json.dump({"status": "up", "root": "worker-a", "services": {"worker-a": {"slice_dir": f"{org}/Services/worker-a/stack"}},
+           "env_repo": {"app": "env-repo", "chosen_tree": env_tree}}, open(path, "w"))
+PY
+public_out="$(python3 "$stack_dir/stack_report.py" public-texts "$public_id")"
+assert "public texts: the deny list hosts" \
+  'grep -qxF googleapis.com <<< "$public_out" && grep -qxF example-dev.invalid <<< "$public_out"'
+assert "public texts: the stack.yaml swap values and reasons" \
+  'grep -qxF example-local-bucket <<< "$public_out" && grep -qxF "a level name, no resource" <<< "$public_out"'
+assert "public texts: a values template literal, with its quotes removed" 'grep -qxF made-up-literal-bucket <<< "$public_out"'
+assert "public texts: no template action text, so a Vault read stays secret" '! grep -q "Data.data" <<< "$public_out"'
+assert "public texts: no comment line and no text under 8 characters" \
+  '! grep -q "made-up deny list" <<< "$public_out" && ! grep -qxF swap <<< "$public_out"'
 
 echo "== ruling R150: --fresh-bundle"
 write_plan planned false  # each run stops at check 1 with exit 3, after the bundle step
