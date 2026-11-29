@@ -95,7 +95,18 @@ key_paths() { python3 -c 'import json, sys
 keys = json.load(open(sys.argv[1]))
 print(sorted((app, group, path) for app, groups in keys.items() for group, paths in (groups.get("files") or {}).items() for path in paths))' "$1"; }
 
+# Ruling R149: a real render needs the static render and the approval of its table first, as stack-build.sh does.
+# A static render deletes its keys file first, so a failed one needs this again before the next real render.
+approve_static_table() {
+  render --static
+  [ "$status" = 0 ] || { echo "FAIL: the static render before the approval exits $status"; exit 1; }
+  local written
+  written="$(python3 "$repo_root/scripts/stack/stack_table.py" write "$stack_id" --static)"
+  bash "$repo_root/scripts/stack-confirm-subs.sh" "$stack_id" "${written%% *}" >/dev/null
+}
+
 echo "== real render"
+approve_static_table
 render
 expected_sources="worker-config/config.yaml alerts.chatToken vault vault:secret/acme/chat#token
 worker-config/config.yaml archive.bucket literal None
@@ -154,6 +165,7 @@ assert "a failed static render exits 1 with helm error" '[ "$status" = 1 ] && [[
 assert "a failed static render leaves no keys-static.json" '[ ! -e "$state_dir/keys-static.json" ]'
 assert "a failed static render leaves no volume, network, or container" '[ -z "$(static_leftovers)" ]'
 rm "$env_tree/packages/worker-a/templates/fail.yaml"
+approve_static_table
 
 echo "== a missing render.data entry"
 values_path="packages/worker-a/values-development.yml.tpl"
@@ -166,6 +178,7 @@ render --static
 assert "a static render names the same template line" \
   '[ "$status" = 2 ] && [[ "$out" == *"worker-a: $values_path:$data_line: no render.data for \$.Deploy.Namespace"* ]]'
 yq -i '.render.data.namespace = "acme-dev"' "$slice_dir/stack.yaml"
+approve_static_table
 render
 assert "render.data fills the template data" '[ "$status" = 0 ]'
 cp "$work_dir/values.orig" "$values_tpl"
@@ -174,6 +187,7 @@ echo "== <no value> backstop"
 # the dev Vault has no field nofield, so only the real render gives <no value>
 printf '%s\n' 'extra:' '  {{- with secret (print "secret/acme/chat") }}' '  missing: {{ .Data.data.nofield }}' '  {{- end }}' \
   >> "$values_tpl"
+approve_static_table
 render
 assert "a <no value> line exits 1 with template error and names the template file" \
   '[ "$status" = 1 ] && [[ "$out" == *"worker-a: template error in $values_path"* ]]'
