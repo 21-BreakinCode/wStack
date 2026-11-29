@@ -247,6 +247,21 @@ build
 assert "env default: the stack comes up and built.json holds the env tree id" \
   '[ "$status" = 0 ] && [ "$(plan_status)" = up ] && python3 -c "import json, sys; sys.exit(not json.load(open(sys.argv[1])).get(\"env-repo\"))" "$state_dir/built.json"'
 
+echo "== a slice edit on an up stack: down, and the table asks again"
+slice_stack_yaml="$vault/01Project/Acme/Services/example-service/stack/stack.yaml"
+cp "$slice_stack_yaml" "$work_dir/slice-stack.yaml.before"
+sed -i.bak 's/14\.x/15.x/' "$slice_stack_yaml" && rm -f "$slice_stack_yaml.bak"
+build
+assert "slice edit: the up stack goes down, and the static table asks again with exit 3" \
+  '[ "$status" = 3 ] && [[ "$out" == *"stack-up: stack $stack_id is down"* ]] && [[ "$out" != *"up to date"* ]] && next_lines | grep -qF "stack-confirm-subs.sh\" $stack_id "'
+run_next_lines
+build
+assert "slice edit: after the approval the stack is up again" '[ "$status" = 0 ] && [ "$(plan_status)" = up ]'
+build
+assert "slice edit: with no further edit the next run is up to date" \
+  '[ "$status" = 0 ] && [[ "$out" == *"stack $stack_id is up to date"* ]]'
+cp "$work_dir/slice-stack.yaml.before" "$slice_stack_yaml"
+
 echo "== the key gate runs after each render, before its table"
 "$BASH" "$repo_root/scripts/stack-up.sh" "$stack_id" --down >/dev/null
 # The real render splits a whole-file Vault value into leaf keys: private_key has no stack.yaml entry, and the

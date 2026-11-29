@@ -6,8 +6,8 @@
 # "stack id: <id>" first, once a plan exists. It never runs an approval itself. Each approval that it needs prints as
 # "next: <command>", the confirm command that the guard asks on. The caller runs each next command, then runs this
 # script again. Steps:
-#   1. A stack that is up, with each tree id equal to built.json and the holder container running: exit 0, up to
-#      date, after a check of the tree records. Any other up stack: stack-up.sh --down (local and wStack-owned).
+#   1. A stack that is up, with each tree id equal to built.json, an approved full table from the live slices, and
+#      the holder container running: exit 0, up to date, after a check of the tree records. Any other up stack: stack-up.sh --down (local and wStack-owned).
 #   2. stack-plan.sh. Without --depth, the depth of the last plan. An app without --choose keeps its last tree.
 #      Then exit 1 if git cannot compute the tree id of a chosen tree, so built.json never holds null (R155).
 #   3. The tree records: a next line per missing record (stack_records.py missing-trees, with the task flags).
@@ -131,13 +131,17 @@ if [ -n "$stack_id" ]; then
   if [ "$(plan_value status)" = up ]; then
     holder="$(python3 "$stack_dir/stack_compose.py" names "$stack_id" | sed -n 's/^holder=//p')"
     holder_state="$(docker inspect -f '{{.State.Running}}' "$holder" 2>/dev/null || true)"
-    if [ "$holder_state" = true ] && python3 "$stack_dir/stack_report.py" stale "$stack_id" >/dev/null 2>&1; then
+    # the full table from the live slices and keys.json: a slice edit changes it, as a commit changes a tree id
+    live_table_sha="$(python3 "$stack_dir/stack_table.py" sha "$stack_id" 2>/dev/null || true)"
+    if [ "$holder_state" = true ] && python3 "$stack_dir/stack_report.py" stale "$stack_id" >/dev/null 2>&1 \
+      && python3 "$stack_dir/stack_records.py" subs-approved "$stack_id" "$live_table_sha"; then
       add_tree_lines
       stop_for_approvals
       echo "stack-build: stack $stack_id is up to date"
       exit 0
     fi
-    echo "stack-build: a tree changed since the build, or the holder container stopped: the stack goes down"
+    echo "stack-build: a tree or a table input changed since the build, or the holder container stopped:" \
+      "the stack goes down"
     "$BASH" "$script_dir/stack-up.sh" "$stack_id" --down || exit 1
   fi
 fi
