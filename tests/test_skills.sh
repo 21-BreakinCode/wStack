@@ -164,7 +164,12 @@ mode_skill="$repo_root/skills/mode/SKILL.md"
 assert "mode skill runs wstack-mode.sh and names every subcommand" 'grep -qF "scripts/wstack-mode.sh" "$mode_skill" && grep -qF "away on|off" "$mode_skill" && grep -qF "quiet on|off" "$mode_skill" && grep -qF "personal add" "$mode_skill" && grep -qF "status" "$mode_skill" && grep -qF "report" "$mode_skill"'
 assert "mode skill: only the user turns on away, turns off quiet, or adds a personal repo" 'grep -qF "own request in the current turn" "$mode_skill"'
 assert "execute: away mode sends a non-undoable step to the risk judge" 'grep -qF "wstack:risk-judge" "$repo_root/skills/start-task/references/execute.md"'
+assert "RF6b: execute stops on a guard ask or deny only outside away mode, and sends the no-judgment deny to the judge" \
+  'grep -qF "If the guard hook asks or denies a command outside away mode" "$repo_root/skills/start-task/references/execute.md" && grep -qF "In away mode, a deny with the text \`away mode: no risk judgment for this step\` goes to the judge" "$repo_root/skills/start-task/references/execute.md"'
 deliver_skill="$repo_root/skills/deliver-task/SKILL.md"
+deliver_step0="$(grep -F '0. If the mode shows `away: on`' "$deliver_skill")"
+assert "RF6a: deliver step 0 judges the merge and the evidence delete before the merge, and stops the whole target otherwise" \
+  '[[ "$deliver_step0" == *"before the merge runs"* ]] && [[ "$deliver_step0" == *"the evidence delete of \"Merge\" step 3"* ]] && [[ "$deliver_step0" == *"Otherwise the whole target is a stop, and none of its commands runs"* ]]'
 assert "deliver: away mode uses the judge, quiet mode holds and lists held targets" 'grep -qF "wstack:risk-judge" "$deliver_skill" && grep -qF "quiet mode held: <targets>" "$deliver_skill" && grep -qF "held: []" "$repo_root/templates/report.md"'
 assert "deliver: pr-attach exit 4 means held" 'grep -qF "\`pr-attach.sh\` exit 4 means held" "$deliver_skill" && grep -qF "wstack-mode.sh\" status" "$deliver_skill" && ! grep -qF -- "--source quiet" "$deliver_skill"'
 assert "CLAUDE.md lists mode as user-invoked" 'grep -F "disable-model-invocation" "$repo_root/CLAUDE.md" | grep -qF "\`mode\`"'

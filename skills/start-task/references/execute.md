@@ -40,7 +40,7 @@ Outside away mode, stop before a non-undoable step:
 3. Set `status` to `waiting-user` in `spec.md`.
 4. Tell the user the step and the reason. Ask for a yes or no. End the reply. Wait.
 
-If the guard hook asks or denies a command, treat it as a non-undoable step and stop the same way.
+If the guard hook asks or denies a command outside away mode, treat it as a non-undoable step and stop the same way. In away mode, a deny with the text `away mode: no risk judgment for this step` goes to the judge as above. Any other ask or deny is a stop.
 
 Stop also when the spec is wrong or unclear. Stop the same way with the reason `spec unclear: <question>`. In step 4, ask the question instead of a yes or no.
 
