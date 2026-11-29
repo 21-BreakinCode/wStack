@@ -26,7 +26,7 @@ The guard asks the user before each `stack-hooks.sh uninstall`.
 
 ## The build loop
 
-Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/stack-build.sh" --vault "<vault>" --tree "<tree>"`. If the user gave `--depth N`, add it. The first line is `stack id: <stack id>`. Act on the exit code:
+Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/stack-build.sh" --vault "<vault>" --tree "<tree>"`. If the user gave `--depth N`, add it. Once a plan exists, the first line is `stack id: <stack id>`. The first tree choice of a new stack comes before its plan, so that output has no stack id. Act on the exit code:
 
 - 0: the stack is up. Tell the user the stack id, and that `/wstack:run-stack` runs the scenarios. Show each `no hook:` line: no push from that repository is checked.
 - 4: each `choose <app>` block lists the trees of one app. Ask the user which tree to use for each app, with AskUserQuestion. Add one `--choose <app>=<tree path>` for each answer, and run the loop again.
