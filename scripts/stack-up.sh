@@ -5,7 +5,7 @@
 # Starts a stack (spec sections 9 and 10): the hard checks, the files under the state folder, the swap step, infra
 # up, the resolver IP, services up with health waits, the tap, ports.json, the index, and status up. If a step fails
 # from infra up on, it removes the compose project, the holder container, and the render volume, so the secrets
-# leave Docker. --down removes the same, removes the index entries, sets status down, and keeps confirmed/ and runs/.
+# leave Docker. --down removes the same, sets status down, and keeps the index entries, confirmed/, and runs/ (R160).
 # A service can print a secret at start, so this script prints no compose output: only step names and counts.
 # --forget runs --down on a stack that is up, removes the index entries, and deletes the state folder. It never removes
 # a hook (ruling R134): if hooks.json lists the stack, it exits 4: run stack-hooks.sh uninstall <id> first.
@@ -96,7 +96,6 @@ down_stack() {
   local failed=0
   read_compose_env
   remove_stack || failed=1
-  python3 "$stack_dir/stack_state.py" index-remove "$stack_id" || failed=1
   python3 "$up_py" mark "$stack_id" down || failed=1
   return "$failed"
 }

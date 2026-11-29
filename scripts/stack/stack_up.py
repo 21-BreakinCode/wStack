@@ -205,7 +205,7 @@ def ports(stack_id: str, ps_text: str) -> int:
 def mark(stack_id: str, status: str) -> int:
     """Set the status. For up, then add each service repo with its chosen branch to index.json (ruling R65). The
     status comes first, so a failed status write leaves no index entry for a stack that is not up (ruling R122).
-    --down removes the index entries with stack_state.py index-remove."""
+    --down keeps the index entries, so the pre-push hook still checks the stack. Only --forget removes them (R160)."""
     folder, plan = _plan(stack_id)
     write_json_atomic(os.path.join(folder, "plan.json"), {**plan, "status": status})
     if status == "up":

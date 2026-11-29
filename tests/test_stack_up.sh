@@ -278,6 +278,7 @@ assert "R64: ports.json maps each service with a published port to its container
   '[ "$(python3 -c "import json, sys; print(json.load(open(sys.argv[1])))" "$state_dir/ports.json")" = "{'"'"'example-api'"'"': {'"'"'8080'"'"': 32768}, '"'"'pubsub'"'"': {'"'"'8085'"'"': 32769}}" ]'
 assert "R65: index.json has each service repo with its chosen branch, and plan.json says up" \
   '[ "$(python3 -c "import json, sys; print(sorted(json.load(open(sys.argv[1])).items()))" "$HOME/.wstack/stacks/index.json")" = "[('"'"'$(tree_of example-service)/.git'"'"', {'"'"'$stack_id'"'"': '"'"'feat/example-service'"'"'}), ('"'"'$(tree_of worker-a)/.git'"'"', {'"'"'$stack_id'"'"': '"'"'feat/worker-a'"'"'})]" ] && [ "$(plan_status)" = up ]'
+up_index="$(cat "$HOME/.wstack/stacks/index.json")"
 assert "R61: the Corefile blocks the deny list host" \
   'grep -qF "deny\\.example" "$state_dir/resolver/Corefile"'
 assert "R76: the resolver mounts the resolver folder and reads /etc/coredns/Corefile" \
@@ -310,8 +311,8 @@ run_up "$stack_id" --down
 assert "--down exits 0" '[ "$status" = 0 ]'
 assert "R66: --down runs compose down with every compose file, then removes the holder and the volume" \
   'logged "$compose_head -f $infra -f $example_file -f $worker_file down -v --remove-orphans" && logged "docker rm -f $project-holder" && logged "docker volume rm $project-render" && [ "$(line_of "down -v")" -lt "$(line_of "rm -f")" ] && [ "$(line_of "rm -f")" -lt "$(line_of "volume rm")" ]'
-assert "R66: --down removes the index entries and sets status down" \
-  '[ "$(cat "$HOME/.wstack/stacks/index.json")" = "{}" ] && [ "$(plan_status)" = down ]'
+assert "R160: --down keeps the index entries and sets status down" \
+  '[ "$(cat "$HOME/.wstack/stacks/index.json")" = "$up_index" ] && [ "$(plan_status)" = down ]'
 assert "R66: --down keeps confirmed/ and runs/" '[ -n "$(ls "$state_dir/confirmed")" ] && [ -d "$state_dir/runs/2026-11-28T00-00-00" ]'
 run_up "$stack_id" --down
 assert "--down of a stack that is down runs every step and exits 0" '[ "$status" = 0 ] && logged "down -v" && logged "volume rm"'
@@ -319,13 +320,14 @@ for failing in down rm "volume rm"; do
   run_up "$stack_id"
   FAKE_DOCKER_FAIL="$failing" run_up "$stack_id" --down
   assert "R66: with $failing failing, --down exits 1 and runs every later step" \
-    '[ "$status" = 1 ] && logged "rm -f $project-holder" && logged "volume rm $project-render" && [ "$(cat "$HOME/.wstack/stacks/index.json")" = "{}" ] && [ "$(plan_status)" = down ]'
+    '[ "$status" = 1 ] && logged "rm -f $project-holder" && logged "volume rm $project-render" && [ "$(cat "$HOME/.wstack/stacks/index.json")" = "$up_index" ] && [ "$(plan_status)" = down ]'
 done
 
 echo "== --forget (rulings R134 to R137)"
 hook_repo="$work_dir/hook-repo/.git"
 mkdir -p "$hook_repo/hooks"
 echo "# wstack pre-push hook" > "$hook_repo/hooks/pre-push"
+echo '{}' > "$HOME/.wstack/stacks/index.json"  # --down kept the entries of the earlier up (R160)
 for forget_id in forget-a-1 forget-b-2; do
   mkdir -p "$HOME/.wstack/stacks/$forget_id/runs"
   echo '{"status": "planned"}' > "$HOME/.wstack/stacks/$forget_id/plan.json"

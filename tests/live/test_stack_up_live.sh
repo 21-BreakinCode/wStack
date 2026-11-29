@@ -183,8 +183,8 @@ assert "--down removes the network" '! docker network inspect "$network" >/dev/n
 assert "--down removes the render volume and the holder" \
   '! docker volume inspect "$volume" >/dev/null 2>&1 && ! docker inspect "$holder" >/dev/null 2>&1'
 assert "--down leaves no container of the project" '[ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$project")" ]'
-assert "--down removes the index entries and keeps confirmed/" \
-  '[ "$(cat "$HOME/.wstack/stacks/index.json")" = "{}" ] && [ -n "$(ls "$state_dir/confirmed")" ]'
+assert "R160: --down keeps the index entries and confirmed/" \
+  'grep -qF "\"$stack_id\"" "$HOME/.wstack/stacks/index.json" && [ -n "$(ls "$state_dir/confirmed")" ]'
 assert "no output line holds the made-up rendered value" '! grep -qF "worker-a.acme.example" "$outputs"'
 images="$(docker images -q --filter "reference=$project-*")"
 [ -z "$images" ] || docker image rm -f $images >/dev/null
