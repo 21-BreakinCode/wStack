@@ -27,7 +27,7 @@ def _has_fixed_host_port(port) -> bool:
 def _host_ip(port) -> str:
     if isinstance(port, dict):
         return str(port.get("host_ip") or "")
-    parts = str(port).split("/")[0].split(":")
+    parts = str(port).split("/")[0].rsplit(":", 2)  # rsplit: an IPv6 address holds colons itself
     return parts[0] if len(parts) == 3 else ""
 
 

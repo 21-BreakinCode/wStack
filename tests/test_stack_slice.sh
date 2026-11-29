@@ -50,11 +50,16 @@ def errors(port):
     compose = {"services": {"api": {"build": ".", "ports": [port]}}}
     return len(lint(slice_dir, compose, stack_yaml, {"env-repo"}))
 cases = {"ip and host port": errors("127.0.0.1:8080:8000"), "long syntax": errors({"target": 8000, "published": 8080}),
-         "bare string": errors("8000"), "bare int": errors(8000), "ip, empty host port": errors("127.0.0.1::8000")}
+         "bare string": errors("8000"), "bare int": errors(8000), "ip, empty host port": errors("127.0.0.1::8000"),
+         "ipv6 short": errors("[::]::8000"), "ipv6 short with host port": errors("[::]:8000:8000"),
+         "ipv6 loopback short": errors("::1::8000"), "ipv6 long": errors({"target": 8000, "host_ip": "::"}),
+         "loopback long": errors({"target": 8000, "host_ip": "127.0.0.1"})}
 print(",".join(str(cases[key]) for key in ["ip and host port", "long syntax", "bare string", "bare int", "ip, empty host port"]))
+print(",".join(str(cases[key]) for key in ["ipv6 short", "ipv6 short with host port", "ipv6 loopback short", "ipv6 long", "loopback long"]))
 PY
 )"
-assert "port syntaxes: fixed fail, bare container ports pass" '[ "$(echo "$port_cases" | tail -1)" = "1,1,0,0,0" ]'
+assert "port syntaxes: fixed fail, bare container ports pass" '[ "$(echo "$port_cases" | sed -n 1p)" = "1,1,0,0,0" ]'
+assert "IPv6 host addresses fail, loopback long syntax passes (R163)" '[ "$(echo "$port_cases" | sed -n 2p)" = "1,1,1,1,0" ]'
 
 malformed="$(PYTHONPATH="$repo_root/scripts/stack" python3 - "$fixture_dir/vault/01Project/Acme/Services/worker-a/stack" <<'PY2'
 import sys
