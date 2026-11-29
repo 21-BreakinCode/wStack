@@ -1,6 +1,6 @@
 # Local stack: /build-stack and /run-stack
 
-Status: approved draft of 2026-11-28. The user answered every design decision through a relay session. Open decision 1 (feature file format) stays open, and the plan builds its option A. The builder check ran. The plan is `docs/superpowers/plans/2026-11-28-local-stack.md`. The build mode is subagent-driven.
+Status: built and released in wStack 0.13.0 (2026-11-29). Approved draft of 2026-11-28. The user answered every design decision through a relay session. Open decision 1 (feature file format) stays open, and the plan builds its option A. The builder check ran. The plan is `docs/superpowers/plans/2026-11-28-local-stack.md`. The build mode is subagent-driven.
 
 This repository is public. This spec uses made-up service names. The concrete services, scenarios, and prerequisites of the first rollout are in a private rollout plan in the vault, next to the root service's contract.
 
@@ -408,6 +408,8 @@ The hook timeout stays 10 s. The guard reads files and runs git only. It runs no
   <id>/
     plan.json                services, trees, edges, drift
     ports.json               host ports picked by Docker
+    built.json               tree ids of the last build
+    no-hook.txt              repositories that got no pre-push hook, with the reason
     substitutions.md         the current table
     confirmed/               tree-* and subs-* records
     stamp.json               last pass
