@@ -169,12 +169,14 @@ json.dump({"stack_id": stack_id, "status": status, "org": "Acme", "root": "examp
            "edges": [{"from": "example-service", "to": "worker-a", "class": "real"}]}, open(path, "w"))
 PY
 }
-write_built() {  # built.json as stack_up.py files writes it: the current tree id of each app (ruling R143)
+write_built() {  # built.json as stack_up.py files writes it: the current tree id of each app (ruling R143), and the
+  # sha256 of each slice compose.yml
   python3 -I - "$stack_dir" "$state_dir" <<'PY'
 import json, sys
 sys.path.insert(0, sys.argv[1])
-from stack_coverage import current_tree_ids
-json.dump(current_tree_ids(json.load(open(f"{sys.argv[2]}/plan.json"))), open(f"{sys.argv[2]}/built.json", "w"))
+from stack_coverage import COMPOSE_KEY, compose_hashes, current_tree_ids
+plan = json.load(open(f"{sys.argv[2]}/plan.json"))
+json.dump({**current_tree_ids(plan), COMPOSE_KEY: compose_hashes(plan)}, open(f"{sys.argv[2]}/built.json", "w"))
 PY
 }
 commit_in() {  # <app> <git commit arguments>...

@@ -2,6 +2,7 @@
 """Edge coverage, repository scope, tree id, and the pass stamp of a stack run."""
 from __future__ import annotations
 
+import hashlib
 import os
 import subprocess
 import sys
@@ -82,6 +83,18 @@ def current_tree_ids(plan: dict) -> dict:
     env_repo = plan.get("env_repo") or {}
     owners = {**(plan.get("services") or {}), **({env_repo["app"]: env_repo} if env_repo.get("app") else {})}
     return {app: _tree_id_or_none((owner or {}).get("chosen_tree")) for app, owner in sorted(owners.items())}
+
+
+COMPOSE_KEY = "compose_sha256"  # the built.json key beside the tree ids; readers of a tree id use .get(app)
+
+
+def compose_hashes(plan: dict) -> dict:
+    """{app: sha256 hex of its slice compose.yml, or None without one}. A compose.yml edit changes what runs, but
+    no tree id."""
+    paths = {app: os.path.join(str((service or {}).get("slice_dir") or ""), "compose.yml")
+             for app, service in sorted((plan.get("services") or {}).items())}
+    return {app: hashlib.sha256(Path(path).read_bytes()).hexdigest() if os.path.isfile(path) else None
+            for app, path in paths.items()}
 
 
 def write_stamp(stack_id: str, plan: dict, scopes: dict, tree_ids=None) -> None:
