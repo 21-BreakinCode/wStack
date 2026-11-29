@@ -390,6 +390,10 @@ assert skips({"Cmd": None}, stale) is None and skips({}, stale) is None
 assert skips(shell, {**stale, "labels": {"wstack.cmd": "own"}}) is None
 assert skips(shell, {**stale, "labels": ["wstack.app=worker-a", "wstack.cmd=own"]}) is None
 assert skips(shell, {**stale, "labels": {"wstack.cmd": "image"}}) is not None
+gunicorn = {"Cmd": ["/bin/sh", "-c", "gunicorn 'app.main:create_app()' -w 1 -b 0.0.0.0:80"]}
+assert skips(gunicorn, {"command": ["gunicorn", "app.main:create_app()", "-w", "1", "-b", "0.0.0.0:80"]}) is None
+assert skips(gunicorn, {"command": ["gunicorn", "app.main:create_app()", "-w", "4"]}) is not None
+assert skips(gunicorn, {"command": ["sh", "-c", "echo 'open quote"]}) is not None
 PY
 assert "the comparison: shell-form and exec-form CMD, whitespace runs, entrypoint, no CMD" \
   'python3 "$work_dir/lint_unit.py" "$scripts/stack"'

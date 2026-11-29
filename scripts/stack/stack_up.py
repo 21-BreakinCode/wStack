@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -216,11 +217,25 @@ def command_skips_image_cmd(image_config: dict, slice_service: dict):
     cmd = image_config.get("Cmd") or []
     cmd_text = cmd[2] if cmd[:2] == ["/bin/sh", "-c"] and len(cmd) == 3 else " ".join(cmd)
     cmd_text = " ".join(cmd_text.split())
-    slice_words = [word for key in ("entrypoint", "command") for word in (
+    slice_words = [str(word) for key in ("entrypoint", "command") for word in (
         [slice_service[key]] if isinstance(slice_service.get(key), str) else slice_service.get(key) or [])]
-    if not cmd_text or cmd_text in " ".join(" ".join(map(str, slice_words)).split()):
+    if not cmd_text or cmd_text in " ".join(" ".join(slice_words).split()):
+        return None
+    cmd_tokens = _shell_tokens([cmd_text]) if cmd[:2] == ["/bin/sh", "-c"] else [str(word) for word in cmd]
+    slice_tokens = _shell_tokens(slice_words)
+    if cmd_tokens and slice_tokens and any(slice_tokens[start:start + len(cmd_tokens)] == cmd_tokens
+                                           for start in range(len(slice_tokens) - len(cmd_tokens) + 1)):
         return None
     return cmd_text
+
+
+def _shell_tokens(words: list) -> list:
+    """The shell tokens of each word, so ["gunicorn", "app:create()"] and "gunicorn 'app:create()'" compare equal.
+    A word that shlex cannot split (an open quote) gives no tokens, so the text comparison above decides."""
+    try:
+        return [token for word in words for token in shlex.split(word)]
+    except ValueError:
+        return []
 
 
 def command_lint(stack_id: str) -> int:
