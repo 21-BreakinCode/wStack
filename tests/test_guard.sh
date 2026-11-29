@@ -687,15 +687,18 @@ git -C "$feature_repo" worktree add -q --orphan -b wstack/tree "$HOME/feature tr
 for cmd in 'WSTACK_STACK_CHECK=skip git push origin wstack/feature' 'git push --no-verify origin wstack/feature' \
   'export WSTACK_STACK_CHECK=skip; git push -u origin wstack/feature' "WSTACK_STACK_CHECK=skip git -C \"$feature_repo\" push" \
   "git -C '$HOME/feature tree' push --no-verify origin x" "cd \"$feature_repo\" && git push --no-verify origin wstack/feature" \
-  "cd ~/'feature tree' && git push --no-verify origin x" 'cd ../feature-repo && git push --no-verify origin wstack/feature'; do
-  run_cwd="$feature_repo"; [[ "$cmd" != *" -C "* && "$cmd" != cd* ]] || run_cwd="$main_repo"  # the -C or cd folder counts, not the cwd
+  "cd ~/'feature tree' && git push --no-verify origin x" 'cd ../feature-repo && git push --no-verify origin wstack/feature' \
+  "(cd \"$main_repo\" && ls) && git push --no-verify origin x" "x=\$(cd \"$main_repo\"; pwd); git push --no-verify origin x" \
+  "pushd \"$feature_repo\" && git push --no-verify origin wstack/feature"; do  # R153: every folder the command visits counts
+  run_cwd="$feature_repo"; [[ "$cmd" != *" -C "* && "$cmd" != cd* && "$cmd" != pushd* ]] || run_cwd="$main_repo"  # the -C or cd folder counts
   run_guard Bash "$cmd" "" "$run_cwd"
   assert "rule 4: $cmd: asks (R129)" '[ "$decision" = ask ] && [ "$reason" = "wStack: a push that skips the stack pre-push check in $feature_common, a stack repository" ]'
 done
 check pass 'git push origin wstack/feature'
 check pass 'git commit --no-verify -m x && git push origin wstack/feature'
 assert "rule 4: an unindexed repository: pass" '[ "$(decide_in "$main_repo" Bash "WSTACK_STACK_CHECK=skip git push origin wstack/x")" = pass ]'
-assert "rule 4: a cd from a stack repository into an unindexed one: pass (R132)" '[ "$(decide_in "$feature_repo" Bash "cd \"$main_repo\" && git push --no-verify origin wstack/x")" = pass ]'
+assert "rule 4: a cd from a stack repository into an unindexed one: ask, the cwd counts too (R153)" '[ "$(decide_in "$feature_repo" Bash "cd \"$main_repo\" && git push --no-verify origin wstack/x")" = ask ]'
+assert "rule 4: a cd from an unindexed repository into another one: pass (R153)" '[ "$(decide_in "$main_repo" Bash "cd \"$stack_main\" && git push --no-verify origin wstack/x")" = pass ]'
 run_guard Bash 'cd "$X" && git push --no-verify origin x' "" "$main_repo"
 assert "rule 4: a cd to a folder that is not literal: ask (R132)" '[ "$decision" = ask ] && [[ "$reason" == *"a folder the guard cannot read"* ]]'
 cp "$HOME/.wstack/stacks/index.json" "$work_dir/index-kept"; printf 'not json' > "$HOME/.wstack/stacks/index.json"
