@@ -23,6 +23,10 @@ from stack_tpl import (BLOCK_KEYWORDS, LIST_SUFFIX, RANGE_FIELD, VAULT_MARKER_PR
 USAGE = """usage: stack_render.py prepare <plan.json> <work dir>
        stack_render.py write <work dir> <render dir> <keys file> [<static keys file>]"""
 MIN_SECRET_LENGTH = 8  # a shorter value cannot be redacted safely by value
+# The fields of a GCP service-account key that Google publishes the same for every key. They are not secret, and the
+# report shows some of them (the deny list holds googleapis.com), so secrets.list leaves them out. client_x509_cert_url
+# names the key's client email, so it stays a secret form.
+GCP_PUBLIC_FIELDS = ("type", "universe_domain", "auth_uri", "token_uri", "auth_provider_x509_cert_url")
 STRING_LITERAL = re.compile(r'"(?:[^"\\\n]|\\.)*"|`[^`]*`|\'(?:[^\'\\\n]|\\.)*\'')
 LEFT_TRIM = re.compile(r"-[ \t\r\n]")
 RIGHT_TRIM = re.compile(r"[ \t\r\n]-\Z")
@@ -361,6 +365,27 @@ def _vault_values(value_list: dict) -> list:
                            for text in _json_texts(data or {}) if text not in field_texts]
 
 
+def _gcp_public_texts(value) -> set:
+    """The texts of GCP_PUBLIC_FIELDS in each service-account key inside value: a map, a list, or a JSON string."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return set()
+    children = value.values() if isinstance(value, dict) else value if isinstance(value, list) else []
+    own = {value[field] for field in GCP_PUBLIC_FIELDS if isinstance(value.get(field), str)} \
+        if isinstance(value, dict) and value.get("type") == "service_account" else set()
+    return own.union(*(_gcp_public_texts(child) for child in children))
+
+
+def secret_list_lines(value_list: dict) -> set:
+    """The secrets.list lines "<ref><TAB><form>" of one app's value list: each form of each Vault value of 8 or more
+    characters, except the public fields of a service-account key."""
+    public = _gcp_public_texts(value_list)
+    return {f"{ref}\t{form}\n" for ref, value in _vault_values(value_list)
+            if len(value) >= MIN_SECRET_LENGTH and value not in public for form in secret_forms(value)}
+
+
 def _vault_ref(text: str, vault_values: list):
     """The ref of the Vault value that text is, else of the longest redactable Vault value that text holds."""
     exact = [ref for ref, value in vault_values if text and value == text]
@@ -491,7 +516,7 @@ def write(work_dir: str, render_dir: str, keys_path: str, static_keys_path: str 
         all_keys[app] = dict(_redacted_keys(keys, redactable),
                              short_secret_fields=sorted(ref for ref, value in vault_values if len(value) < MIN_SECRET_LENGTH),
                              vault_paths=sorted(value_list))
-        secret_lines |= {f"{ref}\t{form}\n" for ref, value in redactable for form in secret_forms(value)}
+        secret_lines |= secret_list_lines(value_list)
     descriptor = os.open(os.path.join(render_dir, "secrets.list"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
         handle.write("".join(sorted(secret_lines)))

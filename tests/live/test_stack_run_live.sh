@@ -5,8 +5,9 @@
 # failure scenario for that edge, and a scenario on the stub edge worker-a -> legacy-d that is not runnable. The
 # runs: one failing scenario added (exit 1, no stamp), the feature file alone (exit 0, stamp, report.html), and one
 # scenario through --feature and --scenario (exit 1 on the coverage gap, stamp unchanged), and stack.run jobs of
-# worker-a (one exits 3, one times out, one is refused). No output line and no
-# bundle file may hold the secret. Uses a temp HOME and made-up git trees. Every name starts with wstack-test-run-.
+# worker-a (one exits 3, one times out, one is refused), and a secret in a scenario header (redacted in report.md and
+# results.json, the bundle kept). The deny list holds googleapis.com, which secrets.list also holds as a made-up
+# universe_domain: the deny row stays as written. No output line and no bundle file may hold the secret. Uses a temp HOME and made-up git trees. Every name starts with wstack-test-run-.
 set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$repo_root/tests/_assert.sh"
@@ -68,6 +69,9 @@ import sys
 sys.path.insert(0, sys.argv[1])
 from stack_render import secret_forms
 print("".join(f"vault:secret/worker-a#token\t{form}\n" for form in sorted(secret_forms(sys.argv[2]))), end="")
+# the universe_domain of a service-account key, as a render made before GCP_PUBLIC_FIELDS listed it
+print("".join(f"vault:secret/worker-a#universe_domain\t{form}\n" for form in sorted(secret_forms("googleapis.com"))),
+      end="")
 PY
 docker volume create --driver local --opt type=tmpfs --opt device=tmpfs "${labels[@]}" "$volume" >/dev/null
 docker run -d --name "$holder" "${labels[@]}" -v "$volume:/render:ro" --entrypoint sleep "$tools_image" infinity >/dev/null
@@ -80,7 +84,7 @@ org_dir="$work_dir/vault/01Project/Acme"
 state_dir="$HOME/.wstack/stacks/$stack_id"
 features="$org_dir/Services/example-service/stack/features"
 mkdir -p "$state_dir" "$features"
-: > "$org_dir/stack-deny.txt"
+echo googleapis.com > "$org_dir/stack-deny.txt"  # a deny row that equals a Vault value: public text
 for app in example-service worker-a; do
   tree="$work_dir/trees/$app"
   mkdir -p "$tree" "$org_dir/Services/$app/stack"
@@ -366,14 +370,17 @@ assert "the worker-a service still runs after its jobs" \
 rm "$features/zz_jobs.py"
 assert "the recorder listens again after the collect" wait_for_recorder
 
-echo "== run 4: a secret in a scenario header reaches only the report files (ruling R140)"
+assert "a deny row that equals a Vault value stays in report.md as written, and the bundle is kept" \
+  'grep -qF "googleapis.com" "$bundle/report.md" && ! grep -qF "#universe_domain]" "$bundle/report.md"'
+
+echo "== run 4: a secret in a scenario header is redacted in the report files (ruling R140)"
 # printf: the secret goes into the file text, not into this test's command lines
 printf '%s\n' 'def leaky_header():' '    """' "    Given: the made-up value $secret" '    When:  nothing happens' \
   '    Then:  nothing changes' '    Edges: example-service -> worker-a' '    Kind:  happy' '    """' > "$features/zz_leak.py"
 leak_bundle="$work_dir/bundle-leak"
 run bash "$run_sh" "$stack_id" --bundle "$leak_bundle"
-assert "R140, R159: the scan after the report files deletes the bundle, exits 1, and the failed full run removes the stamp" \
-  '[ "$status" = 1 ] && [ ! -e "$leak_bundle" ] && [ -z "$(stamp_text)" ] && [[ "$out" == *"stack-run: the scan exited 1: the bundle is deleted"* ]] && [[ "$out" == *"stamp removed: the last full run did not pass"* ]]'
+assert "R140: report.md and results.json went through the redact step: the label in place of the secret, a clean scan, and the bundle kept" \
+  '[ "$status" = 0 ] && [ -s "$leak_bundle/report.html" ] && grep -qF "the made-up value $label" "$leak_bundle/report.md" && grep -qF "the made-up value $label" "$leak_bundle/results.json" && ! grep -rqF "$secret" "$leak_bundle"'
 rm "$features/zz_leak.py"
 
 echo "== run 5: an edit after up (rulings R138, R143, R150)"
