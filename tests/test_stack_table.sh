@@ -297,8 +297,8 @@ file_sha="$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[
 assert "write prints the file sha256 and the file path" '[ "$status" = 0 ] && [ "$write_out" = "$file_sha $subs" ]'
 table sha "$stack_id"
 assert "sha prints the same sha256 as write" '[ "$status" = 0 ] && [ "$out" = "$file_sha" ]'
-assert "the file starts with the table hash line, a blank line, and the header" \
-  '[[ "$(sed -n 1p "$subs")" =~ ^Table\ hash:\ [0-9a-f]{64}$ ]] && [ -z "$(sed -n 2p "$subs")" ] && [ "$(sed -n 3p "$subs")" = "| service | remote resource | status | local substitute | known gaps |" ]'
+assert "the file starts with the inputs hash line, a blank line, and the header" \
+  '[[ "$(sed -n 1p "$subs")" =~ ^Inputs\ hash:\ [0-9a-f]{64}$ ]] && [ -z "$(sed -n 2p "$subs")" ] && [ "$(sed -n 3p "$subs")" = "| service | remote resource | status | local substitute | known gaps |" ]'
 assert "the deny list comes from stack-deny.txt in the org folder, without comments or blank lines" \
   'grep -qxF "| (all) | api.acme.example | blocked | resolver NXDOMAIN |  |" "$subs" && [ "$(grep -c "| blocked |" "$subs")" = 1 ]'
 assert "the Vault paths come from the refs and short secret fields of the keys file" \
@@ -315,8 +315,11 @@ static_before="$(hash_line --static)"
 write_keys "$state/keys-static.json" NEW_STATIC_KEY
 assert "hash input 7: keys-static.json changes the static table hash, and not the full table hash" \
   '[ "$(hash_line --static)" != "$static_before" ] && [ "$(hash_line)" = "$full_before" ]'
+static_before="$(hash_line --static)"
 write_keys "$state/keys.json" NEW_RENDERED_KEY
 assert "hash input 8: keys.json changes the full table hash" '[ "$(hash_line)" != "$full_before" ]'
+assert "keys.json from an earlier full render does not feed the static table hash" \
+  '[ "$(hash_line --static)" = "$static_before" ]'
 # A values template block that reads a Vault path whose value reaches no key: the render lists it in vault_paths.
 full_before="$(hash_line)"
 python3 -c 'import json, sys

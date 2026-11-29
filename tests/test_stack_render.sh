@@ -535,6 +535,15 @@ HOME="$fake_home" bash "$repo_root/scripts/stack-confirm-subs.sh" worker-a-0000a
 real_render
 assert "R149: with the static table approved, the real render goes on to Docker" \
   '[ "$real_status" = 1 ] && [ "$real_out" = "stack-render: docker error: volume create" ] && grep -q "^volume create" "$docker_log"'
+# The reported case: stack-build wrote and approved the static table, then a slice of the stack changed (a second
+# session edited it) before this check hashed the sources again.
+worker_slice="$work_dir/slices/worker-a/stack.yaml"
+cp "$worker_slice" "$work_dir/worker-a-stack.yaml.good"
+printf '%s\n' 'gaps:' '  autoscaling: one replica only' >> "$worker_slice"
+real_render
+assert "a slice change after the static approval exits 3, says the table changed, and makes no Docker call" \
+  '[ "$real_status" = 3 ] && [ "$real_out" = "stack-render: the static table of stack worker-a-0000aaaa changed after its approval: a slice, a tree, or keys-static.json changed. Run stack-build.sh again" ] && [ ! -s "$docker_log" ]'
+cp "$work_dir/worker-a-stack.yaml.good" "$worker_slice"
 
 echo "== a render step failure prints the tool error line in static mode only"
 cat > "$fake_bin/docker" <<'SH'

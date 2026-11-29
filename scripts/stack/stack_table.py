@@ -309,7 +309,8 @@ def _stub_hashes(slices: dict) -> dict:
 
 
 def table_text(stack_id: str, static: bool) -> str:
-    """The text of substitutions.md: the table hash line, a blank line, and the table (ruling R28)."""
+    """The text of substitutions.md: the inputs hash line, a blank line, and the table (ruling R28). The inputs hash
+    is table_hash. The approval hash is the sha256 of this whole text, so the two never match."""
     if not STACK_ID.fullmatch(stack_id):
         raise BadCall(f"bad stack id: {stack_id}")
     folder = str(state_dir(stack_id))
@@ -323,7 +324,7 @@ def table_text(stack_id: str, static: bool) -> str:
     deny_list, vault_paths = _deny_list(plan, slices), _vault_paths(keys)
     rows = build_rows(plan, keys, slices, catalog, deny_list, vault_paths, infra_images)
     digest = table_hash(plan, slices, keys, catalog, deny_list, vault_paths, infra_images, _stub_hashes(slices))
-    return f"Table hash: {digest}\n\n{render_md(rows)}"
+    return f"Inputs hash: {digest}\n\n{render_md(rows)}"
 
 
 def _text_sha(text: str) -> str:

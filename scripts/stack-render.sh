@@ -30,9 +30,18 @@ if [ "$mode" = real ]; then
   [ -n "${VAULT_ADDR:-}" ] || bad_call "VAULT_ADDR is not set"
   [ -s "$token_file" ] || bad_call "$token_file is missing or empty"
   # Ruling R149: the user approved the static table, whose Vault row names each path, before any Vault read.
-  static_sha="$(python3 "$stack_dir/stack_table.py" sha "$stack_id" --static)" \
-    && python3 "$stack_dir/stack_records.py" subs-approved "$stack_id" "$static_sha" \
-    || { echo "stack-render: the static table of stack $stack_id is not approved: run stack-build.sh"; exit 3; }
+  # The table hashes the live slices, trees, and keys-static.json, so an edit after stack-build wrote it fails here.
+  if ! static_sha="$(python3 "$stack_dir/stack_table.py" sha "$stack_id" --static)" \
+    || ! python3 "$stack_dir/stack_records.py" subs-approved "$stack_id" "$static_sha"; then
+    written_sha="$(shasum -a 256 "$state_dir/substitutions.md" 2>/dev/null || true)"
+    if python3 "$stack_dir/stack_records.py" subs-approved "$stack_id" "${written_sha%% *}"; then
+      echo "stack-render: the static table of stack $stack_id changed after its approval: a slice, a tree, or" \
+        "keys-static.json changed. Run stack-build.sh again"
+    else
+      echo "stack-render: the static table of stack $stack_id is not approved: run stack-build.sh"
+    fi
+    exit 3
+  fi
 fi
 docker info >/dev/null 2>&1 || bad_call "Docker is not running"
 
