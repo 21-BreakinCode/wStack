@@ -24,6 +24,9 @@ assert "a folder exits 2" 'rc=0; bash "$script" "$work" >/dev/null 2>&1 || rc=$?
 printf '## Verification plan\n- allowed skip: page cases: no browser in CI\n- check: x\n## Other\n- allowed skip: other cases: not here\n' >"$work/spec.md"
 assert "--spec drops an allowed skip" 'printf "SKIP page cases: x\n" >"$log"; bash "$script" "$log" --spec "$work/spec.md" >"$out" && [ ! -s "$out" ]'
 assert "--spec keeps a skip that is not allowed" 'printf "SKIP page cases: x\nSKIP db cases\n" >"$log"; ! bash "$script" "$log" --spec "$work/spec.md" >"$out" && grep -q "db cases" "$out" && ! grep -q "page cases" "$out"'
+assert "RK7c: --spec drops an allowed skip whose text starts the log line" 'printf "page cases skipped (no browser)\n" >"$log"; bash "$script" "$log" --spec "$work/spec.md" >"$out" && [ ! -s "$out" ]'
+assert "RK7c: confirmation.md and templates/spec.md teach the allowed skip form" \
+  'grep -qF "\`- allowed skip: <text that the skip line holds>: <reason>\`" "$repo_root/skills/start-task/references/confirmation.md" && grep -qF "\"- allowed skip: <text that the skip line holds>: <reason>\"" "$repo_root/templates/spec.md"'
 assert "--spec ignores an allowed skip outside the plan" 'printf "SKIP other cases\n" >"$log"; ! bash "$script" "$log" --spec "$work/spec.md" >/dev/null'
 assert "a missing --spec file exits 2" 'printf "SKIP x\n" >"$log"; bash "$script" "$log" --spec "$work/none.md" >/dev/null 2>&1; [ $? -eq 2 ]'
 printf '## Verification plan\n- allowed skip: no reason cases\n- allowed skip: blank reason cases:   \n- allowed skip: empty reason cases:\n' >"$work/noreason.md"
