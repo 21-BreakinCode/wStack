@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.13.2 - 2026-11-29
+
+- **fix:** A Secret file whose key ends in `.yml`, `.yaml`, or `.json` gives one gate key per leaf, like a ConfigMap file. Other Secret files stay one key.
+- **fix:** Container env in a StatefulSet, DaemonSet, Job, or CronJob goes through the key gate and into the env file. Before, only a Deployment's env did.
+- **fix:** A values template can loop over a Vault list field and read nested Vault fields such as `.Data.data.mongo.uri`. The static render seeds lists and nested maps. A short item from Vault stays a Vault key, so it needs `swap` or `allow_real`.
+- **fix:** An env var with `valueFrom.secretKeyRef` or `valueFrom.configMapKeyRef` gets its value from the chart's Secret or ConfigMap.
+- **fix:** `Edges: none` is a complete feature header, for a stack of one app. A run with no real edge says that it proved no cross-service call.
+- **feat:** `outside:` in the root slice's `stack.yaml` keeps neighbors out of the stack. Their edges become stub edges and outside edges.
+- **feat:** If exactly one env repo tree is clean and at `origin/<branch>` on `origin/HEAD`, the build picks it with no question.
+- **feat:** If a slice command or entrypoint does not hold the image CMD, `stack-up` prints a warning.
+- **fix:** A slice folder with neither `stack.yaml` nor `compose.yml` counts as no slice.
+
 ## 0.13.1 - 2026-11-29
 
 - **docs:** `skills/build-stack/slice.md` explains how to write a stack slice: the layout, the `stack.yaml` keys, how the containers read the rendered configuration, stubs, features, and the org deny list. `/wstack:build-stack` names it when a slice is missing or fails the lint.
