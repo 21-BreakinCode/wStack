@@ -15,6 +15,11 @@ assert "good scope has 2 scenarios" '[ "$(echo "$good" | query "len(d)")" = "2" 
 assert "good scope scenarios are complete" '[ "$(echo "$good" | query "all(s[\"complete\"] for s in d)")" = "true" ]'
 assert "good scope edges" '[ "$(echo "$good" | query "d[0][\"edges\"]")" = "[[\"example-service\", \"worker-a\"]]" ]'
 
+no_edges="$(headers no-edges.py)"
+assert "Edges: none is a complete header with no edge" \
+  '[ "$(echo "$no_edges" | query "[d[0][\"complete\"], d[0][\"edges\"]]")" = "[true, []]" ]'
+assert "Edges: none with more text is not complete" '[ "$(echo "$no_edges" | query "d[1][\"complete\"]")" = "false" ]'
+
 partial="$(headers partial-header.py)"
 assert "partial header is not complete" '[ "$(echo "$partial" | query "d[0][\"complete\"]")" = "false" ]'
 

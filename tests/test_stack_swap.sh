@@ -85,6 +85,17 @@ check("a [vault: group is an error line",
       lambda: f"example-service: {vault_group}: bucket: a swapped key name holds a Vault value" in result["errors"]
       and not any(vault_group in group or "[vault:" in path for group, path in planned))
 check("exactly 3 error lines", lambda: len(result["errors"]) == 3)
+cdn_keys = {"worker-a": {"files": {}, "env": {"PUBLIC_HOST": literal}}}
+cdn_stack = {"keys": {"env": {"PUBLIC_HOST": {"swap": "https://${WSTACK_CDN_HOST}/"}}}}
+cdn_slices = dict(slices, **{"worker-a": dict(slices["worker-a"], stack=dict(cdn_stack, cdn={"bucket": "example-bucket"}))})
+no_cdn_slices = dict(slices, **{"worker-a": dict(slices["worker-a"], stack=cdn_stack)})
+ports = recorder_ports(plan["edges"], slices)
+check("${WSTACK_CDN_HOST} expands to the cdn host when a slice declares cdn",
+      lambda: swap_plan(plan, cdn_keys, cdn_slices, ports)["swaps"]["worker-a"]
+      == [{"group": "env", "path": "PUBLIC_HOST", "value": "https://cdn/"}])
+check("${WSTACK_CDN_HOST} is an unknown variable when no slice declares cdn",
+      lambda: swap_plan(plan, cdn_keys, no_cdn_slices, ports)["errors"]
+      == ["worker-a: env: PUBLIC_HOST: unknown variable WSTACK_CDN_HOST"])
 
 print("== apply_swaps")
 render = os.path.join(work_dir, "render")

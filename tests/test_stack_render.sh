@@ -68,10 +68,10 @@ assert "render.values become a nested override file" \
 assert "an app without render.values gets an empty override file" '[ "$(cat "$prep/worker-b/overrides.json")" = "{}" ]'
 assert "value list reads every path of the app as a whole map" \
   'grep -qF "\"secret/acme/chat\": {{ with secret \"secret/acme/chat\" }}{{ .Data.data | toJSON }}" "$prep/worker-a/value-list.tpl" && grep -qF "secret/acme/worker-a/storage" "$prep/worker-a/value-list.tpl"'
-assert "seed puts each field marker as its placeholder" \
-  'grep -qF "vault kv put secret/acme/worker-a/storage '"'"'bucket=vault:secret/acme/worker-a/storage#bucket'"'"' '"'"'project=vault:secret/acme/worker-a/storage#project'"'"'" "$prep/seed.sh"'
+assert "seed puts each field marker as its placeholder, as JSON on stdin" \
+  'grep -qF "{\"bucket\": \"vault:secret/acme/worker-a/storage#bucket\", \"project\": \"vault:secret/acme/worker-a/storage#project\"}'"'"' | vault kv put secret/acme/worker-a/storage - >/dev/null" "$prep/seed.sh"'
 assert "seed merges the fields of a path read by two apps into one put" \
-  '[ "$(grep -c "kv put secret/acme/chat " "$prep/seed.sh")" = 1 ] && grep -qF "'"'"'token=vault:secret/acme/chat#token'"'"' '"'"'webhook=vault:secret/acme/chat#webhook'"'"'" "$prep/seed.sh"'
+  '[ "$(grep -c "kv put secret/acme/chat " "$prep/seed.sh")" = 1 ] && grep -qF "{\"token\": \"vault:secret/acme/chat#token\", \"webhook\": \"vault:secret/acme/chat#webhook\"}" "$prep/seed.sh"'
 
 echo "== prepare refuses a bad slice with exit 2 and a clear line"
 # prepare_fails <label> <expected stderr text> <plan env tree>: worker-a uses $bad_stack
@@ -162,10 +162,18 @@ bad_template "the bare dot in a with secret block is refused" "$only_kv2" \
   'x: {{ with secret (print "kv1/acme/one") }}{{ . | toJSON }}{{ end }}'
 bad_template "range .Data.data is refused" "$only_kv2" \
   'x: {{ with secret (print "secret/acme/one") }}{{ range .Data.data }}{{ . }}{{ end }}{{ end }}'
+bad_template "the bare dot in the else branch of a range over a field is refused" "$only_kv2" \
+  'x: {{ with secret (print "secret/acme/one") }}{{ range .Data.data.ids }}{{ . }}{{ else }}{{ . }}{{ end }}{{ end }}'
+bad_template "a field of an item of a range over a field is refused" "$only_kv2" \
+  'x: {{ with secret (print "secret/acme/one") }}{{ range .Data.data.ids }}{{ .name }}{{ end }}{{ end }}'
+bad_template "a range over a field not directly inside the with secret block is refused" "$only_kv2" \
+  'x: {{ with secret (print "secret/acme/one") }}{{ if true }}{{ range .Data.data.ids }}{{ . }}{{ end }}{{ end }}{{ end }}'
 bad_template ".Data alone is refused" "$only_kv2" \
   'x: {{ with secret (print "secret/acme/one") }}{{ .Data }}{{ end }}'
-bad_template "a field below .Data.data.<field> is refused" "$only_kv2" \
-  'x: {{ with secret (print "secret/acme/one") }}{{ .Data.data.cfg.password }}{{ end }}'
+bad_template "a nested read outside a with secret block is refused" 'no render.data for .Data.data.cfg.password' \
+  'x: {{ .Data.data.cfg.password }}'
+bad_template "a nested \$.Data read is refused" "$only_kv2" \
+  'x: {{ with secret (print "secret/acme/one") }}{{ $.Data.data.cfg.password }}{{ end }}'
 bad_template "\$.Data is refused" "$only_kv2" \
   'x: {{ with secret (print "secret/acme/one") }}{{ $.Data.data.x }}{{ end }}'
 # whole_map_passes <label> <template line>: prepare exits 0 when worker-a also maps toJson to sprig_toJson
@@ -181,6 +189,23 @@ whole_map_passes "a whole-map read .Data.data | toJson passes" \
   'x: {{ with secret (print "secret/acme/one") }}{{ .Data.data | toJson }}{{ end }}'
 whole_map_passes "a whole-map read .Data.data | toJson | b64enc passes" \
   'x: {{ with secret (print "secret/acme/one") }}{{ .Data.data | toJson | b64enc }}{{ end }}'
+whole_map_passes "a range over a list field with a bare dot item passes" \
+  "$(printf '%s\n' 'ids:' '  {{- with secret (print "secret/acme/worker-a/blocklist") }}' '  {{- range .Data.data.product_ids }}' \
+    '  - "{{ . }}"' '  {{- end }}' '  {{- end }}')"
+list_prep="$work_dir/list-prep"
+python3 "$render_py" prepare "$work_dir/whole-plan.json" "$list_prep" >/dev/null
+assert "seed gives a range field a list of one field marker" \
+  'grep -qF "{\"product_ids\": [\"vault:secret/acme/worker-a/blocklist#product_ids\"]}" "$list_prep/seed.sh"'
+whole_map_passes "a nested read .Data.data.<a>.<b> passes" \
+  'x: {{ with secret (print "secret/acme/worker-a/db") }}{{ .Data.data.mongo.uri }}{{ .Data.data.mongo.pool.size }}{{ end }}'
+nested_prep="$work_dir/nested-prep"
+python3 "$render_py" prepare "$work_dir/whole-plan.json" "$nested_prep" >/dev/null
+assert "seed gives a nested field a nested map with the marker vault:<path>#<dotted name>" \
+  'grep -qF "{\"mongo\": {\"uri\": \"vault:secret/acme/worker-a/db#mongo.uri\", \"pool\": {\"size\": \"vault:secret/acme/worker-a/db#mongo.pool.size\"}}}" "$nested_prep/seed.sh"'
+seed_of() { python3 -I -c 'import json, sys; sys.path.insert(0, sys.argv[1]); from stack_render import seed_script
+print(seed_script({"p/a": json.loads(sys.argv[2])}).splitlines()[1])' "$repo_root/scripts/stack" "$1"; }
+assert "seed: a map wins over a string and a list wins over a string, in either order" \
+  '[ "$(seed_of "[\"m\", \"m.u\", \"i[]\", \"i\", \"j\", \"j[]\"]")" = "printf '"'"'%s'"'"' '"'"'{\"m\": {\"u\": \"vault:p/a#m.u\"}, \"i\": [\"vault:p/a#i\"], \"j\": [\"vault:p/a#j\"]}'"'"' | vault kv put p/a - >/dev/null" ]'
 # rename_fails <target>: render.functions maps readIt to <target>
 rename_fails() {
   printf '%s\n' 'x: {{ with readIt (print "secret/acme/one") }}{{ .Data.data.x }}{{ end }}' > "$env_tree/packages/worker-a/bad.tpl"
@@ -200,16 +225,17 @@ cert_line_one="cert-one-$(random_hex)"
 cert_line_two="cert-two-$(random_hex)"
 object_leaf="object-leaf-$(random_hex)"
 string_leaf="string-leaf-$(random_hex)"
+list_item="list-item-$(random_hex)"
 render_dir="$work_dir/render"
 cron_token="made-up-cron-$(random_hex)"
 mkdir -p "$render_dir/.work/worker-a" "$render_dir/.work/worker-b" "$work_dir/write-in"
 printf 'worker-a\tpackages/worker-a\nworker-b\tpackages/worker-b\n' > "$work_dir/write-in/apps.tsv"
-# worker-b reads one Vault path, and its value reaches only a CronJob env, so no key holds it.
+# worker-b reads one Vault path, and its value reaches only an initContainer env, so no key holds it.
 # Its chart renders no ConfigMap and no Secret: its only key is a literal Deployment env var.
 python3 -c 'import json, sys
 out, cron_token = sys.argv[1:3]
 cron_job = {"kind": "CronJob", "metadata": {"name": "nightly"}, "spec": {"jobTemplate": {"spec": {"template": {"spec": {
-    "containers": [{"name": "job", "env": [{"name": "TOKEN", "value": cron_token}]}]}}}}}}
+    "initContainers": [{"name": "job", "env": [{"name": "TOKEN", "value": cron_token}]}]}}}}}}
 deployment = {"kind": "Deployment", "metadata": {"name": "worker"}, "spec": {"template": {"spec": {
     "containers": [{"name": "worker", "env": [{"name": "LOG_LEVEL", "value": "info"}]}]}}}}
 for name, data in (("manifests.raw.json", [deployment, cron_job]), ("manifests.json", [deployment, cron_job]),
@@ -217,22 +243,28 @@ for name, data in (("manifests.raw.json", [deployment, cron_job]), ("manifests.j
     json.dump(data, open(f"{out}/{name}", "w"))' "$render_dir/.work/worker-b" "$cron_token"
 # Raw and parsed manifests as the yq step writes them, and the value list as consul-template writes it.
 python3 - "$render_dir/.work/worker-a" "$bucket_value" "$token_value" "$cert_line_one" "$cert_line_two" \
-  "$object_leaf" "$string_leaf" <<'PY'
+  "$object_leaf" "$string_leaf" "$list_item" <<'PY'
 import base64, json, sys
-out, bucket, token, cert_one, cert_two, object_leaf, string_leaf = sys.argv[1:8]
+out, bucket, token, cert_one, cert_two, object_leaf, string_leaf, list_item = sys.argv[1:9]
 config_text = f"storage:\n  bucket: {bucket}\n  project: p-1\n  {bucket}: keyed\n  dsn: postgres://u:{token}@db/x\narchive:\n  bucket: acme-archive-dev\n"
 config_map = {"storage": {"bucket": bucket, "project": "p-1", bucket: "keyed", "dsn": f"postgres://u:{token}@db/x"},
               "archive": {"bucket": "acme-archive-dev"}}
-secret = {"kind": "Secret", "metadata": {"name": "worker-secret"}, "data": {"token": base64.b64encode(token.encode()).decode()}}
+secret = {"kind": "Secret", "metadata": {"name": "worker-secret"}, "data": {"token": base64.b64encode(token.encode()).decode()},
+          "stringData": {"plain": "plain-text-value"}}
 deployment = {"kind": "Deployment", "metadata": {"name": "worker"}, "spec": {"template": {"spec": {"containers": [
     {"name": "worker", "env": [{"name": "STORAGE_HOST", "value": "storage.acme.example:443"},
-                               {"name": "GREETING", "value": "it's $HOME"}, {"name": "PORT", "value": 8080}]}]}}}}
+                               {"name": "GREETING", "value": "it's $HOME"}, {"name": "PORT", "value": 8080},
+                               {"name": "SECRET_TOKEN", "valueFrom": {"secretKeyRef": {"name": "worker-secret", "key": "token"}}},
+                               {"name": "PLAIN_REF", "valueFrom": {"secretKeyRef": {"name": "worker-secret", "key": "plain"}}},
+                               {"name": "CONFIG_TEXT", "valueFrom": {"configMapKeyRef": {"name": "worker-config", "key": "config.yaml"}}},
+                               {"name": "POD_NAME", "valueFrom": {"fieldRef": {"fieldPath": "metadata.name"}}},
+                               {"name": "MISSING_REF", "valueFrom": {"secretKeyRef": {"name": "no-such-secret", "key": "x"}}}]}]}}}}
 raw = [{"kind": "ConfigMap", "metadata": {"name": "worker-config"}, "data": {"config.yaml": config_text}}, secret, deployment, None]
 parsed = [{"kind": "ConfigMap", "metadata": {"name": "worker-config"}, "data": {"config.yaml": config_map}}, secret, deployment, None]
 value_list = {"secret/acme/worker-a/storage": {"bucket": bucket, "project": "p-1"},
               "secret/acme/chat": {"token": token, "cert": f"{cert_one}\n{cert_two}\n",
                                    "cfg": {"db": {"password": object_leaf}, "port": 5432},
-                                   "sa": json.dumps({"key": string_leaf})}}
+                                   "sa": json.dumps({"key": string_leaf}), "ids": [list_item, "short"]}}
 for name, data in (("manifests.raw.json", raw), ("manifests.json", parsed), ("value-list.json", value_list)):
     json.dump(data, open(f"{out}/{name}", "w"))
 PY
@@ -246,8 +278,9 @@ keys = json.load(open(sys.argv[1]))["worker-a"]
 group = keys["env"] if sys.argv[2] == "env" else keys["files"][sys.argv[2]]
 print(json.dumps(group[sys.argv[3]][sys.argv[4]]))' "$keys_file" "$@"; }
 config_group="worker-config/config.yaml"
+token_ref_name="vault:secret/acme/chat#token"
 storage_ref='"vault:secret/acme/worker-a/storage#bucket"'
-assert "write prints counts only" '[ "$write_out" = "rendered 2 services, 10 keys" ]'
+assert "write prints counts only" '[ "$write_out" = "rendered 2 services, 16 keys" ]'
 # vault_paths_of <app>: the vault_paths field of one app in keys.json, as JSON
 vault_paths_of() { python3 -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1]))[sys.argv[2]].get("vault_paths")))' "$keys_file" "$1"; }
 assert "the keys file lists the sorted Vault paths that the render reads, per app" \
@@ -260,8 +293,30 @@ assert "the keys file lists the env keys of an app with no files" \
   '[ "$(python3 -c "import json,sys; keys = json.load(open(sys.argv[1]))[\"worker-b\"]; print(json.dumps([keys[\"files\"], sorted(keys[\"env\"])]))" "$keys_file")" = "[{}, [\"LOG_LEVEL\"]]" ]'
 assert "ConfigMap file holds the raw text" '[ "$(cat "$files_dir/worker-config/config.yaml")" = "$(printf "storage:\n  bucket: %s\n  project: p-1\n  %s: keyed\n  dsn: postgres://u:%s@db/x\narchive:\n  bucket: acme-archive-dev" "$bucket_value" "$bucket_value" "$token_value")" ]'
 assert "Secret file holds the decoded value" '[ "$(cat "$files_dir/worker-secret/token")" = "$token_value" ]'
+# cronjob_env: the env that _rendered_files reads from one CronJob, as JSON
+cronjob_env() { python3 -I -c 'import json, sys; sys.path.insert(0, sys.argv[1]); from stack_render import _rendered_files
+job = {"kind": "CronJob", "metadata": {"name": "sweep"}, "spec": {"jobTemplate": {"spec": {"template": {"spec": {
+    "containers": [{"name": "sweep", "env": [{"name": "SWEEP_MODE", "value": "full"}]}]}}}}}}
+print(json.dumps(_rendered_files([job])[1]))' "$(dirname "$render_py")"; }
+assert "a CronJob container env reaches the env file" '[ "$(cronjob_env)" = "{\"SWEEP_MODE\": \"full\"}" ]'
 assert "env file sources to the exact values" \
   '[ "$(env -i bash -c ". \"\$1\"; printf \"%s|%s|%s\" \"\$STORAGE_HOST\" \"\$GREETING\" \"\$PORT\"" _ "$render_dir/worker-a/env")" = "storage.acme.example:443|it'"'"'s \$HOME|8080" ]'
+# env_of <name>: the value of one env var after the env file of worker-a is sourced, or UNSET
+env_of() { env -i bash -c '. "$1"; printf %s "${!2-UNSET}"' _ "$render_dir/worker-a/env" "$1"; }
+assert "a secretKeyRef env var gets the decoded data value of the Secret" '[ "$(env_of SECRET_TOKEN)" = "$token_value" ]'
+assert "a secretKeyRef env var gets the stringData value of the Secret" '[ "$(env_of PLAIN_REF)" = "plain-text-value" ]'
+assert "a configMapKeyRef env var gets the raw ConfigMap text" \
+  '[ "$(env_of CONFIG_TEXT)" = "$(cat "$files_dir/worker-config/config.yaml")" ]'
+assert "a fieldRef env var and a ref to no Secret of the chart stay out of the env file" \
+  '[ "$(env_of POD_NAME)" = UNSET ] && [ "$(env_of MISSING_REF)" = UNSET ]'
+assert "a secretKeyRef env key is a Vault key with its ref" '[ "$(key_field env SECRET_TOKEN ref)" = "\"$token_ref_name\"" ]'
+assert "a configMapKeyRef env key that holds a Vault value is vault" '[ "$(key_field env CONFIG_TEXT source)" = "\"vault\"" ]'
+assert "a fieldRef env key and an unresolved ref stay in the gate as literal keys" \
+  '[ "$(key_field env POD_NAME source)" = "\"literal\"" ] && [ "$(key_field env MISSING_REF ref)" = "null" ]'
+swap_errors="$(python3 -I -c 'import json, sys; sys.path.insert(0, sys.argv[1]); from stack_swap import apply_swaps
+print(json.dumps(apply_swaps(sys.argv[2], {"worker-a": [{"group": "env", "path": "SECRET_TOKEN", "value": "swapped-token"}]})))' \
+  "$repo_root/scripts/stack" "$render_dir")"
+assert "a swap replaces a resolved secretKeyRef env var" '[ "$swap_errors" = "[]" ] && [ "$(env_of SECRET_TOKEN)" = "swapped-token" ]'
 assert "a vault key has source vault and its ref" '[ "$(key_field "$config_group" storage.bucket ref)" = "$storage_ref" ]'
 assert "a vault key is marked vault and by its key name" \
   '[ "$(key_field "$config_group" storage.bucket markers)" = "[\"vault\", \"bucket\"]" ]'
@@ -301,6 +356,20 @@ assert "secrets.list holds a leaf of a JSON object field" \
   'grep -qxF "$(printf "%s\t%s" "vault:secret/acme/chat#cfg" "$object_leaf")" "$render_dir/secrets.list"'
 assert "secrets.list holds a leaf of a string field that holds JSON" \
   'grep -qxF "$(printf "%s\t%s" "vault:secret/acme/chat#sa" "$string_leaf")" "$render_dir/secrets.list"'
+assert "secrets.list holds an item of a list field under the field ref" \
+  'grep -qxF "$(printf "%s\t%s" "vault:secret/acme/chat#ids" "$list_item")" "$render_dir/secrets.list"'
+# static_list_ref <key value>: the ref that the gate gives a key, against a static value list with a list field
+static_list_ref() { python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from stack_render import _key_entry_for, _vault_values
+key_entry = _key_entry_for(_vault_values({"secret/acme/one": {"ids": ["vault:secret/acme/one#ids"]}}))
+print(key_entry(sys.argv[2], "blocklist.ids[0]")["ref"])' "$repo_root/scripts/stack" "$1"; }
+assert "the gate marks a static list item key as a Vault value of its field" \
+  '[ "$(static_list_ref "vault:secret/acme/one#ids")" = "vault:secret/acme/one#ids" ]'
+# static_nested_ref <key value>: the ref that the gate gives a key, against a static value list with a nested field
+static_nested_ref() { python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from stack_render import _key_entry_for, _vault_values
+key_entry = _key_entry_for(_vault_values({"secret/acme/one": {"mongo": {"uri": "vault:secret/acme/one#mongo.uri"}}}))
+print(key_entry(sys.argv[2], "mongo.uri")["ref"])' "$repo_root/scripts/stack" "$1"; }
+assert "the gate marks a static nested key as a Vault value of its top field" \
+  '[ "$(static_nested_ref "vault:secret/acme/one#mongo.uri")" = "vault:secret/acme/one#mongo" ]'
 compact_line="$(printf 'vault:secret/acme/chat#cfg\t{"db":{"password":"%s"},"port":5432}' "$object_leaf")"
 assert "secrets.list holds the compact JSON form of an object field, keys sorted as Go writes them" \
   'grep -qxF "$compact_line" "$render_dir/secrets.list"'
@@ -316,6 +385,39 @@ assert "secrets.list holds the base64 form of the compact whole data map" \
 assert "a whole data map does not list a field value again under <path>#*" \
   '! grep -qxF "$(printf "%s\t%s" "$whole_map_ref" "$bucket_value")" "$render_dir/secrets.list"'
 assert "the work folder is removed" '[ ! -e "$render_dir/.work" ]'
+
+echo "== a real write keeps the static vault source of a short list item and a short nested leaf"
+short_dir="$work_dir/short-render"
+mkdir -p "$short_dir/.work/worker-a"
+printf 'worker-a\tpackages/worker-a\n' > "$work_dir/write-in/apps.tsv"
+python3 -c 'import json, sys
+out, static_file = sys.argv[1:3]
+raw = [{"kind": "ConfigMap", "metadata": {"name": "short"}, "data": {"config.yaml": "ids: [abc, def]\nmongo: {uri: xyz}\nlevel: low\n"}}]
+parsed = [{"kind": "ConfigMap", "metadata": {"name": "short"}, "data": {"config.yaml": {"ids": ["abc", "def"], "mongo": {"uri": "xyz"}, "level": "low"}}}]
+for name, data in (("manifests.raw.json", raw), ("manifests.json", parsed),
+                   ("value-list.json", {"secret/acme/one": {"ids": ["abc", "def"], "mongo": {"uri": "xyz"}}})):
+    json.dump(data, open(f"{out}/{name}", "w"))
+vault = lambda ref: {"source": "vault", "ref": ref, "markers": ["vault"]}
+json.dump({"worker-a": {"files": {"short/config.yaml": {"ids[0]": vault("vault:secret/acme/one#ids"),
+    "mongo.uri": vault("vault:secret/acme/one#mongo"), "level": {"source": "literal", "ref": None, "markers": []}}}, "env": {}}},
+    open(static_file, "w"))' "$short_dir/.work/worker-a" "$work_dir/short-static.json"
+cp -R "$short_dir/.work" "$work_dir/short-work-copy"
+python3 "$render_py" write "$work_dir/write-in" "$short_dir" "$work_dir/short-keys.json" "$work_dir/short-static.json" >/dev/null
+# short_entry <keys file> <path>: "<source> <ref> <markers>" of one key of the short/config.yaml group
+short_entry() { python3 -c 'import json, sys; entry = json.load(open(sys.argv[1]))["worker-a"]["files"]["short/config.yaml"][sys.argv[2]]
+print(entry["source"], entry["ref"], ",".join(entry["markers"]))' "$1" "$2"; }
+assert "a 3-character list item keeps the static vault source, ref, and vault marker at every index" \
+  '[ "$(short_entry "$work_dir/short-keys.json" "ids[0]")" = "vault vault:secret/acme/one#ids vault" ] && [ "$(short_entry "$work_dir/short-keys.json" "ids[1]")" = "vault vault:secret/acme/one#ids vault" ]'
+assert "a 3-character nested leaf keeps the static vault source of its own key" \
+  '[ "$(short_entry "$work_dir/short-keys.json" mongo.uri)" = "vault vault:secret/acme/one#mongo vault,url" ]'
+assert "a key that the static render marked literal stays literal" \
+  '[ "$(short_entry "$work_dir/short-keys.json" level)" = "literal None " ]'
+assert "the short values stay out of secrets.list, by the MIN_SECRET_LENGTH rule" \
+  '! cut -f2 "$short_dir/secrets.list" | grep -qxE "abc|def|xyz"'
+rm -rf "$short_dir/.work" && mv "$work_dir/short-work-copy" "$short_dir/.work"
+python3 "$render_py" write "$work_dir/write-in" "$short_dir" "$work_dir/short-keys-alone.json" >/dev/null
+assert "without the static keys file, the short list item reads as literal" \
+  '[ "$(short_entry "$work_dir/short-keys-alone.json" "ids[1]")" = "literal None " ]'
 
 echo "== write refuses names that would leave the folder or run in the env file"
 printf 'worker-a\tpackages/worker-a\n' > "$work_dir/write-in/apps.tsv"

@@ -269,6 +269,51 @@ def bad_host_refused(host):
 
 check("a deny entry that is not a host name is refused",
       lambda: all(bad_host_refused(host) for host in ('a"b.example', "a}.example", "a b.example", "*.example")))
+
+print("== cdn")
+from stack_compose import cdn_bucket
+
+
+def with_cdn(**buckets):
+    return {app: dict(slice_, stack={"cdn": {"bucket": buckets[app]}} if app in buckets else slice_["stack"])
+            for app, slice_ in slices.items()}
+
+
+def cdn_refused(changed_slices, text):
+    try:
+        cdn_bucket(changed_slices)
+    except ValueError as error:
+        return text in str(error) and "\n" not in str(error)
+    return False
+
+
+cdn_slices = with_cdn(**{"example-service": "example-bucket", "worker-a": "example-bucket"})
+cdn_infra = infra_compose(plan, images, plan["edges"], cdn_slices)
+cdn = cdn_infra["services"].get("cdn") or {}
+check("no slice with cdn: no cdn service and no WSTACK_CDN_HOST",
+      lambda: "cdn" not in services and cdn_bucket(slices) is None
+      and not any("WSTACK_CDN_HOST" in variables for variables in env.values()))
+check("two slices with the same bucket: one cdn service", lambda: cdn_bucket(cdn_slices) == "example-bucket"
+      and sorted(cdn_infra["services"]) == ["cdn", "gcs", "pubsub", "recorder", "resolver", "tools"])
+check("the cdn runs stack_cdn.py in the tools image, against gcs, for the bucket, at the cdn host",
+      lambda: cdn["image"] == tools["image"] and cdn["command"] == [
+          "python3", "/scripts/stack_cdn.py", "--upstream", "http://gcs:4443", "--bucket", "example-bucket",
+          "--host", "cdn", "--port", "443", "--out", "/render/cdn"])
+check("the cdn mounts the render volume and scripts/stack read-only, and publishes no port",
+      lambda: f"{names['volume']}:/render" in cdn["volumes"] and bind(cdn["volumes"], "/scripts")
+      == [{"type": "bind", "source": stack_dir, "target": "/scripts", "read_only": True, "bind": no_create}]
+      and "ports" not in cdn)
+check("the cdn is healthy once the bundle exists, so services start after it",
+      lambda: cdn["healthcheck"]["test"] == ["CMD", "test", "-s", "/render/cdn/ca-bundle.pem"])
+check("service_env with cdn gives WSTACK_CDN_HOST=cdn",
+      lambda: service_env(plan, "worker-b", ports, cdn=True)["WSTACK_CDN_HOST"] == "cdn")
+check("two different buckets stop with one line that names both apps and buckets",
+      lambda: cdn_refused(with_cdn(**{"example-service": "example-bucket", "worker-a": "other-bucket"}),
+                          "example-service (example-bucket), worker-a (other-bucket)"))
+check("a cdn that is not a mapping with a bucket name is refused",
+      lambda: all(cdn_refused(dict(slices, **{"worker-a": dict(slices["worker-a"], stack={"cdn": value})}), "worker-a")
+                  for value in ("example-bucket", {}, {"bucket": "Bad Bucket"}, {"bucket": "a;b"})))
+check("a slice service named cdn is refused", lambda: refused("cdn"))
 PY
 
 names_out="$(python3 "$stack_dir/stack_compose.py" names example-1)"

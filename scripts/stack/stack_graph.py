@@ -14,17 +14,20 @@ def _called_apps(contract: dict) -> list:
     return [item["app"] for item in items if item.get("app")]
 
 
-def walk(root: str, contracts: dict, depth: int) -> dict:
-    """Breadth-first walk over callees and callers, `depth` levels from root."""
+def walk(root: str, contracts: dict, depth: int, outside=frozenset()) -> dict:
+    """Breadth-first walk over callees and callers, `depth` levels from root. An app in `outside` never joins."""
+    unknown_apps = set()
+    contracts = {app: contract for app, contract in contracts.items() if app not in outside}
     services = {root}
     edges = set()
-    unknown_apps = set()
     frontier = [root]
     for _ in range(depth):
         next_frontier = []
         for service in frontier:
             neighbours = []
             for callee in _called_apps(contracts.get(service, {})):
+                if callee in outside:
+                    continue
                 if callee not in contracts:
                     unknown_apps.add(callee)
                     continue

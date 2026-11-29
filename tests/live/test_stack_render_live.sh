@@ -22,6 +22,8 @@ secret_bucket="made-up-bucket-$(random_hex)"
 secret_token="made-up-token-$(random_hex)"
 secret_leaf="made-up-leaf-$(random_hex)" # inside a JSON object field
 short_project="p-${run_id:0:3}"
+secret_item="made-up-item-$(random_hex)" # an item of a list field
+secret_uri="made-up-uri-$(random_hex)" # a leaf of a nested map
 volume="wstack-$stack_id-render"
 holder="wstack-$stack_id-holder"
 
@@ -52,7 +54,8 @@ docker run --rm --label "$test_label" -e VAULT_ADDR -e "VAULT_TOKEN=$root_token"
   || { echo "FAIL: VAULT_ADDR does not reach this test's dev Vault"; exit 1; }
 vault_cli kv put secret/acme/worker-a/storage "bucket=$secret_bucket" "project=$short_project" >/dev/null
 # a lone - makes vault kv put read the whole data map as JSON from stdin, so cfg is a JSON object
-printf '{"token": "%s", "cfg": {"db": {"password": "%s"}}}' "$secret_token" "$secret_leaf" \
+printf '{"token": "%s", "cfg": {"db": {"password": "%s"}}, "ids": ["%s", "short"], "mongo": {"uri": "%s", "db": "dbx"}}' \
+  "$secret_token" "$secret_leaf" "$secret_item" "$secret_uri" \
   | docker exec -i -e VAULT_ADDR=http://127.0.0.1:8200 -e "VAULT_TOKEN=$root_token" "$vault_name" vault kv put secret/acme/chat - >/dev/null
 render_tokens="$work_dir/render-tokens" # outside HOME, for the leak check of the command output
 new_render_token() { vault_cli token create -ttl=15m -field=token > "$HOME/.vault-token"; { cat "$HOME/.vault-token"; echo; } >> "$render_tokens"; }
@@ -194,8 +197,66 @@ assert "a <no value> line exits 1 with template error and names the template fil
 assert "a <no value> line leaves no volume" '! volume_exists'
 cp "$work_dir/values.orig" "$values_tpl"
 
+echo "== a range over a list field"
+printf '%s\n' 'ids:' '  {{- with secret (print "secret/acme/chat") }}' '  {{- range .Data.data.ids }}' '  - "{{ . }}"' \
+  '  {{- end }}' '  {{- end }}' >> "$values_tpl"
+printf '%s\n' 'apiVersion: v1' 'kind: ConfigMap' 'metadata:' '  name: worker-ids' 'data:' '  ids.yaml: |' \
+  '{{ toYaml .Values.ids | indent 4 }}' > "$env_tree/packages/worker-a/templates/ids.yaml"
+# list_sources <keys file>: "<path> <source> <ref>" per key of the worker-ids/ids.yaml group
+list_sources() { python3 -c 'import json, sys
+for path, entry in sorted(json.load(open(sys.argv[1]))["worker-a"]["files"]["worker-ids/ids.yaml"].items()):
+    print(path, entry["source"], entry["ref"])' "$1"; }
+approve_static_table
+assert "a static render gives one list item, marked as a Vault value of its field" \
+  '[ "$(list_sources "$state_dir/keys-static.json")" = "[0] vault vault:secret/acme/chat#ids" ]'
+render
+# item [1] is under MIN_SECRET_LENGTH, so only the approved static keys file tells that it came from Vault
+assert "a real render lists each item as a Vault value of its field, a short item too" \
+  '[ "$status" = 0 ] && [ "$(list_sources "$state_dir/keys.json")" = "$(printf "[0] vault vault:secret/acme/chat#ids\n[1] vault vault:secret/acme/chat#ids")" ]'
+assert "secrets.list holds a list item under its field ref" \
+  'in_holder grep -qxF "$(printf "vault:secret/acme/chat#ids\t%s" "$secret_item")" /render/secrets.list'
+cp "$work_dir/values.orig" "$values_tpl"
+rm "$env_tree/packages/worker-a/templates/ids.yaml"
+
+echo "== a nested field read"
+printf '%s\n' 'nested:' '  {{- with secret (print "secret/acme/chat") }}' '  uri: {{ .Data.data.mongo.uri }}' '  db: {{ .Data.data.mongo.db }}' \
+  '  {{- end }}' >> "$values_tpl"
+printf '%s\n' 'apiVersion: v1' 'kind: ConfigMap' 'metadata:' '  name: worker-nested' 'data:' '  nested.yaml: |' \
+  '{{ toYaml .Values.nested | indent 4 }}' > "$env_tree/packages/worker-a/templates/nested.yaml"
+# nested_source <keys file>: "<path> <source> <ref>" per key of the worker-nested/nested.yaml group
+nested_source() { python3 -c 'import json, sys
+for path, entry in sorted(json.load(open(sys.argv[1]))["worker-a"]["files"]["worker-nested/nested.yaml"].items()):
+    print(path, entry["source"], entry["ref"])' "$1"; }
+approve_static_table
+assert "a static render marks a nested leaf as a Vault value of its top field" \
+  '[ "$(nested_source "$state_dir/keys-static.json")" = "$(printf "db vault vault:secret/acme/chat#mongo\nuri vault vault:secret/acme/chat#mongo")" ]'
+render
+assert "a real render marks a nested leaf as a Vault value of its top field, a 3-character leaf too" \
+  '[ "$status" = 0 ] && [ "$(nested_source "$state_dir/keys.json")" = "$(printf "db vault vault:secret/acme/chat#mongo\nuri vault vault:secret/acme/chat#mongo")" ]'
+assert "secrets.list holds a nested leaf under its top field ref" \
+  'in_holder grep -qxF "$(printf "vault:secret/acme/chat#mongo\t%s" "$secret_uri")" /render/secrets.list'
+cp "$work_dir/values.orig" "$values_tpl"
+rm "$env_tree/packages/worker-a/templates/nested.yaml"
+
+echo "== an env var with valueFrom secretKeyRef"
+printf '%s\n' 'apiVersion: v1' 'kind: Secret' 'metadata:' '  name: worker-env' 'data:' \
+  '  token: {{ .Values.alerts.chatToken | b64enc }}' '---' 'apiVersion: apps/v1' 'kind: Deployment' 'metadata:' '  name: worker' \
+  'spec:' '  template:' '    spec:' '      containers:' '        - name: worker' '          env:' '            - name: CHAT_TOKEN' \
+  '              valueFrom:' '                secretKeyRef: {name: worker-env, key: token}' \
+  > "$env_tree/packages/worker-a/templates/env.yaml"
+env_ref() { python3 -c 'import json, sys; entry = json.load(open(sys.argv[1]))["worker-a"]["env"]["CHAT_TOKEN"]; print(entry["source"], entry["ref"])' "$1"; }
+approve_static_table
+assert "a static render resolves a secretKeyRef env var to its Vault marker" \
+  '[ "$(env_ref "$state_dir/keys-static.json")" = "vault vault:secret/acme/chat#token" ]'
+render
+assert "a real render resolves a secretKeyRef env var as a Vault value" \
+  '[ "$status" = 0 ] && [ "$(env_ref "$state_dir/keys.json")" = "vault vault:secret/acme/chat#token" ]'
+assert "the env file holds the resolved value" \
+  '[ "$(in_holder sh -c ". /render/worker-a/env; printf %s \"\$CHAT_TOKEN\"")" = "$secret_token" ]'
+rm "$env_tree/packages/worker-a/templates/env.yaml"
+
 echo "== leak check"
-secret_forms=("$secret_bucket" "$secret_token" "$secret_leaf" "$(printf %s "$secret_bucket" | base64)"
+secret_forms=("$secret_bucket" "$secret_token" "$secret_leaf" "$secret_item" "$secret_uri" "$(printf %s "$secret_bucket" | base64)"
   "$(printf %s "$secret_token" | base64)" "$(printf %s "$secret_leaf" | base64)")
 for form in "${secret_forms[@]}"; do
   assert "no secret form in the temp HOME" '! grep -rqF -- "$form" "$HOME"'

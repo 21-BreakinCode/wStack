@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Usage: stack-plan.sh --vault <vault> --tree <path> [--depth N] [--choose <app>=<tree path>]...
-# Writes ~/.wstack/stacks/<id>/plan.json and prints the stack id.
+# Writes ~/.wstack/stacks/<id>/plan.json and prints the stack id as the last line. A line before it says which env
+# repo tree the plan picked as the default (spec section 5).
 # Exit 0 planned, 1 lint errors (printed), 2 bad call, 4 a choice is needed (choose lines printed).
 set -euo pipefail
 

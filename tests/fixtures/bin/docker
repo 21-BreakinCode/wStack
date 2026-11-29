@@ -13,6 +13,7 @@
 #   compose ps --format json: $FAKE_PS_JSON
 #   inspect: $FAKE_HOLDER_RUNNING (default true) for a .State.Running format, else $FAKE_RESOLVER_IP
 #     (default 172.18.0.53; set it empty for an empty IP)
+#   image inspect: the content of the file $FAKE_IMAGE_INSPECT_FILE, if set
 #   run --entrypoint id: 1000
 #   compose up: one stdout and one stderr line, which stack-up.sh must never print
 set -euo pipefail
@@ -51,6 +52,7 @@ if [ "${compose_command:-}" = yes ]; then
   exit 0
 fi
 case "$first" in
+  image) [ -z "${FAKE_IMAGE_INSPECT_FILE:-}" ] || cat "$FAKE_IMAGE_INSPECT_FILE" ;;
   inspect)
     if [[ "$all_args" == *State.Running* ]]; then echo "${FAKE_HOLDER_RUNNING:-true}"
     else echo "${FAKE_RESOLVER_IP-172.18.0.53}"; fi ;;

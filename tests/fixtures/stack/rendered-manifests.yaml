@@ -19,8 +19,16 @@ metadata:
   name: worker-secret
 data:
   token: dmF1bHQ6c2VjcmV0L2FjbWUvY2hhdCN0b2tlbg==
+  sa.json: eyJ0eXBlIjogInNlcnZpY2VfYWNjb3VudCIsICJ0b2tlbl91cmkiOiAiaHR0cHM6Ly9vYXV0aDIuYWNtZS5leGFtcGxlL3Rva2VuIn0=
 stringData:
   plain: acme-plain
+  app.yml: |
+    tracker:
+      url: https://tracker.acme.example
+      token: vault:secret/acme/tracker#token
+  edgerc: |
+    [default]
+    host = edge.acme.example
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -39,3 +47,18 @@ spec:
             - name: FROM_REF
               valueFrom:
                 secretKeyRef: {name: worker-secret, key: token}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: worker-a-sweep
+spec:
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: sweep
+              env:
+                - name: SWEEP_MODE
+                  value: full

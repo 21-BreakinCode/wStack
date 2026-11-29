@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from stack_compose import recorder_ports, service_env  # noqa: E402
+from stack_compose import cdn_bucket, recorder_ports, service_env  # noqa: E402
 from stack_gate import ENV_GROUP, _verb_of, ranked_entries  # noqa: E402
 from stack_render import SAFE_NAME, _text  # noqa: E402
 from stack_state import STACK_ID, load_json, state_dir, write_json_atomic  # noqa: E402
@@ -28,9 +28,9 @@ def swap_plan(plan: dict, keys: dict, slices: dict, ports: dict) -> dict:
     """{"swaps": {app: [{"group", "path", "value"}]}, "errors": [line]} for each app of the plan: one swap per key
     whose chosen stack.yaml entry is swap. group is the file group or env. ${WSTACK_*} in a string value expands
     from that app's service_env. A value of another JSON type stays as it is."""
-    swaps, errors = {}, []
+    swaps, errors, cdn = {}, [], bool(cdn_bucket(slices))
     for app in sorted(plan.get("services") or {}):
-        app_keys, variables = keys.get(app) or {}, service_env(plan, app, ports)
+        app_keys, variables = keys.get(app) or {}, service_env(plan, app, ports, cdn)
         stack_keys = ((slices.get(app) or {}).get("stack") or {}).get("keys") or {}
         groups = list((app_keys.get("files") or {}).items()) + [(ENV_GROUP, app_keys.get(ENV_GROUP) or {})]
         app_swaps = []

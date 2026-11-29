@@ -14,6 +14,7 @@ from stack_runner import parse_headers  # noqa: E402
 USAGE = "usage: stack_slice.py <slice_dir> <compose.json> <stack.json> <mapped_apps_csv>"
 PINNED_IMAGE = re.compile(r"^\S+:[^/@\s]+@sha256:[0-9a-f]{64}$")
 STUBS_PREFIXES = ("./stubs/", "stubs/")
+CDN_BUCKET = re.compile(r"[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]")  # a GCS bucket name
 
 
 def _has_fixed_host_port(port) -> bool:
@@ -99,6 +100,12 @@ def lint(slice_dir: str, compose: dict, stack_yaml: dict, mapped_apps: set) -> l
         errors.append("stack.yaml: missing env_source: env_source.app is required")
     elif env_app not in mapped_apps:
         errors.append("stack.yaml: env_source app not mapped: %s is not in the Service Mapping" % env_app)
+    outside = stack_yaml.get("outside", [])
+    if not isinstance(outside, list) or not all(isinstance(app, str) for app in outside):
+        errors.append("stack.yaml: outside not a list of app names: got %s" % json.dumps(outside))
+    cdn = stack_yaml.get("cdn")
+    if cdn is not None and not (isinstance(cdn, dict) and CDN_BUCKET.fullmatch(str(cdn.get("bucket") or ""))):
+        errors.append("stack.yaml: cdn not a bucket mapping: want { bucket: <bucket name> }, got %s" % json.dumps(cdn))
     for stub_path in _stub_paths_in(stack_yaml):
         if not os.path.exists(os.path.join(slice_dir, stub_path)):
             errors.append("stack.yaml: missing stub path: %s" % stub_path)

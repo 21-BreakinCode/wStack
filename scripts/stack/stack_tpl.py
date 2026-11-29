@@ -9,7 +9,10 @@ import re
 ACTION = re.compile(r"\{\{(?P<left>- )?(?P<body>.*?)(?P<right> -)?\}\}", re.S)
 # no backslash in the path: Go reads an escape such as \x2f as another character than the text shows
 WITH_SECRET = re.compile(r'with secret \(print "(?P<path>[^"\\]+)"\)')
-DATA_FIELD = re.compile(r"\.Data\.data\.(?P<field>[A-Za-z0-9_]+)")
+# a field at any depth of nested maps, by its dotted name, such as mongo.uri
+DATA_FIELD = re.compile(r"\.Data\.data\.(?P<field>[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*)")
+RANGE_FIELD = re.compile(r"range \.Data\.data\.(?P<field>[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*)")
+LIST_SUFFIX = "[]"  # a field read by RANGE_FIELD: the seed gives it a list
 VAULT_MARKER_PREFIX = "vault:"
 BLOCK_KEYWORDS = {"if", "range", "with", "define", "block"}
 
@@ -17,12 +20,14 @@ BLOCK_KEYWORDS = {"if", "range", "with", "define", "block"}
 def static_values(tpl_text: str) -> tuple[str, list[tuple[str, list[str]]], list[str]]:
     """Return (values text with vault markers, [(vault path, fields)], unsupported actions).
 
-    Supported actions: with secret (print "P"), .Data.data.F, and end. Other actions stay in the
-    text and are listed by their first word."""
+    Supported actions: with secret (print "P"), .Data.data.F, range .Data.data.F with . inside it (the field is
+    listed as F[] and the range renders one item), and end. Other actions stay in the text and are listed by
+    their first word."""
     out_parts: list[str] = []
     fields_by_path: dict[str, list[str]] = {}
     unsupported: list[str] = []
     open_path = None
+    range_field = None  # the field of an open range .Data.data.F inside the open with secret block
     unsupported_block_depth = 0  # open if, range, or other blocks, so their end is not flagged twice
     cursor = 0
     trim_next = False
@@ -44,10 +49,19 @@ def static_values(tpl_text: str) -> tuple[str, list[tuple[str, list[str]]], list
         body = action.group("body").strip()
         with_secret = WITH_SECRET.fullmatch(body)
         data_field = DATA_FIELD.fullmatch(body)
-        if with_secret and open_path is None:
+        range_read = RANGE_FIELD.fullmatch(body)
+        if range_read and open_path is not None and range_field is None:
+            range_field = range_read.group("field")
+            if range_field + LIST_SUFFIX not in fields_by_path[open_path]:
+                fields_by_path[open_path].append(range_field + LIST_SUFFIX)
+        elif body == "." and range_field is not None:
+            out_parts.append(f"{VAULT_MARKER_PREFIX}{open_path}#{range_field}")
+        elif body == "end" and range_field is not None:
+            range_field = None
+        elif with_secret and open_path is None:
             open_path = with_secret.group("path")
             fields_by_path.setdefault(open_path, [])
-        elif data_field and open_path is not None:
+        elif data_field and open_path is not None and range_field is None:
             field = data_field.group("field")
             if field not in fields_by_path[open_path]:
                 fields_by_path[open_path].append(field)
@@ -111,11 +125,12 @@ def _decode_secret_value(encoded) -> str:
         return str(encoded)
 
 
-def flatten_manifests(manifests: list[dict], key_entry=None) -> dict:
+def flatten_manifests(manifests: list[dict], key_entry=None, resolved_env=None) -> dict:
     """Return {"files": ..., "env": ...} for one service, in the keys.json shape.
 
     ConfigMap data entries must already be parsed (see manifests_to_json.sh). key_entry(value, key path)
-    builds each entry. The default reads the vault marker that the static scan puts in the value."""
+    builds each entry. The default reads the vault marker that the static scan puts in the value.
+    resolved_env gives the value of an env var with valueFrom, by name (stack_render._rendered_files)."""
     key_entry = key_entry or (lambda value, key_path: _key_entry(value))
     files: dict = {}
     env: dict = {}
@@ -129,12 +144,22 @@ def flatten_manifests(manifests: list[dict], key_entry=None) -> dict:
                 files[f"{name}/{data_key}"] = _file_keys(content, data_key, key_entry)
         elif kind == "Secret":
             for secret_key, encoded in (manifest.get("data") or {}).items():
-                files[f"{name}/{secret_key}"] = {secret_key: key_entry(_decode_secret_value(encoded), secret_key)}
-            for secret_key, text in (manifest.get("stringData") or {}).items():
-                files[f"{name}/{secret_key}"] = {secret_key: key_entry(text, secret_key)}
-        elif kind == "Deployment":
-            pod_spec = ((manifest.get("spec") or {}).get("template") or {}).get("spec") or {}
-            for container in pod_spec.get("containers") or []:
-                for env_var in container.get("env") or []:
-                    env[env_var["name"]] = key_entry(env_var.get("value"), env_var["name"])
+                content = encoded if isinstance(encoded, (dict, list)) else _decode_secret_value(encoded)
+                files[f"{name}/{secret_key}"] = _file_keys(content, secret_key, key_entry)
+            for secret_key, content in (manifest.get("stringData") or {}).items():
+                files[f"{name}/{secret_key}"] = _file_keys(content, secret_key, key_entry)
+        for container in pod_spec(manifest).get("containers") or []:
+            for env_var in container.get("env") or []:
+                value = env_var["value"] if "value" in env_var else (resolved_env or {}).get(env_var["name"])
+                env[env_var["name"]] = key_entry(value, env_var["name"])
     return {"files": files, "env": env}
+
+
+def pod_spec(manifest: dict) -> dict:
+    """The pod spec of a workload manifest: a Deployment, StatefulSet, DaemonSet, Job, or CronJob. {} otherwise."""
+    spec = manifest.get("spec") or {}
+    if manifest.get("kind") == "CronJob":
+        spec = (spec.get("jobTemplate") or {}).get("spec") or {}
+    elif manifest.get("kind") not in ("Deployment", "StatefulSet", "DaemonSet", "Job"):
+        return {}
+    return (spec.get("template") or {}).get("spec") or {}

@@ -180,6 +180,7 @@ case "$plan_status" in
 esac
 planned_id="$(printf '%s\n' "$plan_out" | tail -n 1)"
 [ "$planned_id" = "$stack_id" ] || echo "stack id: $planned_id"
+printf '%s\n' "$plan_out" | sed '$d'  # the note lines of the plan, such as the env repo default tree
 stack_id="$planned_id"
 state_dir="$stacks_root/$stack_id"
 no_tree_ids="$(python3 -I -c '

@@ -39,6 +39,16 @@ print(report_md(results, gaps, table, drift, commits, LIMITS, [("worker-b", "leg
       end="")
 PY
 )"
+# zero_edge_coverage: the coverage line of a report with no gap and no real edge
+zero_edge_coverage="$(python3 -I - "$stack_dir" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+from stack_report import LIMITS, report_md
+print(report_md([], [], "", {"trees": [], "values_diff": {}}, {}, LIMITS, real_edges=0))
+PY
+)"
+assert "a report with no real edge says the run proved no cross-service call" \
+  'grep -qF "None. The stack has no real edge, so the run proved no cross-service call." <<< "$zero_edge_coverage"'
 line_no() { grep -nF -- "$1" <<< "$report" | head -n 1 | cut -d: -f1; }
 row_of() { grep -F -- "| orders.py::$1 |" <<< "$report"; }
 expected_headings='## Result summary

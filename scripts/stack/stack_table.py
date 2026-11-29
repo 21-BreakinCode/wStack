@@ -27,7 +27,9 @@ EGRESS_GAP = "the deny list and the key gate do not stop a hard-coded IP address
 WSTACK_VARIABLE = re.compile(r"\$\{(WSTACK_[A-Z0-9_]+)\}")
 TREE_VARIABLE = re.compile(r"\$\{WSTACK_TREE_([A-Z0-9_]+)\}")
 ARG_REFERENCE = re.compile(r"\$\{(\w+)\}|\$(\w+)")
-INFRA_KINDS = {"WSTACK_PUBSUB_HOST": "pubsub-emulator", "WSTACK_GCS_HOST": "fake-gcs-server"}
+CDN_KIND = "cdn"
+INFRA_KINDS = {"WSTACK_PUBSUB_HOST": "pubsub-emulator", "WSTACK_GCS_HOST": "fake-gcs-server", "WSTACK_CDN_HOST": CDN_KIND}
+INFRA_IMAGE_KEYS = {CDN_KIND: "python"}  # the cdn runs in the tools image, which builds on the pinned python image
 URL_VARIABLE_PREFIX = "WSTACK_URL_"
 VAULT_PREFIX = "vault:"
 NEWLINE = re.compile(r"\r\n|\r|\n")
@@ -114,7 +116,8 @@ def _swap_substitute(value: str, apps: list, infra_images: dict):
     for variable in WSTACK_VARIABLE.findall(value):
         if variable in INFRA_KINDS:
             kind = INFRA_KINDS[variable]
-            return kind, f"{value} ({kind}, {infra_images.get(kind) or 'image not pinned'})"
+            image = infra_images.get(INFRA_IMAGE_KEYS.get(kind, kind))
+            return kind, f"{value} ({kind}, {image or 'image not pinned'})"
         if variable.startswith(URL_VARIABLE_PREFIX):
             local_apps = [app for app in apps if URL_VARIABLE_PREFIX + app_variable(app) == variable]
             if local_apps:
@@ -187,6 +190,11 @@ def build_rows(plan: dict, keys: dict, slices: dict, catalog: dict, deny_list: l
         candidates = candidates + _key_rows(app, keys.get(app) or {}, stack.get("keys") or {}, apps, catalog,
                                             infra_images)
         candidates = candidates + _compose_rows(app, slice_.get("compose"), catalog)
+        if isinstance(stack.get(CDN_KIND), dict):
+            image = infra_images.get(INFRA_IMAGE_KEYS[CDN_KIND]) or "image not pinned"
+            candidates = candidates + [(_row(app, f"cdn: bucket {stack[CDN_KIND].get('bucket')}", "replaced",
+                                             f"cdn service (wstack-tools on {image})", catalog.get(CDN_KIND) or []),
+                                        {CDN_KIND})]
         candidates = candidates + [(_row(app, f"http: {edge.get('to')}", "replaced", f"stubs: {slice_dir}/stubs/",
                                          catalog.get("stub") or []), {"stub"})
                                    for edge in plan.get("edges") or []
@@ -218,11 +226,15 @@ def table_hash(plan: dict, slices: dict, keys: dict, catalog: dict, deny_list: l
     """The sha256 hex of the table inputs, one named entry per input of spec section 8 (ruling R27)."""
     services, trees = plan.get("services") or {}, _tree_variables(plan)
     stacks = {app: slice_.get("stack") or {} for app, slice_ in slices.items()}
+    # A stack with no cdn entry hashes as it did before the cdn existed: no cdn input, no cdn catalog entry.
+    cdn_used = any(CDN_KIND in stack for stack in stacks.values())
     inputs = {
         "services": sorted(services),
         "trees": {"services": {app: _tree_and_branch(service) for app, service in services.items()},
                   "env_repo": _tree_and_branch(plan.get("env_repo"))},
-        "stack_entries": {app: {"keys": stack.get("keys"), "gaps": stack.get("gaps")} for app, stack in stacks.items()},
+        "stack_entries": {app: {"keys": stack.get("keys"), "gaps": stack.get("gaps"),
+                                **({CDN_KIND: stack[CDN_KIND]} if CDN_KIND in stack else {})}
+                          for app, stack in stacks.items()},
         "images": {"compose": {app: {name: service["image"] for name, service in
                                      _compose_services(slice_.get("compose")).items() if service.get("image")}
                                for app, slice_ in slices.items()},
@@ -232,7 +244,7 @@ def table_hash(plan: dict, slices: dict, keys: dict, catalog: dict, deny_list: l
         "deny_list": sorted(deny_list),
         "key_sets": keys,
         "vault_paths": vault_paths,
-        "catalog": catalog,
+        "catalog": catalog if cdn_used else {kind: gaps for kind, gaps in catalog.items() if kind != CDN_KIND},
     }
     return hashlib.sha256(json.dumps(inputs, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 

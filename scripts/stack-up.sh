@@ -183,6 +183,7 @@ compose_env+=("WSTACK_RESOLVER_IP=$resolver_ip")
 collect_compose_files
 compose "${compose_files[@]}" up -d --build --wait --wait-timeout 300 >/dev/null 2>&1 || docker_error "services up"
 echo "stack-up: services up"
+python3 "$up_py" lint "$stack_id" || true # a warning only: it never changes the exit code
 tools_id="$(compose "${infra[@]}" ps -q tools 2>/dev/null)" || docker_error "tap"
 # Task 22 adds stack_tap.py. One tap reads every topic of the local project.
 docker exec -d "$tools_id" python3 /scripts/stack_tap.py --emulator "$pubsub_host" --project "$local_project" \

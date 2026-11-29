@@ -27,12 +27,13 @@ echo '{"example-service": {"files": {}, "env": {"STORAGE_EMULATOR_HOST": {"sourc
 { echo '#!/usr/bin/env bash'; printf 'shared_fake=%q\n' "$repo_root/tests/fixtures/bin/docker"; cat <<'SH'; } > "$work_dir/bin/docker"
 set -euo pipefail
 if [ "${1:-}" = run ] && [[ " $* " == *" /scripts/stack_render.py write "* ]]; then
-  state_mount="" previous=""
+  state_mount="" previous="" keys_path=""
   for arg in "$@"; do
     if [ "$previous" = -v ] && [[ "$arg" == *:/state ]]; then state_mount="${arg%:/state}"; fi
+    if [ "$previous" = /render ] && [ -z "$keys_path" ]; then keys_path="$arg"; fi  # write /in /render <keys file>
     previous="$arg"
   done
-  cp "$HOME/canned-keys.json" "$state_mount/${previous#/state/}"
+  cp "$HOME/canned-keys.json" "$state_mount/${keys_path#/state/}"
   echo "rendered 1 services, 1 keys"
 fi
 exec "$shared_fake" "$@"
@@ -231,4 +232,15 @@ assert "R156: the root gets an install line, the husky neighbor only a no hook l
 run_next_lines
 assert "R156: after the install line, the root has the hook and a hooks.json entry, and the neighbor has neither" \
   'cmp -s "$repo_root/scripts/stack/pre-push.sh" "$HOME/ws/example-service/.git/hooks/pre-push" && [ "$(bash "$repo_root/scripts/stack-hooks.sh" list uninstall "$stack_id")" = "$HOME/ws/example-service/.git" ] && [ ! -e "$HOME/ws/worker-a/.git/hooks/pre-push" ] && [ ! -e "$HOME/ws/worker-a/.husky" ]'
+
+echo "== the env repo default tree: no choice and no tree approval, and built.json holds its tree id"
+# Depth 0: the depth 1 neighbors of this test world have no Dockerfile, so their up fails.
+g -C "$HOME/ws/env-repo" push -q origin main 2>/dev/null
+build
+assert "env default: the build prints why it picked the env tree, and no next line approves it" \
+  '[[ "$out" == *"stack-plan: env-repo: default tree $HOME/ws/env-repo: on main, clean, at origin/main"* ]] && ! next_lines | grep -qF "\"$HOME/ws/env-repo\""'
+run_next_lines
+build
+assert "env default: the stack comes up and built.json holds the env tree id" \
+  '[ "$status" = 0 ] && [ "$(plan_status)" = up ] && python3 -c "import json, sys; sys.exit(not json.load(open(sys.argv[1])).get(\"env-repo\"))" "$state_dir/built.json"'
 finish

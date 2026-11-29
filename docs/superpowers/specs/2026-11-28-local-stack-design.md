@@ -107,9 +107,10 @@ Other choices the user made:
 
 1. wStack maps the current tree to its app (section 3), then reads that app's contract.
 2. The neighbors are the apps in the root's `depends_on` items that have `app`, plus every mapped contract whose `depends_on` names the root. `--depth N` repeats the walk from each new service. The default depth is 1.
-3. Contract `consumers` items have no `app` field. A consumer enters the stack only through its own `depends_on` edge.
-4. The env repo is a mapped app, but it does not run. Each slice names it in `stack.yaml` (section 4). It goes through the same tree approval as a running service.
-5. The drift report shows, per service tree: branch, HEAD, commits ahead and behind `origin/HEAD`, dirty state, HEAD against the edge's `mapped_commit`, and HEAD against the contract's `verified_commit`. For the env repo, it also shows the diff of each slice's values template against the slice's `compare_ref`. An example `compare_ref` is the branch that the development environment deploys from. Drift is a report, not a stop.
+3. The root slice's `stack.yaml` can list apps under `outside:`. Those apps never join the stack at any depth, and the walk does not continue through them. A call to an outside app is a stub edge, and a call from it is an outside edge. Only the root slice's `outside:` counts.
+4. Contract `consumers` items have no `app` field. A consumer enters the stack only through its own `depends_on` edge.
+5. The env repo is a mapped app, but it does not run. Each slice names it in `stack.yaml` (section 4). It goes through the same tree approval as a running service, except for its default tree (section 5).
+6. The drift report shows, per service tree: branch, HEAD, commits ahead and behind `origin/HEAD`, dirty state, HEAD against the edge's `mapped_commit`, and HEAD against the contract's `verified_commit`. For the env repo, it also shows the diff of each slice's values template against the slice's `compare_ref`. An example `compare_ref` is the branch that the development environment deploys from. Drift is a report, not a stop.
 
 ### 3. Trees and worktrees
 
@@ -155,18 +156,23 @@ render:                              # what the deploy tool adds (spike S-a)
 
 - `compose.yml` builds each service from `${WSTACK_TREE_<APP>}` with the repository's own Dockerfile. It labels each container `wstack.app=<app>`. It mounts the rendered files from the tmpfs volume read-only.
 - wStack variables: `WSTACK_NETWORK`, `WSTACK_PROJECT`, `WSTACK_PUBSUB_HOST`, `WSTACK_GCS_HOST`, `WSTACK_RENDER_VOLUME`, `WSTACK_TREE_<APP>`, and `WSTACK_URL_<APP>` (the recorder port for that app). App names become upper case with `_` for `-`.
+- A slice can declare `cdn: { bucket: <bucket name> }` in `stack.yaml`. The stack then also has `WSTACK_CDN_HOST`, the host name of the cdn service. Two slices that declare different buckets stop `up` with one line.
 - If an edge's app is not in the stack, its `WSTACK_URL_<APP>` points at the recorder stub route for that app. Its stub files live in the calling slice's `stubs/`.
 - The slice lint stops `/build-stack` on any of these:
+  - a `cdn` entry that is not a mapping with a bucket name
   - `container_name`
   - a fixed host port
   - an image without tag and digest
   - an `env_source` app that is not in the Service Mapping
   - a feature function with a partial header (section 11)
   - a stub path that does not exist
+  - an `outside` value that is not a list of app names
+- If the root slice's `outside:` names the root or an app that is not in the Service Mapping, the plan stops with one line. A slice folder with neither `stack.yaml` nor `compose.yml` counts as no slice.
 
 ### 5. Branch and tree approval
 
 - Records are needed for every tree that is not on its `origin/HEAD` branch (the root included), and for every service with more than one tree. Two services on feature branches is a normal case: two asks, and both can be approved.
+- Env repo default tree: a default tree is on the `origin/HEAD` branch, is clean, and has HEAD at `origin/<that branch>`. If exactly one env repo tree is a default tree, the plan picks it with no choice and no record. It prints one line that names the tree. A running service never gets this default. The table hash holds the env tree, its branch, the values keys, and their Vault paths (section 8). A new Vault path or field then asks the user again.
 - The skill runs `stack-confirm-tree.sh <stack id> <tree path>` once per such tree. The guard (`scripts/guard.sh`) asks on every such command. The guard computes the reason from git itself: app, tree path, branch, sha, commits ahead and behind `origin/<default>`, and dirty state. FACT: spike S1 in `docs/decisions.md` shows that a guard `ask` prompts in bypassPermissions mode and shows the reason text.
 - Approval writes `confirmed/tree-<sha1 of tree path>` with the tree path, branch, sha, and scope.
 - Two scopes:
@@ -221,7 +227,8 @@ wStack generates the table from the files that drive the stack, so it cannot dri
 - real: Vault reads (the Vault host and the list of paths), every `allow_real` key, and internet egress.
 - blocked: every host in the deny list.
 - not reproduced: what the slice does not start, for example autoscaling, ingress, a database proxy, a metrics gateway, or GPU nodes.
-- The gap catalog is a wStack file, one entry per substitute kind. Its first entries: the Pub/Sub emulator has no dead-letter topic, no IAM, a different ack deadline, and topics that the stack creates. fake-gcs-server has no IAM, anonymous credentials, and is not byte-identical to GCS.
+- The gap catalog is a wStack file, one entry per substitute kind. Its first entries: the Pub/Sub emulator has no dead-letter topic, no IAM, a different ack deadline, and topics that the stack creates. fake-gcs-server has no IAM, anonymous credentials, and is not byte-identical to GCS. The cdn has no edge cache, no signed URLs, no custom headers or CORS rules from the real CDN, and a self-signed CA.
+- A slice with a `cdn` entry gets one replaced row for its bucket. A stack with no `cdn` entry hashes as before, because the cdn catalog entry joins the hash only when a slice declares `cdn`.
 - Why Vault values stay out: the guard's reason text can land in the Claude transcript on disk, and the table goes into the evidence bundle. ASSUME: the reason is written to the transcript. Not checked.
 
 Gate:
@@ -238,7 +245,7 @@ Inputs to the table hash. A change to any one of them asks again:
 
 - the list of services in the stack
 - the chosen tree path and branch of each service and of the env repo (not the sha, because the tree approval already covers each commit)
-- every `stack.yaml` `keys` entry and `gaps` entry
+- every `stack.yaml` `keys` entry, `gaps` entry, and `cdn` entry
 - the image tag and digest of every substitute and every wStack infra image
 - the content hash of every file in each `stubs/` folder
 - the content of the org deny list
@@ -255,6 +262,7 @@ Per stack, on the stack's own network:
 - One local project id (`WSTACK_PROJECT`). Each slice maps every project-id key to it.
 - Resolver: a DNS container that every service uses as its `dns:` server, so Docker's embedded DNS still resolves container names and forwards the rest to it. It logs every query. It answers NXDOMAIN for the org deny list in `01Project/<org>/stack-deny.txt`. `up` starts the infra first, reads the resolver IP, then starts the services with it. Docker picks each stack's subnet. FACT from spike S-e: CoreDNS 1.12.0 does this. Its image has no shell, so the Corefile is a mount.
 - Recorder: one mitmproxy container with one reverse-mode port per HTTP edge, and stub routes that serve files from the slices' `stubs/`. A wStack addon reads a fault control file for injection (section 11). It writes a HAR file into the tmpfs volume, and one call log line per finished or dropped call. FACT from spike S-b: mitmproxy 12.3.1 runs several `--mode reverse:<url>@<port>` listeners in one process, and the addon finds the listener port in `flow.client_conn.sockname[1]`. It writes the HAR only on a graceful stop, so the collector stops the recorder before it reads the HAR.
+- Cdn: only when a slice declares `cdn`. It runs `stack_cdn.py` in the tools image. At start it makes a throwaway CA and a server certificate for the host name `cdn`, then deletes the CA key. The server key stays in a temp folder in the container. It writes `/render/cdn/ca.pem` and `/render/cdn/ca-bundle.pem` (the system CAs plus that CA) and answers `GET` and `HEAD` on `https://cdn/<object path>` with that object of the declared bucket in fake-gcs-server. It needs no internet.
 - Egress is allowed. The resolver deny list and the key gate are two separate walls. Neither one stops a hard-coded IP address. The report says so.
 
 ### 10. Build and start
