@@ -288,8 +288,8 @@ printf '%s\n' 'def leaky_header():' '    """' "    Given: the made-up value $sec
   '    Then:  nothing changes' '    Edges: example-service -> worker-a' '    Kind:  happy' '    """' > "$features/zz_leak.py"
 leak_bundle="$work_dir/bundle-leak"
 run bash "$run_sh" "$stack_id" --bundle "$leak_bundle"
-assert "R140: the scan after the report files deletes the bundle, exits 1, and writes no stamp" \
-  '[ "$status" = 1 ] && [ ! -e "$leak_bundle" ] && [ "$(stamp_text)" = "$stamp_before" ] && [[ "$out" == *"stack-run: the scan exited 1: the bundle is deleted"* ]]'
+assert "R140, R159: the scan after the report files deletes the bundle, exits 1, and the failed full run removes the stamp" \
+  '[ "$status" = 1 ] && [ ! -e "$leak_bundle" ] && [ -z "$(stamp_text)" ] && [[ "$out" == *"stack-run: the scan exited 1: the bundle is deleted"* ]] && [[ "$out" == *"stamp removed: the last full run did not pass"* ]]'
 rm "$features/zz_leak.py"
 
 echo "== run 5: an edit after up (rulings R138, R143, R150)"
