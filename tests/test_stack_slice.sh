@@ -31,6 +31,7 @@ expect_one_error() {  # <slice name> <rule text>
 }
 expect_one_error container-name "container_name"
 expect_one_error fixed-port "fixed host port"
+expect_one_error public-port "host address not 127.0.0.1"
 expect_one_error image-not-pinned "image not pinned"
 expect_one_error env-app-not-mapped "env_source app not mapped"
 expect_one_error partial-header "partial feature header"

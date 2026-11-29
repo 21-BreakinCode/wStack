@@ -24,6 +24,13 @@ def _has_fixed_host_port(port) -> bool:
     return bool(host_port)
 
 
+def _host_ip(port) -> str:
+    if isinstance(port, dict):
+        return str(port.get("host_ip") or "")
+    parts = str(port).split("/")[0].split(":")
+    return parts[0] if len(parts) == 3 else ""
+
+
 def _mounted_stub_paths(service: dict) -> list:
     paths = []
     for volume in service.get("volumes") or []:
@@ -52,6 +59,9 @@ def _lint_compose(slice_dir: str, compose: dict) -> list:
         for port in service.get("ports") or []:
             if _has_fixed_host_port(port):
                 errors.append("compose.yml: fixed host port: service %s publishes %s" % (name, json.dumps(port)))
+            if _host_ip(port) not in ("", "127.0.0.1"):  # ruling R162
+                errors.append("compose.yml: host address not 127.0.0.1: service %s publishes %s"
+                              % (name, json.dumps(port)))
         for stub_path in _mounted_stub_paths(service):
             if not os.path.exists(os.path.join(slice_dir, stub_path)):
                 errors.append("compose.yml: missing stub path: service %s mounts %s" % (name, stub_path))

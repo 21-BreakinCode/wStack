@@ -101,8 +101,8 @@ print("== infra")
 check("the infra holds pubsub, gcs, resolver, recorder, and tools",
       lambda: sorted(services) == ["gcs", "pubsub", "recorder", "resolver", "tools"])
 check("no service has container_name", lambda: not any("container_name" in service for service in all_services))
-check("every infra ports entry is a bare container port",
-      lambda: all(re.fullmatch(r"[0-9]+", str(port)) for service in services.values()
+check("R162: every infra ports entry is 127.0.0.1 with a container port",
+      lambda: all(re.fullmatch(r"127\.0\.0\.1::[0-9]+", str(port)) for service in services.values()
                   for port in service.get("ports") or []))
 check("images.json pins pubsub-emulator and fake-gcs-server by tag and digest",
       lambda: pinned.match(images["pubsub-emulator"]) and pinned.match(images["fake-gcs-server"])
@@ -131,8 +131,8 @@ check("tools mounts scripts/stack read-only at /scripts, for the tap (R63)",
       == [{"type": "bind", "source": stack_dir, "target": "/scripts", "read_only": True, "bind": no_create}])
 check("pubsub uses WSTACK_PROJECT and port 8085",
       lambda: f"--project={env['client-c']['WSTACK_PROJECT']}" in services["pubsub"]["command"]
-      and "--host-port=0.0.0.0:8085" in services["pubsub"]["command"] and services["pubsub"]["ports"] == ["8085"])
-check("gcs listens on http port 4443", lambda: services["gcs"]["ports"] == ["4443"]
+      and "--host-port=0.0.0.0:8085" in services["pubsub"]["command"] and services["pubsub"]["ports"] == ["127.0.0.1::8085"])
+check("gcs listens on http port 4443", lambda: services["gcs"]["ports"] == ["127.0.0.1::4443"]
       and "-port" in services["gcs"]["command"] and "4443" in services["gcs"]["command"])
 
 print("== recorder")
@@ -144,7 +144,7 @@ check("ports: stub 18000, real edges sorted by (from, to) skipping a Pub/Sub-onl
 check("a Pub/Sub-only app gets no runner listener", lambda: "runner->worker-b" not in ports)
 check("a stub edge adds no reverse mode and no repeated port (R96)",
       lambda: recorder["command"].count("reverse:http://127.0.0.1:9@18000") == 1
-      and recorder["ports"].count("18000") == 1)
+      and recorder["ports"].count("127.0.0.1::18000") == 1)
 check("service_env is the same with the runner ports",
       lambda: env["example-service"] == service_env(
           plan, "example-service", {key: port for key, port in ports.items() if not key.startswith("runner->")}))
@@ -157,7 +157,7 @@ check("the recorder command is the S-b flags, one reverse mode per real HTTP edg
           "--mode", "reverse:http://example-api:8000@18003", "--mode", "reverse:http://client:3000@18004",
           "--mode", "reverse:http://example-api:8000@18005", "--mode", "reverse:http://worker-api:8080@18006",
           "-s", "/wstack_addon.py", "--set", "hardump=/render/recorder/http.har", "--set", "connection_strategy=lazy"])
-check("the recorder publishes each listener port", lambda: recorder["ports"] == [str(port) for port in range(18000, 18007)])
+check("the recorder publishes each listener port", lambda: recorder["ports"] == [f"127.0.0.1::{port}" for port in range(18000, 18007)])
 check("the recorder mounts the addon read-only", lambda: bind(recorder["volumes"], "/wstack_addon.py") == [
     {"type": "bind", "source": f"{stack_dir}/recorder/wstack_addon.py", "target": "/wstack_addon.py",
      "read_only": True, "bind": no_create}])
@@ -195,6 +195,10 @@ check("named volumes, absolute paths, variables, and anonymous volumes stay",
                                          "/anonymous"] and es_api["volumes"][6] == {"type": "volume", "source": "data", "target": "/more"})
 check("a relative long bind source becomes absolute",
       lambda: es_api["volumes"][5] == {"type": "bind", "source": f"{es_dir}/config", "target": "/config"})
+check("R162: each slice port publishes on 127.0.0.1 only, short and long syntax",
+      lambda: es_api["ports"] == [{"target": 8000, "host_ip": "127.0.0.1"}]
+      and wa["worker-api"]["ports"] == ["127.0.0.1::8080/tcp", "127.0.0.1::9090"]
+      and wa["aa-cache"]["ports"] == ["127.0.0.1::6379"])
 check("a ${WSTACK_TREE_*} build context stays", lambda: es_api["build"] == "${WSTACK_TREE_EXAMPLE_SERVICE}")
 check("a relative build context becomes absolute and keeps its dockerfile",
       lambda: wa["worker-api"]["build"] == {"context": f"{wa_dir}/docker", "dockerfile": "Dockerfile.dev"})

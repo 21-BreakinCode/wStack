@@ -324,7 +324,7 @@ for _ in $(seq 1 20); do
 done
 recorder_id="$(docker ps -q --filter "label=com.docker.compose.project=$project" \
   --filter "label=com.docker.compose.service=recorder")"
-docker_recorder_port="$(docker port "$recorder_id" 18001 | sed -n 's/^0\.0\.0\.0://p' | head -1)"
+docker_recorder_port="$(docker port "$recorder_id" 18001 | sed -n 's/^127\.0\.0\.1://p' | head -1)"
 assert "the recorder runs again after the collect, on the host port of the new ports.json" \
   '[ "$(blob_through_recorder)" = 128 ] && [ "$new_recorder_port" = "$docker_recorder_port" ]'
 assert "no log holds a Compose warning" '! grep -rq "level=warning" "$bundle/logs" && ! grep -q "level=warning" <<< "$logs_out"'

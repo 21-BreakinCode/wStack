@@ -29,6 +29,20 @@ TOOLS_DOCKERFILE = os.path.join(STACK_DIR, "images", "tools.Dockerfile")
 RESOLVER_IP = "${WSTACK_RESOLVER_IP}"  # stack-up.sh sets it after it reads the resolver IP (spike S-e)
 APP_LABEL = "wstack.app"
 DENY_HOST = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*")
+LOCAL_HOST_IP = "127.0.0.1"  # ruling R162: no published port is reachable from the network
+
+
+def local_port(port):
+    """A ports entry published on 127.0.0.1 only, on a host port that Docker picks (ruling R162). The slice lint
+    refuses a fixed host port and another host address, so those forms pass through unchanged."""
+    if isinstance(port, dict):
+        return port if port.get("host_ip") else {**port, "host_ip": LOCAL_HOST_IP}
+    parts = str(port).split("/")[0].split(":")
+    if len(parts) == 1:
+        return f"{LOCAL_HOST_IP}::{port}"
+    if len(parts) == 3 and not parts[0] and not parts[1]:
+        return f"{LOCAL_HOST_IP}{port}"
+    return port
 
 
 def compose_names(stack_id: str) -> dict:
@@ -121,7 +135,7 @@ def _recorder_service(images: dict, edges: list, slices: dict, volume: str) -> d
             # lazy: the stub listener never opens its upstream, because the addon answers in the request hook
             "command": ["mitmdump"] + [arg for mode in modes for arg in ("--mode", mode)]
                        + ["-s", ADDON_TARGET, "--set", f"hardump={HAR_PATH}", "--set", "connection_strategy=lazy"],
-            "ports": [str(STUB_PORT)] + [str(port) for _key, port in reverse_listeners],
+            "ports": [local_port(str(port)) for port in [STUB_PORT] + [port for _key, port in reverse_listeners]],
             "stop_grace_period": "30s",  # mitmdump writes the HAR only on a graceful stop (spike S-b)
             "volumes": [_read_only_bind(ADDON_SOURCE, ADDON_TARGET), f"{volume}:/render"]
                        + [_read_only_bind(stubs, f"/stubs/{app}") for app, stubs in stub_dirs if os.path.isdir(stubs)]}
@@ -136,11 +150,11 @@ def infra_compose(plan: dict, images: dict, edges: list, slices: dict) -> dict:
         "pubsub": {"image": images["pubsub-emulator"],
                    "command": ["gcloud", "beta", "emulators", "pubsub", "start",
                                f"--host-port=0.0.0.0:{PUBSUB_PORT}", f"--project={LOCAL_PROJECT}"],
-                   "ports": [str(PUBSUB_PORT)]},
+                   "ports": [local_port(str(PUBSUB_PORT))]},
         "gcs": {"image": images["fake-gcs-server"],
                 "command": ["-scheme", "http", "-port", str(GCS_PORT), "-backend", "memory",
                             "-external-url", f"http://gcs:{GCS_PORT}"],
-                "ports": [str(GCS_PORT)]},
+                "ports": [local_port(str(GCS_PORT))]},
         # a folder mount: a single-file mount served an old copy after a replace (ruling R76, Task 18a probe)
         "resolver": {"image": images["coredns"], "command": ["-conf", "/etc/coredns/Corefile"],
                      "volumes": [_read_only_bind(resolver_dir, "/etc/coredns")]},
@@ -172,6 +186,8 @@ def _volume(volume, slice_dir: str):
 def _slice_service(service: dict, image: str, slice_dir: str) -> dict:
     """One slice service with its relative host paths made absolute, its per-stack image tag, and the resolver."""
     changes = {"dns": [RESOLVER_IP]}
+    if "ports" in service:
+        changes["ports"] = [local_port(port) for port in service["ports"] or []]
     if "volumes" in service:
         changes["volumes"] = [_volume(volume, slice_dir) for volume in service["volumes"] or []]
     env_file, build = service.get("env_file"), service.get("build")
