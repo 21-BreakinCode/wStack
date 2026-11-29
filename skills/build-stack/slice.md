@@ -1,0 +1,114 @@
+# Write a stack slice
+
+A slice is the folder that tells `/wstack:build-stack` how to run one service. You write it by hand in the vault, at `Services/<app>/stack/`, next to the service's contract. The scripts check it and stop with a reason on each problem. Read this file, then copy the example slices in `${CLAUDE_PLUGIN_ROOT}/tests/fixtures/stack/vault/01Project/Acme/Services/`.
+
+## Which services need a slice
+
+Every service in the stack needs a slice: the root and each neighbor. A neighbor with no slice stops the plan with `stack: no slice: <path> does not exist`. Write the slice of a neighbor first, or ask its owner for it.
+
+A repository that runs nothing in a container gets no slice. Examples are a static bundle library and a package that other services import. The local stack does not cover it.
+
+## Layout
+
+```
+Services/<app>/stack/
+  stack.yaml    env source, key classification, gaps, stubs
+  compose.yml   this app's containers
+  stubs/        canned responses for edges to apps outside the stack
+  features/     one Python file per scenario scope
+```
+
+## stack.yaml
+
+```yaml
+env_source:
+  app: env-repo                          # the env repo app in the Service Mapping
+  chart: packages/example-service
+  values: packages/example-service/values-development.yml.tpl
+  compare_ref: origin/development        # the branch that this values file deploys from
+keys:
+  example-config/config.yaml:            # <ConfigMap or Secret name>/<data key>
+    storage.bucket_name: { swap: example-local }
+    "*.timeout": { allow: "a number, no resource" }
+  env:                                   # container env vars
+    STORAGE_EMULATOR_HOST: { swap: "${WSTACK_GCS_HOST}" }
+gaps:
+  postgres: "development database version: 14.x"
+render:
+  values: { image.tag: wstack-local }
+stubs:
+  legacy-d: stubs/legacy-d.json
+```
+
+- `env_source`: all slices of one stack use the same env repo. If the service has no development values file, use the closest values file that is not production. Set `compare_ref` to the branch that file deploys from. Add a `gaps` line that names the environment you used.
+- `keys`: every rendered key must match one entry. `swap: <value>` replaces the value. `allow: <reason>` keeps a plain value. `allow_real: <reason>` keeps a value that reaches a real resource. Globs are allowed.
+- A marked value needs `swap` or `allow_real`, because `allow` is not enough. The gate marks each value from Vault. It also marks each value that looks like a URL, host, bucket, topic, project ID, email, or chat channel.
+- A ConfigMap file in YAML or JSON gives one key per leaf, in dot form. A Secret data key is one key, named after itself: `config/production.yml: { production.yml: { swap: ... } }`.
+- If the code picks its behavior from an environment name, for example `NODE_ENV`, check what that name selects in the code. Swap the values that it points at a real resource.
+- `gaps`: what the local run does not reproduce for this app.
+- `render`: values and template functions that the deploy tool adds at deploy time.
+- `stubs`: one stub file for each edge to an app outside the stack.
+
+You do not have to classify every key before the first build. Write `env_source` and the keys that you know. `/wstack:build-stack` renders the template, and the key gate lists every key that has no entry and stops. Add those keys and run it again. The gate prints key paths only, never values.
+
+## compose.yml
+
+```yaml
+services:
+  api:
+    build: ${WSTACK_TREE_EXAMPLE_SERVICE}
+    image: python:3.9-slim@sha256:<64 hex digits>
+    platform: linux/amd64
+    labels:
+      wstack.app: example-service
+    ports:
+      - "8000"
+    entrypoint: ["sh", "-c", ". /render/example-service/env && exec python -m app"]
+    volumes:
+      - ${WSTACK_RENDER_VOLUME}:/render:ro
+      - type: volume
+        source: ${WSTACK_RENDER_VOLUME}
+        target: /app/config/config.yaml
+        read_only: true
+        volume: { subpath: example-service/files/example-config/config.yaml }
+```
+
+- The rendered configuration is in the render volume, after the swaps. Each file is at `/render/<app>/files/<ConfigMap or Secret name>/<data key>`. The env vars are in `/render/<app>/env`, as `export NAME='value'` lines.
+- wStack does not put them into your container. Mount each file where the code reads it, with a `subpath` volume mount. Source the env file in the entrypoint, then start the service command of the Dockerfile.
+
+- Build each service from `${WSTACK_TREE_<APP>}` with the repository's own Dockerfile. `<APP>` is the app name in upper case, with `_` for `-`.
+- Label each container `wstack.app: <app>`.
+- Publish the container port only, never a fixed host port. Never set `container_name`.
+- Pin every image with a tag and a digest. `docker buildx imagetools inspect <image>:<tag>` prints the digest.
+- If the base image or the Dockerfile has no arm64 build, set `platform: linux/amd64`.
+- Use the wStack variables for every local address: `WSTACK_NETWORK`, `WSTACK_PROJECT`, `WSTACK_PUBSUB_HOST`, `WSTACK_GCS_HOST`, `WSTACK_RENDER_VOLUME`, `WSTACK_TREE_<APP>`, and `WSTACK_URL_<APP>`.
+
+## stubs/
+
+If an edge's app is not in the stack, `WSTACK_URL_<APP>` points at the recorder stub route. A call to `${WSTACK_URL_<APP>}/<path>` reads `stubs/<app>/<path>`, then `stubs/<app>/<path>.json`. A call to the bare URL reads `stubs/<app>.json`. A path with no file gets status 404. The report lists each stub edge as "stubbed, not proved".
+
+## features/
+
+```python
+from wstack_stack import stack
+
+
+def round_trip_completes():
+    """
+    Given: one video folder in the storage substitute
+    When:  the client posts it to /folders
+    Then:  the task reaches done within 300 s
+    Edges: example-service -> worker-a
+    Kind:  happy
+    """
+    stack.http("example-service", "POST", "/folders")
+```
+
+- Each top-level function with all five header lines is one scenario. A partial header stops the build.
+- `Kind` is `happy` or `failure`. `Edges` names app pairs in the call direction.
+- The helper calls are `stack.http`, `stack.publish`, `stack.wait_message`, `stack.storage_list`, `stack.calls`, `stack.inject`, `stack.wait_until`, and `stack.run_id`.
+- Each real edge needs a passing happy scenario and a passing failure scenario. A real edge is an edge between two apps that both run in the stack. Otherwise `/wstack:run-stack` writes no pass stamp.
+
+## The org deny list
+
+`stack-deny.txt` in the org folder, next to `Services/`, lists the hosts that no container can resolve. Write one host per line. A host blocks its subdomains too. A line that starts with `#` is a comment. If the file does not exist, no host is blocked, so write it before the first build. List the real hosts of your development resources.

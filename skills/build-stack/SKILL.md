@@ -31,7 +31,7 @@ Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/stack-build.sh" --vault "<vault>" --tre
 - 0: the stack is up. Tell the user the stack id, and that `/wstack:run-stack` runs the scenarios. Show each `no hook:` line: no push from that repository is checked.
 - 4: each `choose <app>` block lists the trees of one app. Ask the user which tree to use for each app, with AskUserQuestion. Add one `--choose <app>=<tree path>` for each answer, and run the loop again.
 - 3: each `next: <command>` line is one approval. Show the table file of the output to the user before a `stack-confirm-subs.sh` command. Run each command in order. The guard asks the user on each one. If a command exits non-zero, print its output and stop. When every command exits 0, run the loop again with the same flags.
-- 1 or 2: print the output and stop.
+- 1 or 2: print the output and stop. If the output has a `stack: no slice:` line or a slice lint line, tell the user that `${CLAUDE_PLUGIN_ROOT}/skills/build-stack/slice.md` explains how to write a slice.
 
 ## A command that waits for the user
 
