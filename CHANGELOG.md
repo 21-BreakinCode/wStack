@@ -1,8 +1,13 @@
 # Changelog
 
+## 0.13.8 - 2026-11-29
+
+- **fix:** The Vault path of a template `secret` read stays readable in the report. Before, a username equal to the last path segment replaced that segment with a Vault label.
+- **docs:** The slice guide says how an amd64 Chrome runs under emulation: the namespace sandbox in place of the setuid helper.
+
 ## 0.13.7 - 2026-11-29
 
-- **fix:** When the services do not start, stack-up prints the compose error lines and the last redacted log lines of each app. Before, it printed only "services up failed".
+- **fix:** A failed services start prints the compose error lines and the last redacted log lines of each app. Before, stack-up printed only "services up failed".
 
 ## 0.13.6 - 2026-11-29
 

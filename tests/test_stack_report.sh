@@ -373,6 +373,8 @@ printf '%s\n' 'env_source:' '  values: packages/worker-a/values.yml.tpl' 'keys:'
   > "$public_org/Services/worker-a/stack/stack.yaml"
 printf '%s\n' 'bucket: "made-up-literal-bucket"' '{{ with secret "secret/worker-a" }}' \
   'token: {{ .Data.data.token }}' 'url: https://{{ .Data.data.host }}/v1' '{{ end }}' \
+  'admin: {{ with secret "secret/worker-a/users/example-admin" }}{{ .Data.data.username }}{{ end }}' \
+  'reader: {{- with secret (print "secret/worker-a/users/example-reader") }}{{ .Data.data.username }}{{ end }}' \
   > "$work_dir/env-repo/packages/worker-a/values.yml.tpl"
 printf '%s\n' 'services:' '  worker-a-api:' '    image: example/worker-a' '  example-cache:' '    image: example/cache' \
   > "$public_org/Services/worker-a/stack/compose.yml"
@@ -392,6 +394,8 @@ assert "public texts: the stack.yaml swap values and reasons" \
   'grep -qxF example-local-bucket <<< "$public_out" && grep -qxF "a level name, no resource" <<< "$public_out"'
 assert "public texts: a values template literal, with its quotes removed" 'grep -qxF made-up-literal-bucket <<< "$public_out"'
 assert "public texts: no template action text, so a Vault read stays secret" '! grep -q "Data.data" <<< "$public_out"'
+assert "public texts: a Vault path of a template action and each path segment, so a username equal to a segment stays in the path" \
+  'grep -qxF secret/worker-a/users/example-admin <<< "$public_out" && grep -qxF example-admin <<< "$public_out" && grep -qxF example-reader <<< "$public_out"'
 assert "public texts: no comment line and no text under 8 characters" \
   '! grep -q "made-up deny list" <<< "$public_out" && ! grep -qxF swap <<< "$public_out"'
 assert "public texts: each app name of the plan, with the edge ends" \

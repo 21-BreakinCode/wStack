@@ -46,6 +46,7 @@ NOT_RUNNABLE = "not runnable"
 EVIDENCE_ROOT = "/tmp/wstack-evidence"  # the task bundles of spec section 12
 RUNNER_DIR = os.path.join(STACK_DIR, "runner")
 TEMPLATE_ACTION = re.compile(r"\{\{.*?\}\}")
+VAULT_PATH_ARG = re.compile(r'\bsecret\s*\(?\s*(?:print\s+)?"([^"]+)"')  # secret "<p>" and secret (print "<p>")
 RECORDER_FILES = {"WSTACK_FAULT_FILE": "/render/recorder/fault.json",
                   "WSTACK_CALLS_FILE": "/render/recorder/calls.jsonl", "WSTACK_TAP_FILE": "/render/taps/messages.jsonl"}
 
@@ -266,13 +267,17 @@ def _leaves(value) -> list:
 
 def _template_literals(path: str) -> list:
     """Per line of a values template with its {{ }} actions removed: the line, and the value after the first colon
-    without quotes. A Vault read is an action, so no Vault value comes out of it."""
+    without quotes. A Vault read is an action, so no Vault value comes out of it. The path of each `secret "<path>"`
+    action and each of its segments is text a person wrote, so it is public too."""
     try:
         with open(path, encoding="utf-8") as handle:
-            lines = [TEMPLATE_ACTION.sub("", line).strip() for line in handle]
+            raw_lines = handle.read().split("\n")
     except (FileNotFoundError, UnicodeDecodeError):
         return []
-    return lines + [line.split(":", 1)[1].strip().strip("'\"") for line in lines if ":" in line]
+    lines = [TEMPLATE_ACTION.sub("", line).strip() for line in raw_lines]
+    vault_paths = [found for line in raw_lines for found in VAULT_PATH_ARG.findall(line)]
+    return (lines + [line.split(":", 1)[1].strip().strip("'\"") for line in lines if ":" in line]
+            + vault_paths + [segment for vault_path in vault_paths for segment in vault_path.split("/")])
 
 
 def public_texts(stack_id: str) -> list:
