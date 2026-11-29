@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Quiet mode check for guard.sh. Reads one Bash command on stdin. Prints the category of the first step that other
 people can see, or nothing. Prints "unreadable" when it cannot read the command. Arguments: the deploy list of guard.sh.
-With --exemption-segments it prints the copy that the read-only check of guard.sh reads, one segment per line."""
+With --exemption-segments it prints the copy that the read-only check of guard.sh reads, one segment per line.
+With --record-check it prints "held" when the command can record a judgment (ruling RF3j)."""
 from __future__ import annotations
 
 import re
@@ -42,6 +43,10 @@ GH_WRITES = (  # (command group, write verbs, category)
     ("gist", "create|edit|delete", "a gist write"),
 )
 MAX_DEPTH = 8
+READ_ONLY_ACTIONS = {"risk-record.sh": {"lookup"}, "risk_contract.py": {"lookup", "report", "held-count"}}
+FREE_SOURCES = {"consent", "quiet"}  # a record with these sources opens no step
+FAN_OUT = {"xargs", "parallel"}  # they add words that the guard cannot see
+EXPANSION = re.compile(r"[$`*?\[{]")  # a word that the shell can expand into more words, as $x into --source judge
 
 
 def _double_quoted(text: str, i: int) -> tuple[str, int]:
@@ -224,6 +229,46 @@ def exemption_segments(text: str) -> str:
     return SEPARATOR_RE.sub("\n", "".join(pieces))
 
 
+def source_values(args: list) -> list:
+    """The value of each --source option, as argparse reads it: also abbreviated (--sou) or joined (--source=x)."""
+    values = []
+    for index, arg in enumerate(args):
+        name, joined, value = arg.partition("=")
+        if len(name) > 2 and "--source".startswith(name):
+            values.append(value if joined else (args[index + 1] if index + 1 < len(args) else ""))
+    return values
+
+
+def record_call_held(words: list, index: int) -> bool:
+    """A risk script call passes only as a read-only action, or as a risk-record.sh call in literal words where each
+    --source value is consent or quiet. A script name with no words after it is no call, as in git add risk-record.sh."""
+    script, args = _basename(words[index]), words[index + 1:]
+    if any(_basename(word) in FAN_OUT for word in words[:index]):
+        return True
+    if not args or args[0] in READ_ONLY_ACTIONS[script]:
+        return False
+    sources = source_values(args)
+    literal = not any(EXPANSION.search(word) for word in words)
+    return not (script == "risk-record.sh" and literal and sources and set(sources) <= FREE_SOURCES)
+
+
+def records_judgment(text: str, depth: int = 0) -> bool:
+    """True when a risk script call can record a judgment, also inside quoted text as in bash -c, or when the command
+    names a risk script and shlex cannot read it."""
+    try:
+        found = commands(clean(text))
+    except ValueError:
+        return any(name in re.sub(r"[\"'\\$]", "", text) for name in READ_ONLY_ACTIONS)
+    for words in found:
+        for index, word in enumerate(words):
+            if _basename(word) in READ_ONLY_ACTIONS and record_call_held(words, index):
+                return True
+            nested = NESTED.search(word) and not set(word) <= SEPARATOR_CHARS
+            if nested and depth < MAX_DEPTH and records_judgment(word, depth + 1):
+                return True
+    return False
+
+
 def commands(text: str) -> list:
     """Splits a cleaned command into commands, each a list of words, at ; && || | & ( ) and new lines."""
     found, words = [], []
@@ -383,6 +428,10 @@ def main(argv: list) -> int:
     text = sys.stdin.buffer.read().decode("utf-8", "surrogateescape")
     if argv[:1] == ["--exemption-segments"]:
         sys.stdout.buffer.write(exemption_segments(text).encode("utf-8", "surrogateescape"))
+        return 0
+    if argv[:1] == ["--record-check"]:
+        if records_judgment(text):
+            print("held")
         return 0
     try:
         hit = classify(text, argv)

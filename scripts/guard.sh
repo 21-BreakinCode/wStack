@@ -404,10 +404,19 @@ if [ -n "$held_category" ]; then
   emit deny "$held_reason"
   exit 0
 fi
-# Ruling RF3i: only the wstack:risk-judge agent records a judgment, so Claude cannot write its own proceed. A judgment
-# opens steps in away mode, as a mode file does, so this check comes before the kill switch.
-if [[ "$command_text" == *risk-record.sh* && "$agent_type" != *risk-judge \
-  && "$command_text" =~ --source(=|[[:space:]]+)${optional_quote}judge${optional_quote}([[:space:]]|$) ]]; then
+# Rulings RF3i and RF3j: only the wstack:risk-judge agent records a judgment, so Claude cannot write its own proceed.
+# Another caller passes only with a read-only call or a literal consent or quiet source, in the words the shell gives
+# the script (quiet_check.py reads them). A judgment opens steps in away mode, as a mode file does, so this check comes
+# before the kill switch.
+record_check=""
+if [[ "$agent_type" != *risk-judge ]]; then
+  # Without quotes, backslashes, and $, so the text test also finds risk-rec''ord.sh.
+  unquoted_text="$(printf '%s' "$command_text" | LC_ALL=C tr -d "\\\\\"'\$")" || unquoted_text="$command_text"
+  if [[ "$unquoted_text" == *risk-record.sh* || "$unquoted_text" == *risk_contract.py* ]]; then
+    record_check="$(printf '%s' "$command_text" | python3 "$scripts_dir/lib/quiet_check.py" --record-check)" || record_check=held
+  fi
+fi
+if [ -n "$record_check" ]; then
   if away_on; then emit deny "wStack away mode: only the wstack:risk-judge agent records a judgment"; exit 0; fi
   emit ask "wStack: only the wstack:risk-judge agent records a judgment"
   exit 0
