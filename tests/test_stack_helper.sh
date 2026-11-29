@@ -277,6 +277,23 @@ check("wait_until raises TimeoutError with the last exception text",
       and len(attempts) > 1 and 0.3 <= elapsed < 2)
 check("wait_until on a check that stays false raises TimeoutError",
       lambda: isinstance(raised(lambda: stack.wait_until(lambda: False, 0.1, 0.05)), TimeoutError))
+
+# R157: a scenario starts with no fault and no log line of an earlier scenario
+append(calls_file, "\n")  # ends the partial call line above
+stack.inject("client-c->worker-a", {"status": 503}, 3)
+stack._start_scenario()
+check("R157: a new scenario starts with an empty fault file, not injected",
+      lambda: json.load(open(fault_file)) == {} and stack.injected is False
+      and stat.S_IMODE(os.stat(fault_file).st_mode) == 0o644)
+check("R157: calls() reads no line of an earlier scenario", lambda: stack.calls("client-c->worker-a") == [])
+check("R157: wait_message reads no line of an earlier scenario",
+      lambda: isinstance(raised(lambda: stack.wait_message("orders-created", is_order, 0.2)), TimeoutError))
+append(calls_file, json.dumps(call_rows[0]) + "\n")
+append(tap_file, tap_line("orders-created", b"made-up order three"))
+check("R157: calls() and wait_message read the lines of this scenario",
+      lambda: stack.calls("client-c->worker-a") == [call_rows[0]]
+      and stack.wait_message("orders-created", is_order, 1) == json.loads(tap_line("orders-created",
+                                                                                    b"made-up order three")))
 server.shutdown()
 PY
 
@@ -288,5 +305,5 @@ while IFS= read -r line; do
     *) echo "$line" ;;
   esac
 done <<< "$check_out"
-assert "the driver ran 42 checks" '[ "$(printf "%s\n" "$check_out" | grep -c "^PASS\|^FAIL")" = 42 ]'
+assert "the driver ran 46 checks" '[ "$(printf "%s\n" "$check_out" | grep -c "^PASS\|^FAIL")" = 46 ]'
 finish

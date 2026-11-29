@@ -107,7 +107,7 @@ def run(feature_dirs: list, stack_services: set, out_path: str, only_scenario=No
                 row["result"], failure = "error", import_error
                 row["started"] = import_started
             else:
-                stack.injected = False
+                stack._start_scenario()  # ruling R157: no fault or log line of an earlier scenario
                 row["started"] = _started_now()
                 begin = time.monotonic()
                 try:

@@ -55,14 +55,36 @@ def _api(url: str, method: str = "GET", payload: dict | None = None) -> dict:
     return jsonlib.loads(data or b"{}")
 
 
-def _jsonl(path: str) -> list:
-    """The finished lines of a JSONL file, or [] when it does not exist yet."""
+def _jsonl(path: str, offset: int = 0) -> list:
+    """The finished lines of a JSONL file after byte offset, or [] when it does not exist yet."""
     try:
-        with open(path, encoding="utf-8") as handle:
-            text = handle.read()
+        with open(path, "rb") as handle:
+            handle.seek(offset)
+            text = handle.read().decode("utf-8")
     except FileNotFoundError:
         return []
     return [jsonlib.loads(line) for line in text.split("\n")[:-1] if line]  # the last piece can be a partial line
+
+
+def _size(path: str) -> int:
+    try:
+        return os.path.getsize(path)
+    except FileNotFoundError:
+        return 0
+
+
+def _write_fault_file(fault_file: str, control: dict) -> None:
+    """Replace the fault file in one step, so the addon never reads half a file."""
+    fd, temp_path = tempfile.mkstemp(dir=os.path.dirname(fault_file), prefix=os.path.basename(fault_file) + ".")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            os.fchmod(handle.fileno(), FAULT_FILE_MODE)
+            jsonlib.dump(control, handle)
+        os.replace(temp_path, fault_file)
+    except BaseException:
+        if os.path.exists(temp_path):
+            os.unlink(temp_path)
+        raise
 
 
 def _listener_port(edge: str) -> int:
@@ -76,6 +98,17 @@ def _listener_port(edge: str) -> int:
 class _Stack:
     def __init__(self):
         self.injected = False  # the runner resets it before each scenario (ruling R73)
+        self._offsets = {}  # file path -> its size when the scenario started (ruling R157)
+
+    def _start_scenario(self) -> None:
+        """The runner calls this before each scenario (ruling R157): no fault of an earlier scenario stays, and
+        calls() and wait_message read only the lines written after this point."""
+        self.injected = False
+        fault_file = os.environ.get("WSTACK_FAULT_FILE", FAULT_FILE)
+        if os.path.exists(fault_file):
+            _write_fault_file(fault_file, {})
+        self._offsets = {path: _size(path) for path in (os.environ.get("WSTACK_CALLS_FILE", CALLS_FILE),
+                                                        os.environ.get("WSTACK_TAP_FILE", TAP_FILE))}
 
     @property
     def run_id(self) -> str:
@@ -113,7 +146,7 @@ class _Stack:
         deadline = time.monotonic() + timeout
         while True:
             tap_file = os.environ.get("WSTACK_TAP_FILE", TAP_FILE)
-            for line in _jsonl(tap_file):
+            for line in _jsonl(tap_file, self._offsets.get(tap_file, 0)):
                 if line.get("topic") == topic and match(line):
                     return line
             if time.monotonic() >= deadline:
@@ -135,7 +168,8 @@ class _Stack:
         """The call log lines of one edge (ruling R70). mitmproxy writes the HAR only on a stop, so this reads the
         call log that the recorder addon appends to."""
         port = _listener_port(edge)
-        return [line for line in _jsonl(os.environ.get("WSTACK_CALLS_FILE", CALLS_FILE))
+        calls_file = os.environ.get("WSTACK_CALLS_FILE", CALLS_FILE)
+        return [line for line in _jsonl(calls_file, self._offsets.get(calls_file, 0))
                 if str(line.get("port")) == str(port)]
 
     def inject(self, edge: str, fault: dict, count: int) -> None:
@@ -156,16 +190,7 @@ class _Stack:
                 control = jsonlib.load(handle)
         except FileNotFoundError:
             control = {}
-        fd, temp_path = tempfile.mkstemp(dir=os.path.dirname(fault_file), prefix=os.path.basename(fault_file) + ".")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                os.fchmod(handle.fileno(), FAULT_FILE_MODE)
-                jsonlib.dump({**control, str(port): {**fault, "count": count}}, handle)
-            os.replace(temp_path, fault_file)
-        except BaseException:
-            if os.path.exists(temp_path):
-                os.unlink(temp_path)
-            raise
+        _write_fault_file(fault_file, {**control, str(port): {**fault, "count": count}})
 
     def wait_until(self, check, timeout: float, interval: float = 1.0) -> None:
         """Return when check() is true. A check that raises counts as false. After timeout, raise TimeoutError with

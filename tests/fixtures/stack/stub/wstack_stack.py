@@ -4,6 +4,9 @@
 class _Stack:
     injected = False
 
+    def _start_scenario(self):
+        self.injected = False
+
     def http(self, *args, **kwargs):
         return None
 

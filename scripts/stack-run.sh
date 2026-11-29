@@ -11,6 +11,7 @@
 #   4. Coverage and 5. report.md and report.html in the bundle (ruling R102), then the scan once more (R140).
 #   6. The pass stamp, when a scenario ran, every runnable scenario passed, coverage has no gaps, both scans passed
 #      (R103), and the run had no --feature or --scenario (R144). It holds the tree ids of built.json.
+#      A full run that does not pass removes stamp.json (R159).
 # The bundle folder is --bundle, else ~/.wstack/stacks/<id>/runs/<UTC timestamp>. It must be new or empty (R98).
 # --fresh-bundle deletes it first, only inside /tmp/wstack-evidence/ or the stack's runs folder (R150).
 # Exit 0 pass (stamp written), 1 fail or a Docker error, 2 bad call, 3 run /build-stack first, 5 a tree changed since
@@ -85,11 +86,23 @@ runner_name="wstack-$stack_id-runner-$run_id"
 mkdir -p "$bundle_dir"
 bundle_dir="$(cd "$bundle_dir" && pwd -P)"
 work_dir="$(mktemp -d)"
-is_clean=no
+is_clean=no is_pass=no is_full_run=yes
+[ -z "$feature$scenario" ] || is_full_run=no
+# Ruling R159: a full run that does not pass removes the old stamp, because the feature files sit outside the tree id.
+remove_stamp() {
+  [ "$is_full_run" = yes ] && [ "$is_pass" = no ] && [ -e "$state_dir/stamp.json" ] || return 0
+  rm -f "$state_dir/stamp.json"
+  echo "stamp removed: the last full run did not pass"
+}
 # The bundle folder stays only when both scans passed. R98 made sure it was new or empty.
 trap 'docker rm -f "$runner_name" >/dev/null 2>&1 || true; rm -rf "$work_dir"
-  [ "$is_clean" = yes ] || rm -rf "$bundle_dir"' EXIT
+  [ "$is_clean" = yes ] || rm -rf "$bundle_dir"; remove_stamp' EXIT
 trap 'exit 130' INT TERM
+# Ruling R157: no fault, call line, or tap line of an earlier run carries over. Each file keeps its owner.
+docker run --rm --label "wstack.stack=$stack_id" --network none -v "$volume:/render" "$tools_image" sh -c \
+  'for f in /render/recorder/calls.jsonl /render/taps/messages.jsonl; do [ ! -e "$f" ] || : > "$f"; done
+  [ ! -e /render/recorder/fault.json ] || echo "{}" > /render/recorder/fault.json' >/dev/null 2>&1 \
+  || { echo "stack-run: the recorder files of the last run could not be emptied"; exit 1; }
 args_text="$(python3 "$report_py" runner "$stack_id" "$bundle_dir" "$run_id" "$runner_name" "$feature" "$scenario")" \
   || exit 2
 runner_args=()
@@ -141,6 +154,7 @@ if [ -n "$feature$scenario" ]; then
   is_ready=1
 fi
 if [ "$is_ready" = 0 ] && python3 "$report_py" stamp "$stack_id" "$bundle_dir/results.json"; then
+  is_pass=yes
   echo "stack-run: pass: $bundle_dir"
   exit 0
 fi

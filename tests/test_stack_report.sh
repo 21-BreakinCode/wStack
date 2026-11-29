@@ -253,6 +253,27 @@ stamp_out="$(python3 "$stack_dir/stack_report.py" stamp "$stack_id" "$work_dir/r
 assert "R143: an app without a built tree id gets no stamp and one line" \
   '[ "$stamp_status" = 1 ] && [ ! -e "$state_dir/stamp.json" ] && [ "$stamp_out" = "stack-run: no pass stamp: write_stamp: worker-a: no tree id from the build" ]'
 
+echo "== rulings R157 and R159: the run empties the recorder files, and a failed full run removes the stamp"
+write_plan up false
+write_built
+mkdir -p "$state_dir/compose" "$work_dir/slices/example-service/features"
+echo 'def made_up(): pass' > "$work_dir/slices/example-service/features/orders.py"
+echo '{"services": {"tools": {"image": "made-up-tools"}}}' > "$state_dir/compose/infra.json"
+: > "$state_dir/compose/env"
+echo '{"repos": {}}' > "$state_dir/stamp.json"
+: > "$FAKE_LOG"
+FAKE_DOCKER_FAIL='' run_stack "$stack_id" --scenario made_up
+assert "R159: a partial run that does not pass keeps the stamp" \
+  '[ "$status" = 1 ] && [[ "$out" == *"wrote no results.json"* ]] && [ -e "$state_dir/stamp.json" ] && [[ "$out" != *"stamp removed"* ]]'
+: > "$FAKE_LOG"
+FAKE_DOCKER_FAIL='' run_stack "$stack_id"
+assert "R159: a full run that does not pass removes the stamp and says so" \
+  '[ "$status" = 1 ] && [ ! -e "$state_dir/stamp.json" ] && [[ "$out" == *"stamp removed: the last full run did not pass"* ]]'
+empty_line="$(grep -n "made-up-tools sh -c .*calls.jsonl.*messages.jsonl" "$FAKE_LOG" | cut -d: -f1 | head -1 || true)"
+runner_line="$(grep -n "runner-" "$FAKE_LOG" | cut -d: -f1 | head -1 || true)"
+assert "R157: the run empties calls.jsonl, messages.jsonl, and fault.json before the runner starts" \
+  '[ -n "$empty_line" ] && [ -n "$runner_line" ] && [ "$empty_line" -lt "$runner_line" ] && grep -q "fault.json" "$FAKE_LOG"'
+
 echo "== ruling R150: --fresh-bundle"
 write_plan planned false  # each run stops at check 1 with exit 3, after the bundle step
 mkdir -p "$evidence_task/stack" "$state_dir/runs/old-run"
