@@ -163,8 +163,15 @@ render
 assert "the chart error exits 1 with helm error" '[ "$status" = 1 ] && [[ "$out" == *"helm error"* ]]'
 assert "the chart error output does not hold the value" '[[ "$out" != *"$secret_bucket"* ]]'
 assert "the chart error leaves no volume" '! volume_exists'
+assert "a failed real render prints no tool error line" '[[ "$out" != *"detail:"* ]] && [[ "$out" != *"hint:"* ]]'
 render --static
 assert "a failed static render exits 1 with helm error" '[ "$status" = 1 ] && [[ "$out" == *"helm error"* ]]'
+assert "a failed static render prints the first helm error line, with the placeholder" \
+  '[[ "$out" == *"stack-render: worker-a: detail: Error: "*"vault:secret/acme/worker-a/storage#bucket"* ]]'
+printf '%s\n' '{{ .Values.nothere.tag }}' > "$env_tree/packages/worker-a/templates/fail.yaml"
+render --static
+assert "a static nil values key prints the nil pointer line and the render.values hint" \
+  '[ "$status" = 1 ] && [[ "$out" == *"detail: "*"nil pointer evaluating"* ]] && [[ "$out" == *"hint: a nil values key usually means a missing render.values entry"* ]]'
 assert "a failed static render leaves no keys-static.json" '[ ! -e "$state_dir/keys-static.json" ]'
 assert "a failed static render leaves no volume, network, or container" '[ -z "$(static_leftovers)" ]'
 rm "$env_tree/packages/worker-a/templates/fail.yaml"

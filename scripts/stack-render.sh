@@ -5,7 +5,8 @@
 # wstack-<id>-holder keeps alive until --down. It reads the Vault at VAULT_ADDR with ~/.vault-token, mounted
 # read-only, and writes keys.json. With --static: against a throwaway dev Vault seeded with placeholders,
 # into a throwaway volume, and writes keys-static.json. It reads no real Vault.
-# Tool output can quote a Vault value, so a failure prints only an exit code and a fixed label.
+# Tool output can quote a Vault value, so a failure prints only an exit code and a fixed label. With --static it
+# also prints the first error line of consul-template or helm, because the dev Vault holds only placeholders.
 # Exit 0 rendered, 1 render failure (after the volume and the holder are removed), 2 bad call, 3 without --static:
 # the static table is not approved (ruling R149).
 set -euo pipefail
@@ -74,6 +75,10 @@ render_failed() {
   last_line="$(printf '%s\n' "$2" | tail -n 1)"
   if printf '%s\n' "$last_line" | grep -Eqx "$label_pattern"; then label="$last_line"; fi
   echo "stack-render: render failed: exit $1, $label"
+  # static only: the throwaway dev Vault holds placeholders, so a tool error line holds no real value
+  if [ "$mode" = static ]; then
+    printf '%s\n' "$2" | grep -E '^[A-Za-z0-9._-]+: (detail|hint): ' | cut -c1-400 | sed 's/^/stack-render: /' || true
+  fi
   exit 1
 }
 # in_container <docker run arguments>: one throwaway step container. Its stderr is dropped.
@@ -143,16 +148,18 @@ if [ "$mode" = real ]; then
   vault_args=(-e VAULT_ADDR -v "$token_file:/vault-token:ro")
   container_token_file=/vault-token
   static_keys_args=(/state/keys-static.json) # approved above (R149); a key keeps the vault source it had there
+  render_mode_args=()
 else
   start_static_vault
   vault_args=(--network "$network" -e "VAULT_ADDR=http://$vault_name:8200")
   container_token_file=/render/.work/dev-token
   static_keys_args=()
+  render_mode_args=(static)
 fi
 
 step_mounts=(-v "$volume:/render" -v "$work_dir:/in:ro" -v "$stack_dir:/scripts:ro")
 in_container "${step_mounts[@]}" -v "$env_tree:/env-repo:ro" "${vault_args[@]}" \
-  --entrypoint sh "$render_image" /scripts/render_in_container.sh render "$container_token_file"
+  --entrypoint sh "$render_image" /scripts/render_in_container.sh render "$container_token_file" ${render_mode_args[@]+"${render_mode_args[@]}"}
 in_container "${step_mounts[@]}" --network none --entrypoint sh "$yq_image" /scripts/render_in_container.sh json
 in_container "${step_mounts[@]}" --network none -v "$state_dir:/state" \
   "$tools_image" python -I /scripts/stack_render.py write /in /render "/state/$keys_file" ${static_keys_args[@]+"${static_keys_args[@]}"}
