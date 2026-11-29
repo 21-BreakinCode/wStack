@@ -108,10 +108,11 @@ remove_stamp() {
 trap 'docker rm -f "$runner_name" >/dev/null 2>&1 || true; stop_jobs; rm -rf "$work_dir"
   [ "$is_clean" = yes ] || rm -rf "$bundle_dir"; remove_stamp' EXIT
 trap 'exit 130' INT TERM
-# Ruling R157: no fault, call line, or tap line of an earlier run carries over. Each file keeps its owner.
+# Ruling R157: no fault, call line, tap line, or stack.stub entry of an earlier run carries over. Each file keeps its owner.
 docker run --rm --label "wstack.stack=$stack_id" --network none -v "$volume:/render" "$tools_image" sh -c \
   'for f in /render/recorder/calls.jsonl /render/taps/messages.jsonl; do [ ! -e "$f" ] || : > "$f"; done
-  [ ! -e /render/recorder/fault.json ] || echo "{}" > /render/recorder/fault.json' >/dev/null 2>&1 \
+  [ ! -e /render/recorder/fault.json ] || echo "{}" > /render/recorder/fault.json
+  rm -f /render/stubs/runtime.json' >/dev/null 2>&1 \
   || { echo "stack-run: the recorder files of the last run could not be emptied"; exit 1; }
 args_text="$(python3 "$report_py" runner "$stack_id" "$bundle_dir" "$run_id" "$runner_name" "$feature" "$scenario" \
   "$jobs_dir")" || exit 2

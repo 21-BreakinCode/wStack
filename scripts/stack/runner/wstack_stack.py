@@ -7,6 +7,7 @@ import base64
 import json as jsonlib
 import mimetypes
 import os
+import re
 import tempfile
 import time
 import urllib.error
@@ -17,6 +18,9 @@ import uuid
 FAULT_FILE = "/render/recorder/fault.json"
 CALLS_FILE = "/render/recorder/calls.jsonl"
 TAP_FILE = "/render/taps/messages.jsonl"
+STUB_FILE = "/render/stubs/runtime.json"  # stack.stub entries; the recorder reads it, the render volume is in both
+APP_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+REFUSED_STUB_TOKENS = ("%2e", "%2f", "\\", "\x00", "?")  # the stub_response rules of wstack_addon.py, plus a query
 STUB_PORT = 18000  # the stub listener of stack_compose.py and wstack_addon.py
 FAULT_KINDS = ("status", "delay", "drop")
 FAULT_FILE_MODE = 0o644  # the recorder runs as the mitmproxy user and must read the file
@@ -103,6 +107,7 @@ class _Stack:
         self.injected = False  # the runner resets it before each scenario (ruling R73)
         self._offsets = {}  # file path -> its size when the scenario started (ruling R157)
         self.jobs = []  # the stack.run calls of this scenario, for the report
+        self._stubs = {}  # the stack.stub entries of this scenario
         self._job_count = 0
 
     def _start_scenario(self) -> None:
@@ -110,6 +115,10 @@ class _Stack:
         calls() and wait_message read only the lines written after this point."""
         self.injected = False
         self.jobs = []
+        self._stubs = {}
+        stub_file = os.environ.get("WSTACK_STUB_FILE", STUB_FILE)
+        if os.path.exists(stub_file):
+            os.remove(stub_file)
         fault_file = os.environ.get("WSTACK_FAULT_FILE", FAULT_FILE)
         if os.path.exists(fault_file):
             _write_json_file(fault_file, {})
@@ -224,6 +233,28 @@ class _Stack:
         self.jobs = self.jobs + [{"app": app, "command": command, "env": sorted(env) if isinstance(env, dict) else [],
                                   "exit_code": result.get("exit_code"), "log": result.get("log")}]
         return {"exit_code": result.get("exit_code"), "output": result.get("output", "")}
+
+    def stub(self, to_app: str, path: str, body, status: int = 200) -> None:
+        """Make the recorder answer ${WSTACK_URL_<TO_APP>}/<path> with body (bytes, str, or a JSON dict or list) and
+        status, for this scenario only. It comes before the slice's stubs/ files. It does not mark the scenario
+        injected: it stands in for an app outside the stack, like a stub file."""
+        is_path = isinstance(path, str) and bool(path) and not path.startswith("/") and ".." not in path.split("/") \
+            and not any(token in path.lower() for token in REFUSED_STUB_TOKENS)
+        is_status = isinstance(status, int) and not isinstance(status, bool) and 200 <= status <= 599
+        is_app = isinstance(to_app, str) and APP_NAME.fullmatch(to_app)
+        if not (is_path and is_status and is_app and isinstance(body, (bytes, str, dict, list))):
+            raise ValueError("stub: to_app is an app name, path is relative with no .., %2e, %2f, \\, NUL, or ?, "
+                             "status is 200 to 599, and body is bytes, str, dict, or list")
+        if isinstance(body, (dict, list)):
+            data, content_type = jsonlib.dumps(body).encode(), "application/json"
+        else:
+            data = body.encode() if isinstance(body, str) else body
+            content_type = mimetypes.guess_type(path)[0] or "application/octet-stream"
+        self._stubs = {**self._stubs, f"{to_app}/{path}": {
+            "status": status, "body_b64": base64.b64encode(data).decode(), "content_type": content_type}}
+        stub_file = os.environ.get("WSTACK_STUB_FILE", STUB_FILE)
+        os.makedirs(os.path.dirname(stub_file), exist_ok=True)
+        _write_json_file(stub_file, self._stubs)
 
     def wait_until(self, check, timeout: float, interval: float = 1.0) -> None:
         """Return when check() is true. A check that raises counts as false. After timeout, raise TimeoutError with
