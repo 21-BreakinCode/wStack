@@ -220,6 +220,15 @@ while IFS= read -r common_dir; do
     break
   fi
 done <<< "$eligible"
+# A tree on its default branch gets no pre-push hook (stack-hooks.sh eligible_common_dirs). Say so, so nobody waits for one.
+python3 -I -c '
+import json, sys
+plan = json.load(open(sys.argv[1], encoding="utf-8"))
+for app, service in sorted((plan.get("services") or {}).items()):
+    tree = next((t for t in service.get("trees", []) if t.get("path") == service.get("chosen_tree")), {})
+    if tree.get("branch") and tree.get("branch") == tree.get("default_branch"):
+        print("stack-build: no pre-push hook for %s: its tree is on the default branch %s" % (app, tree["branch"]))
+' "$state_dir/plan.json"
 rm -f "$state_dir/no-hook.txt"
 if [ "${#no_hook_lines[@]}" -gt 0 ]; then
   printf 'stack-build: no hook: %s\n' "${no_hook_lines[@]}"
