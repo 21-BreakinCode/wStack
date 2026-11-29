@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.7 - 2026-11-29
+
+- **fix:** When the services do not start, stack-up prints the compose error lines and the last redacted log lines of each app. Before, it printed only "services up failed".
+
 ## 0.13.6 - 2026-11-29
 
 - **fix:** http.har and the Pub/Sub taps keep an app name that equals a Vault value. Before, a stub path showed a Vault label there.
