@@ -18,7 +18,7 @@ from stack_gate import markers_for  # noqa: E402
 from stack_plan import _yaml_json  # noqa: E402
 from stack_state import load_json, write_json_atomic  # noqa: E402
 from stack_tpl import (BLOCK_KEYWORDS, VAULT_MARKER_PREFIX, WITH_SECRET, apply_render_map,  # noqa: E402
-                       flatten_manifests, static_values)
+                       flatten_manifests, pod_spec, static_values)
 
 USAGE = """usage: stack_render.py prepare <plan.json> <work dir>
        stack_render.py write <work dir> <render dir> <keys file>"""
@@ -393,11 +393,9 @@ def _rendered_files(raw_manifests: list):
         elif kind == "Secret":
             files.update({(name, key): base64.b64decode(str(encoded)) for key, encoded in (manifest.get("data") or {}).items()})
             files.update({(name, key): _text(text).encode() for key, text in (manifest.get("stringData") or {}).items()})
-        elif kind == "Deployment":
-            pod_spec = ((manifest.get("spec") or {}).get("template") or {}).get("spec") or {}
-            for container in pod_spec.get("containers") or []:
-                # shortcut: env vars with valueFrom (secretKeyRef, configMapKeyRef) are not resolved; resolve them when a chart uses one
-                env.update({env_var["name"]: _text(env_var["value"]) for env_var in container.get("env") or [] if "value" in env_var})
+        for container in pod_spec(manifest).get("containers") or []:
+            # shortcut: env vars with valueFrom (secretKeyRef, configMapKeyRef) are not resolved; resolve them when a chart uses one
+            env.update({env_var["name"]: _text(env_var["value"]) for env_var in container.get("env") or [] if "value" in env_var})
     return files, env
 
 

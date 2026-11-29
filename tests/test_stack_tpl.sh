@@ -72,7 +72,7 @@ print(json.dumps('"$1"'))' "$stack_dir" "$manifests_json"
 config_yaml='flat["files"]["worker-config/config.yaml"]'
 expected_vault_key='{"source": "vault", "ref": "vault:secret/acme/worker-a/storage#bucket", "markers": []}'
 expected_literal_key='{"source": "literal", "ref": null, "markers": []}'
-expected_env_names='["STORAGE_HOST", "CHAT_TOKEN", "FROM_REF"]'
+expected_env_names='["STORAGE_HOST", "CHAT_TOKEN", "FROM_REF", "SWEEP_MODE"]'
 assert "storage.bucket is a vault key" \
   '[ "$(flat "$config_yaml[\"storage.bucket\"]")" = "$expected_vault_key" ]'
 assert "the literal bucket is a literal key" \
@@ -87,7 +87,15 @@ assert "a data secret is decoded to find the vault marker" \
   '[ "$(flat "flat[\"files\"][\"worker-secret/token\"][\"token\"][\"source\"]")" = "\"vault\"" ]'
 assert "a stringData secret is a literal key" \
   '[ "$(flat "flat[\"files\"][\"worker-secret/plain\"][\"plain\"][\"source\"]")" = "\"literal\"" ]'
-assert "env names come from the deployment" \
+assert "a stringData .yml secret is parsed into leaf keys" \
+  '[ "$(flat "sorted(flat[\"files\"][\"worker-secret/app.yml\"])")" = "[\"tracker.token\", \"tracker.url\"]" ]'
+assert "a leaf of a secret file keeps its vault marker" \
+  '[ "$(flat "flat[\"files\"][\"worker-secret/app.yml\"][\"tracker.token\"][\"ref\"]")" = "\"vault:secret/acme/tracker#token\"" ]'
+assert "a data .json secret is decoded and parsed into leaf keys" \
+  '[ "$(flat "sorted(flat[\"files\"][\"worker-secret/sa.json\"])")" = "[\"token_uri\", \"type\"]" ]'
+assert "a secret file with another name stays one key, so INI text does not stop the parse" \
+  '[ "$(flat "list(flat[\"files\"][\"worker-secret/edgerc\"])")" = "[\"edgerc\"]" ]'
+assert "env names come from the deployment and the cronjob" \
   '[ "$(flat "list(flat[\"env\"])")" = "$expected_env_names" ]'
 assert "env vault marker is found" \
   '[ "$(flat "flat[\"env\"][\"CHAT_TOKEN\"][\"ref\"]")" = "\"vault:secret/acme/chat#token\"" ]'

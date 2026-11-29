@@ -204,12 +204,12 @@ render_dir="$work_dir/render"
 cron_token="made-up-cron-$(random_hex)"
 mkdir -p "$render_dir/.work/worker-a" "$render_dir/.work/worker-b" "$work_dir/write-in"
 printf 'worker-a\tpackages/worker-a\nworker-b\tpackages/worker-b\n' > "$work_dir/write-in/apps.tsv"
-# worker-b reads one Vault path, and its value reaches only a CronJob env, so no key holds it.
+# worker-b reads one Vault path, and its value reaches only an initContainer env, so no key holds it.
 # Its chart renders no ConfigMap and no Secret: its only key is a literal Deployment env var.
 python3 -c 'import json, sys
 out, cron_token = sys.argv[1:3]
 cron_job = {"kind": "CronJob", "metadata": {"name": "nightly"}, "spec": {"jobTemplate": {"spec": {"template": {"spec": {
-    "containers": [{"name": "job", "env": [{"name": "TOKEN", "value": cron_token}]}]}}}}}}
+    "initContainers": [{"name": "job", "env": [{"name": "TOKEN", "value": cron_token}]}]}}}}}}
 deployment = {"kind": "Deployment", "metadata": {"name": "worker"}, "spec": {"template": {"spec": {
     "containers": [{"name": "worker", "env": [{"name": "LOG_LEVEL", "value": "info"}]}]}}}}
 for name, data in (("manifests.raw.json", [deployment, cron_job]), ("manifests.json", [deployment, cron_job]),
@@ -260,6 +260,12 @@ assert "the keys file lists the env keys of an app with no files" \
   '[ "$(python3 -c "import json,sys; keys = json.load(open(sys.argv[1]))[\"worker-b\"]; print(json.dumps([keys[\"files\"], sorted(keys[\"env\"])]))" "$keys_file")" = "[{}, [\"LOG_LEVEL\"]]" ]'
 assert "ConfigMap file holds the raw text" '[ "$(cat "$files_dir/worker-config/config.yaml")" = "$(printf "storage:\n  bucket: %s\n  project: p-1\n  %s: keyed\n  dsn: postgres://u:%s@db/x\narchive:\n  bucket: acme-archive-dev" "$bucket_value" "$bucket_value" "$token_value")" ]'
 assert "Secret file holds the decoded value" '[ "$(cat "$files_dir/worker-secret/token")" = "$token_value" ]'
+# cronjob_env: the env that _rendered_files reads from one CronJob, as JSON
+cronjob_env() { python3 -I -c 'import json, sys; sys.path.insert(0, sys.argv[1]); from stack_render import _rendered_files
+job = {"kind": "CronJob", "metadata": {"name": "sweep"}, "spec": {"jobTemplate": {"spec": {"template": {"spec": {
+    "containers": [{"name": "sweep", "env": [{"name": "SWEEP_MODE", "value": "full"}]}]}}}}}}
+print(json.dumps(_rendered_files([job])[1]))' "$(dirname "$render_py")"; }
+assert "a CronJob container env reaches the env file" '[ "$(cronjob_env)" = "{\"SWEEP_MODE\": \"full\"}" ]'
 assert "env file sources to the exact values" \
   '[ "$(env -i bash -c ". \"\$1\"; printf \"%s|%s|%s\" \"\$STORAGE_HOST\" \"\$GREETING\" \"\$PORT\"" _ "$render_dir/worker-a/env")" = "storage.acme.example:443|it'"'"'s \$HOME|8080" ]'
 assert "a vault key has source vault and its ref" '[ "$(key_field "$config_group" storage.bucket ref)" = "$storage_ref" ]'

@@ -129,12 +129,21 @@ def flatten_manifests(manifests: list[dict], key_entry=None) -> dict:
                 files[f"{name}/{data_key}"] = _file_keys(content, data_key, key_entry)
         elif kind == "Secret":
             for secret_key, encoded in (manifest.get("data") or {}).items():
-                files[f"{name}/{secret_key}"] = {secret_key: key_entry(_decode_secret_value(encoded), secret_key)}
-            for secret_key, text in (manifest.get("stringData") or {}).items():
-                files[f"{name}/{secret_key}"] = {secret_key: key_entry(text, secret_key)}
-        elif kind == "Deployment":
-            pod_spec = ((manifest.get("spec") or {}).get("template") or {}).get("spec") or {}
-            for container in pod_spec.get("containers") or []:
-                for env_var in container.get("env") or []:
-                    env[env_var["name"]] = key_entry(env_var.get("value"), env_var["name"])
+                content = encoded if isinstance(encoded, (dict, list)) else _decode_secret_value(encoded)
+                files[f"{name}/{secret_key}"] = _file_keys(content, secret_key, key_entry)
+            for secret_key, content in (manifest.get("stringData") or {}).items():
+                files[f"{name}/{secret_key}"] = _file_keys(content, secret_key, key_entry)
+        for container in pod_spec(manifest).get("containers") or []:
+            for env_var in container.get("env") or []:
+                env[env_var["name"]] = key_entry(env_var.get("value"), env_var["name"])
     return {"files": files, "env": env}
+
+
+def pod_spec(manifest: dict) -> dict:
+    """The pod spec of a workload manifest: a Deployment, StatefulSet, DaemonSet, Job, or CronJob. {} otherwise."""
+    spec = manifest.get("spec") or {}
+    if manifest.get("kind") == "CronJob":
+        spec = (spec.get("jobTemplate") or {}).get("spec") or {}
+    elif manifest.get("kind") not in ("Deployment", "StatefulSet", "DaemonSet", "Job"):
+        return {}
+    return (spec.get("template") or {}).get("spec") or {}
