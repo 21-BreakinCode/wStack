@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import sys
 
@@ -20,6 +21,7 @@ from stack_table import (STACK_DIR, BadCall, _deny_list, _load_object, _read_sli
 USAGE = """usage: stack_report.py stale <stack id>
        stack_report.py fresh-bundle <stack id> <bundle dir>
        stack_report.py runner <stack id> <bundle dir> <run id> <container name> <feature file or ""> <scenario or "">
+                              <jobs dir>
        stack_report.py report <stack id> <bundle dir> <results.json>
        stack_report.py stamp <stack id> <results.json>"""
 # Spec section 12, word for word.
@@ -32,6 +34,7 @@ FIXED_LIMITS = (
 )
 IGNORED_FILES_LIMIT = "An ignored file can change a build without a change to the tree id."  # spec section 13
 LIMITS = FIXED_LIMITS + (IGNORED_FILES_LIMIT,)
+JOBS_LIMIT = "Jobs were started by stack.run in place of their schedule, for example a CronJob schedule."
 HEADINGS = ("Result summary", "Coverage gaps", "Scenarios", "Limits", "Drift report", "Commits", "Raw files")
 RAW_FILES = ("results.json", "commits.json", "versions.json", "http.har", "pubsub.jsonl", "storage.json",
              "resolver.log")
@@ -91,7 +94,18 @@ def _scenarios(results: list) -> list:
              "not runnable in this stack" if row["result"] == NOT_RUNNABLE else row["result"],
              _edge_text(row["edges"]), "; ".join(row.get("substitutes") or []) or "none",
              "injected" if row.get("injected") else "-") for row in results]
-    return [_table(header, rows)]
+    job_lines = [_job_line(row, job) for row in results for job in row.get("jobs") or []]
+    return [_table(header, rows)] + ([""] + job_lines if job_lines else [])
+
+
+def _job_line(row: dict, job: dict) -> str:
+    """One stack.run call of a scenario: its command, its exit code, and its log link."""
+    command = job.get("command")
+    is_list = isinstance(command, list) and all(isinstance(part, str) for part in command)
+    exit_text = "no exit code" if job.get("exit_code") is None else f"exit {job['exit_code']}"
+    log = f", [{job['log']}]({job['log']})" if job.get("log") else ""
+    return (f"- {row['file']}::{row['scenario']}: stack.run {job.get('app')}: "
+            f"{shlex.join(command) if is_list else json.dumps(command)}, {exit_text}{log}")
 
 
 def _against(head, commit) -> str:
@@ -121,7 +135,8 @@ def report_md(results: list, gaps: list, table_md: str, drift: dict, commits: di
         _scenarios(results),
         [table_md.rstrip("\n"), ""] + [f"- {limit}" for limit in limits]  # a blank line ends a Markdown table
         + [f"- {_edge_text([edge])}: a caller outside the stack, not proved" for edge in outside_edges or []]
-        + [f"- no pre-push hook, so no push from it is checked: {line}" for line in no_hooks],
+        + [f"- no pre-push hook, so no push from it is checked: {line}" for line in no_hooks]
+        + ([f"- {JOBS_LIMIT}"] if any(row.get("jobs") for row in results) else []),
         _drift(drift),
         [_table(("app", "path", "branch", "sha", "dirty"),
                 [(app, tree.get("path"), tree.get("branch") or "detached", tree.get("sha"), tree.get("dirty"))
@@ -199,10 +214,12 @@ def _feature_target(feature: str, features: dict) -> str:
     raise BadCall(f"--feature {feature}: not a file in a slice features/ folder")
 
 
-def runner_args(stack_id: str, bundle_dir: str, run_id: str, name: str, feature: str, scenario: str) -> list:
+def runner_args(stack_id: str, bundle_dir: str, run_id: str, name: str, feature: str, scenario: str,
+                jobs_dir: str) -> list:
     """The docker run arguments of the runner (ruling R100): the pinned python image on the stack network, the render
     volume read-write, the runner folder and each slice's features/ read-only, the bundle folder read-write for
-    results.json, and the R69 environment. WSTACK_RECORDER_PORTS holds the whole map, stub edges included."""
+    results.json, the jobs folder read-write for the stack.run request files, and the R69 environment. No Docker
+    socket: stack_jobs.py on the host starts each job. WSTACK_RECORDER_PORTS holds the whole map, stub edges included."""
     plan = _plan(stack_id)
     slices = {app: _read_slice(service) for app, service in sorted((plan.get("services") or {}).items())}
     ports, names = recorder_ports(plan.get("edges") or [], slices), compose_names(stack_id)
@@ -216,7 +233,7 @@ def runner_args(stack_id: str, bundle_dir: str, run_id: str, name: str, feature:
     environment = {**urls, "WSTACK_RECORDER_PORTS": json.dumps(ports, sort_keys=True),
                    "WSTACK_PUBSUB_HOST": f"pubsub:{PUBSUB_PORT}", "WSTACK_GCS_HOST": f"gcs:{GCS_PORT}",
                    "WSTACK_PROJECT": LOCAL_PROJECT, **RECORDER_FILES, "WSTACK_RUN_ID": run_id}
-    mounts = [f"{names['volume']}:/render", f"{RUNNER_DIR}:/runner:ro", f"{bundle_dir}:/bundle"]
+    mounts = [f"{names['volume']}:/render", f"{RUNNER_DIR}:/runner:ro", f"{bundle_dir}:/bundle", f"{jobs_dir}:/jobs"]
     mounts = mounts + [f"{folder}:/features/{app}:ro" for app, folder in sorted(features.items())]
     image = load_json(os.path.join(STACK_DIR, "images.json"), {})["python"]
     command = ["python", "-I", "-u", "/runner/stack_runner.py", "run", "--services",
@@ -290,7 +307,7 @@ def _print_lines(lines: list, code_if_any: int) -> int:
 def main(argv: list) -> int:
     commands = {("stale", 2): lambda: _print_lines(stale_lines(argv[1], _plan(argv[1])), 1),
                 ("fresh-bundle", 3): lambda: fresh_bundle(argv[1], argv[2]),
-                ("runner", 7): lambda: _print_lines(runner_args(*argv[1:7]), 0),
+                ("runner", 8): lambda: _print_lines(runner_args(*argv[1:8]), 0),
                 ("report", 4): lambda: write_report(*argv[1:4]),
                 ("stamp", 3): lambda: stamp(*argv[1:3])}
     command = commands.get((argv[0] if argv else "", len(argv)))

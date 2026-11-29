@@ -16,6 +16,11 @@
 #   image inspect: the content of the file $FAKE_IMAGE_INSPECT_FILE, if set
 #   run --entrypoint id: 1000
 #   compose up: one stdout and one stderr line, which stack-up.sh must never print
+#   compose run (a stack.run job): the line $FAKE_JOB_OUTPUT (default "made-up job line"), then exit $FAKE_JOB_EXIT
+#     (default 0). With FAKE_JOB_SLEEP set, it writes its pid to $FAKE_JOB_PID_FILE and sleeps that many seconds.
+#   rm: kills the pid in $FAKE_JOB_PID_FILE, if set, as docker rm -f stops a running job container
+#   run of the redact step (redact-step <dest> <passes> cat): stdin with "[fake redacted] " before each line, into
+#     <dest> under the /bundle mount, or to stdout for -
 set -euo pipefail
 fake_settings="${HOME:-}/.fake-docker.env"
 if [ -f "$fake_settings" ]; then source "$fake_settings"; fi
@@ -48,6 +53,13 @@ if [ "${compose_command:-}" = yes ]; then
   case "$first" in
     ps) if [ "$second" = -q ]; then echo "fake-$3-id"; else printf '%s\n' "${FAKE_PS_JSON:-}"; fi ;;
     up) echo "fake compose output on stdout"; echo "fake compose output on stderr" >&2 ;;
+    run)
+      echo "${FAKE_JOB_OUTPUT:-made-up job line}"
+      if [ -n "${FAKE_JOB_SLEEP:-}" ]; then
+        echo "$$" > "$FAKE_JOB_PID_FILE"
+        exec sleep "$FAKE_JOB_SLEEP"
+      fi
+      exit "${FAKE_JOB_EXIT:-0}" ;;
   esac
   exit 0
 fi
@@ -56,6 +68,20 @@ case "$first" in
   inspect)
     if [[ "$all_args" == *State.Running* ]]; then echo "${FAKE_HOLDER_RUNNING:-true}"
     else echo "${FAKE_RESOLVER_IP-172.18.0.53}"; fi ;;
-  run) [[ "$all_args" != *"--entrypoint id "* ]] || echo 1000 ;;
+  rm) if [ -n "${FAKE_JOB_PID_FILE:-}" ] && [ -f "$FAKE_JOB_PID_FILE" ]; then kill "$(cat "$FAKE_JOB_PID_FILE")" 2>/dev/null || true; fi ;;
+  run)
+    [[ "$all_args" != *"--entrypoint id "* ]] || echo 1000
+    if [[ "$all_args" == *" redact-step "* ]]; then
+      bundle_mount="" dest=""
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          -v) [[ "$2" != *:/bundle ]] || bundle_mount="${2%:/bundle}"; shift 2 ;;
+          redact-step) dest="$2"; break ;;
+          *) shift ;;
+        esac
+      done
+      if [ "$dest" = - ]; then sed 's/^/[fake redacted] /'
+      else mkdir -p "$(dirname "$bundle_mount/$dest")" && sed 's/^/[fake redacted] /' > "$bundle_mount/$dest"; fi
+    fi ;;
 esac
 exit 0

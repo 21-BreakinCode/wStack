@@ -121,6 +121,8 @@ def run(feature_dirs: list, stack_services: set, out_path: str, only_scenario=No
                     row["result"], failure = "error", error
                 row["duration_s"] = round(time.monotonic() - begin, 1)
                 row["injected"] = bool(stack.injected)
+                if stack.jobs:
+                    row["jobs"] = stack.jobs
             print("%s %s::%s (%s s)" % (row["result"], file_name, scenario["name"], row["duration_s"]))
             if failure is not None:
                 print(_failure_line(failure))  # no traceback: it can quote a value

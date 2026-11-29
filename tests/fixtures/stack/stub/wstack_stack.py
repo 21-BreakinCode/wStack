@@ -3,6 +3,7 @@
 
 class _Stack:
     injected = False
+    jobs = []
 
     def _start_scenario(self):
         self.injected = False
