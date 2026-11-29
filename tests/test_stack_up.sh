@@ -394,6 +394,10 @@ gunicorn = {"Cmd": ["/bin/sh", "-c", "gunicorn 'app.main:create_app()' -w 1 -b 0
 assert skips(gunicorn, {"command": ["gunicorn", "app.main:create_app()", "-w", "1", "-b", "0.0.0.0:80"]}) is None
 assert skips(gunicorn, {"command": ["gunicorn", "app.main:create_app()", "-w", "4"]}) is not None
 assert skips(gunicorn, {"command": ["sh", "-c", "echo 'open quote"]}) is not None
+exec_shell = {"Cmd": ["sh", "-c", "Xvfb :99 -screen 0 1280x1024x24 & yarn start"]}
+assert skips(exec_shell, {"entrypoint": ["sh", "-c", ". /render/worker-a/env; Xvfb :99 -screen 0 1280x1024x24 & yarn start"]}) is None
+assert skips(exec_shell, {"entrypoint": ["sh", "-c", ". /render/worker-a/env; yarn start"]}) == "Xvfb :99 -screen 0 1280x1024x24 & yarn start"
+assert skips({"Cmd": ["bash", "-c", "make run"]}, {"command": ["bash", "-c", "source x && make run"]}) is None
 PY
 assert "the comparison: shell-form and exec-form CMD, whitespace runs, entrypoint, no CMD" \
   'python3 "$work_dir/lint_unit.py" "$scripts/stack"'
