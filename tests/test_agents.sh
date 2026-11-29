@@ -40,5 +40,7 @@ assert "reviewer judges skipped cases and stale references" 'grep -qF "skipped c
 judge="$repo_root/agents/risk-judge.md"
 assert "risk-judge has the read-only tool list" 'grep -qx "tools: Read, Grep, Glob, Bash" "$judge"'
 assert "risk-judge records only through risk-record.sh --source judge" 'grep -qF "risk-record.sh" "$judge" && grep -qF -- "--source judge" "$judge" && grep -qF "personal-repos.txt" "$judge"'
+assert "RF6d: risk-judge gives the quoting rule for --command and says how to pick the category" \
+  'grep -qF "write each \`'"'"'\` of a value as \`'"'"'\\'"'"''"'"'\`" "$judge" && grep -qF "\`<category>\` names what the step does, in the words the guard uses" "$judge"'
 assert "risk-judge never runs the step or writes a mode file" 'grep -qF "Never run the step" "$judge" && grep -qF "Never write a mode file" "$judge"'
 finish

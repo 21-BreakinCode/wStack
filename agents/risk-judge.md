@@ -32,7 +32,9 @@ If you cannot read the facts you need, stop and return `hold` with the reason. D
 
 ## Record
 
-Run this once. Write the real values:
+Run this once. Write the real values. Inside single quotes, write each `'` of a value as `'\''`. Write the command exactly as the step runs it, so the guard finds the judgment for that step.
+
+`<category>` names what the step does, in the words the guard uses, for example `a pull request merge`, `an R2 evidence delete`, or `an R2 bucket delete`. If the dispatch prompt names a category, use that one.
 
 ```bash
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/risk-record.sh" --source judge --cwd '<folder>' --command '<command>' --category '<category>' --undo <yes|no> --reach <local|self|others|shared> --undo-steps '<undo steps>' --reason '<reason>' --task '<task id>'
