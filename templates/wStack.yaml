@@ -1,4 +1,5 @@
-# wStack settings for this project. Git ignores this file through .git/info/exclude, so it stays on this computer.
+# wStack settings for this project. /wstack:init-service wrote it. Git ignores this file through
+# .git/info/exclude, so it stays on this computer.
 # A key that is commented out uses its default. Times are UTC+8.
 #
 # device: laptop | mobile. mobile turns on Remote Control and publishes the spec, review, and decision pages

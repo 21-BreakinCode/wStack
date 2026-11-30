@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: wstack-mode.sh away on|off | quiet on|off | status | report [--since <ISO time>] | personal add <repo path>
+# Usage: wstack-mode.sh away on|off | quiet on|off | status | init | report [--since <ISO time>] | personal add <repo path>
 # Sets the mode flags under ~/.wstack, prints the risk contract, and keeps the personal repository list.
 # status also prints the wStack.yaml settings of the current project: device, dev_mode, and decision.
 # Exit 0 done, 1 error, 2 bad call.
@@ -11,7 +11,7 @@ contract_py="$script_dir/lib/risk_contract.py"
 wstack_dir="$HOME/.wstack"
 
 usage() {
-  echo "usage: wstack-mode.sh away on|off | quiet on|off | status | report [--since <ISO time>] | personal add <repo path>" >&2
+  echo "usage: wstack-mode.sh away on|off | quiet on|off | status | init | report [--since <ISO time>] | personal add <repo path>" >&2
   exit 2
 }
 on_or_off() { if "$1"; then echo on; else echo off; fi; }
@@ -37,6 +37,10 @@ case "${1:-}" in
       read -r value value_source <<<"$(project_setting_with_source "$key" "$PWD")" || true
       if [ -n "${value:-}" ]; then echo "$key: $value ($value_source)"; else echo "$key: not set"; fi
     done ;;
+  init)
+    [ $# -eq 1 ] || usage
+    settings_path="$(settings_init "$PWD")" || { echo "wstack-mode.sh: $PWD is not in a git repository" >&2; exit 1; }
+    echo "settings: $settings_path" ;;
   report)
     shift
     exec python3 "$contract_py" report "$@" ;;

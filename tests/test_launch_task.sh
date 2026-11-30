@@ -17,12 +17,13 @@ new_task() {  # <slug> <work_type>
 }
 # has_call <herdr args...>: the fake logged exactly this call, one printf %q line, so argument boundaries are checked
 has_call() { grep -qxF -- "$(printf '%q ' --session wstack-test "$@")" "$FAKE_LOG"; }
+mkdir -p "$work_dir/repo dir"; : >"$work_dir/repo dir/wStack.yaml"  # launch-task needs the settings file from init-service
 
 code_dir="$(new_task fix-login code)"
 : >"$FAKE_LOG"
 out="$(bash "$script" --task-dir "$code_dir" --repo-path "$work_dir/repo dir")"
 assert "code: worktree create" 'has_call worktree create --cwd "$work_dir/repo dir" --branch wstack/fix-login --label fix-login --no-focus'
-assert "code: agent start" 'has_call agent start fix-login --kind claude --pane w2:p1 -- --remote-control fix-login --name fix-login --permission-mode bypassPermissions'
+assert "code: agent start (laptop: no Remote Control)" 'has_call agent start fix-login --kind claude --pane w2:p1 -- --name fix-login --permission-mode bypassPermissions'
 assert "code: prompt" 'has_call agent prompt fix-login "/wstack:start-task --task 2026-11-18-fix-login"'
 assert "code: focus" 'has_call workspace focus w2'
 assert "code: workspace_cwd" '[ "$(fm_get "$code_dir/spec.md" workspace_cwd)" = "/fake/work trees/wstack-branch" ]'
@@ -56,6 +57,7 @@ assert "outside herdr, thinking: exit 3 sets workspace_cwd to the current folder
 real_repo="$work_dir/real repo"
 git init -q -b main "$real_repo"
 git -C "$real_repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+: >"$real_repo/wStack.yaml"  # launch-task needs the settings file from init-service
 outside_code_dir="$(new_task outside-code code)"
 rc=0; (cd "$outside_dir" && HERDR_ENV=0 bash "$script" --task-dir "$outside_code_dir" --repo-path "$real_repo" >/dev/null 2>&1) || rc=$?
 code_worktree="$work_dir/wt/real repo/wstack-outside-code"

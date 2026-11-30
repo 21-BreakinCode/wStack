@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.0 - 2026-11-30
+
+- **feat:** A project keeps its wStack settings in `wStack.yaml` at the repository root. `/wstack:init-service` writes the file, and git ignores it through `.git/info/exclude`. `/wstack:start-task` stops in a repository without the file and tells you to run `/wstack:init-service`. It has three keys. `device` (`laptop` or `mobile`) sets Remote Control and the artifact pages. `dev_mode` (`work` or `quiet`) turns quiet mode on for the project. `decision` (`interact` or `sleep`) turns away mode on, and in `sleep` wStack answers its own questions in a table on the review page. A key that is commented out uses its default in UTC+8: `laptop`, `work` on Mon-Fri 9:00-18:00, and `sleep` from 23:00 to 9:00. `/wstack:mode status` shows each value and its source, and `/wstack:mode init` writes the file in the current repository. A task session starts with Remote Control only when `device` is `mobile`. The guard asks before Claude changes the file.
+
 ## 0.13.8 - 2026-11-29
 
 - **fix:** The Vault path of a template `secret` read stays readable in the report. Before, a username equal to the last path segment replaced that segment with a Vault label.

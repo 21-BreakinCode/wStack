@@ -64,6 +64,7 @@ The argument is a rough idea. Run these steps in order.
 | 4 | agent name taken (a race) | Tell the user that the name is taken. Stop. |
 | 5 | the agent did not start after the workspace was made | Print the workspace id and the cleanup commands from the script's stderr. Offer to resume with `bash "$scripts/resume-task.sh" --task-dir "$task_dir"`. Stop. |
 | 6 | herdr or git could not create the workspace or worktree | Print the error from stderr. Stop. |
+| 7 | the repository has no `wStack.yaml` | Tell the user to run `/wstack:init-service` in the repository, then start the task again. The script cancelled the task. Stop. |
 | 1 | bad input | Print stderr. Stop. |
 
 `new-task-folder.sh` writes the idea text under `## Goal` in `spec.md`. After exit 0 and after exit 3, work mode reads the idea there.

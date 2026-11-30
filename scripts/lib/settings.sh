@@ -10,13 +10,31 @@ settings_clock() {  # prints "<weekday 1-7> <hour 0-23>" in UTC+8. WSTACK_CLOCK 
   TZ=UTC-8 date '+%u %H' | awk '{ print $1, $2 + 0 }'
 }
 
+main_worktree() {  # <dir>: the folder of the main worktree of the repository of dir. Fails outside a repository.
+  local main_top
+  main_top="$(git -c core.fsmonitor=false -C "$1" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')"
+  [ -n "$main_top" ] && printf '%s\n' "$main_top"
+}
+
 settings_file() {  # [dir]: the wStack.yaml of the worktree of dir, else of its main worktree. Fails when none.
-  local dir="${1:-$PWD}" top common_dir
+  local dir="${1:-$PWD}" top main_top
   top="$(git -c core.fsmonitor=false -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || top="$dir"
   if [ -f "$top/wStack.yaml" ]; then printf '%s\n' "$top/wStack.yaml"; return 0; fi
-  common_dir="$(git -c core.fsmonitor=false -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
-  [ -f "$(dirname "$common_dir")/wStack.yaml" ] || return 1
-  printf '%s\n' "$(dirname "$common_dir")/wStack.yaml"
+  main_top="$(main_worktree "$dir")" || return 1
+  [ -f "$main_top/wStack.yaml" ] || return 1
+  printf '%s\n' "$main_top/wStack.yaml"
+}
+
+# settings_init <dir> writes wStack.yaml from the template to the main worktree when it is missing, and git ignores it
+# through .git/info/exclude. It keeps a file that exists. Prints the path. Fails outside a repository.
+# A new file only adds the defaults, so it can make the modes stricter, never looser.
+settings_init() {
+  local lib_dir main_top
+  lib_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  main_top="$(main_worktree "$1")" || return 1
+  [ -e "$main_top/wStack.yaml" ] || cp "$lib_dir/../../templates/wStack.yaml" "$main_top/wStack.yaml"
+  bash "$lib_dir/../handover/ensure-exclude.sh" "$main_top" /wStack.yaml >/dev/null
+  printf '%s\n' "$main_top/wStack.yaml"
 }
 
 settings_raw_value() {  # <file> <key>: the value after "<key>:", without quotes and comments. Empty when unset.

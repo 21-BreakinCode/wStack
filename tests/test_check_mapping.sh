@@ -15,7 +15,7 @@ run() { set +e; out="$(bash "$script" "$@" 2>"$work_dir/err")"; rc=$?; set -e; e
 col() {  # <app_name> <column number>: 1 status, 2 app_name, 3 repo_path, 4 repo, 5 link, 6 ignore, 7 vault, 8 contract, 9 notes
   printf '%s\n' "$out" | awk -F'\t' -v app="$1" -v n="$2" '$2 == app { print $n }'
 }
-make_repo() { mkdir -p "$1"; git -C "$1" init -q; git -C "$1" commit -q --allow-empty -m init; }
+make_repo() { mkdir -p "$1"; git -C "$1" init -q; git -C "$1" commit -q --allow-empty -m init; : >"$1/wStack.yaml"; }
 snapshot() {  # every path, every file checksum, and every link target, outside git objects
   find "$work_dir/world" -path '*/.git/objects' -prune -o -print | LC_ALL=C sort
   find "$work_dir/world" -path '*/.git/objects' -prune -o -type f -exec cksum {} \; | LC_ALL=C sort
@@ -30,6 +30,9 @@ assert "a contract at the expected path is checked" '[ "$(col svc 8)" = fresh ]'
 mkdir -p "$ORG_DIR/Services/svc/handover"
 ln -s "$ORG_DIR/Services/svc/handover" "$REPO/handover"
 echo /handover >> "$REPO/.git/info/exclude"
+run "$VAULT" Acme
+assert "a repo without wStack.yaml needs init" '[ $rc = 1 ] && [ "$(col svc 1)" = fix ] && [ "$(col svc 9)" = "no wStack.yaml" ]'
+: >"$REPO/wStack.yaml"
 run "$VAULT" Acme
 assert "a linked and ignored repo is ok, and every row ok exits 0" '[ $rc = 0 ] && [ "$(col svc 1)" = ok ] && [ "$(col svc 5)" = ok ] && [ "$(col svc 6)" = ok ] && [ "$(col svc 7)" = ok ] && [ -z "$(col svc 9)" ]'
 

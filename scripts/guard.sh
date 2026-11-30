@@ -441,7 +441,7 @@ fi
 # two mode scripts. Rule 7 comes before the kill switch, so the switch never lets Claude change a mode (ruling RF3h).
 mode_script_call="^[[:space:]]*${command_prefix}${optional_quote}([^[:space:]]*/)?(wstack-mode|risk-record)\.sh${optional_quote}([[:space:]]|$)"
 mode_call="wstack-mode\.sh${optional_quote}[[:space:]]+[^[:space:]]"
-free_mode_call="^[[:space:]]*((bash|sh)[[:space:]]+)?${optional_quote}([^[:space:]]*/)?wstack-mode\.sh${optional_quote}[[:space:]]+(away[[:space:]]+off|quiet[[:space:]]+on|status|report([[:space:]]+--since[[:space:]]+[0-9][0-9TZ:.+-]*)?)[[:space:]]*$"
+free_mode_call="^[[:space:]]*((bash|sh)[[:space:]]+)?${optional_quote}([^[:space:]]*/)?wstack-mode\.sh${optional_quote}[[:space:]]+(away[[:space:]]+off|quiet[[:space:]]+on|status|init|report([[:space:]]+--since[[:space:]]+[0-9][0-9TZ:.+-]*)?)[[:space:]]*$"
 mode_word="${optional_quote}[[:space:]]+${optional_quote}"
 away_call="wstack-mode\.sh${mode_word}away${optional_quote}([[:space:]]|$)"
 away_off_call="wstack-mode\.sh${mode_word}away${mode_word}off${optional_quote}([[:space:]]|$)"

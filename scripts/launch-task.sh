@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Usage: launch-task.sh --task-dir <abs> [--repo-path <abs>] [--mobile]
 # Opens a herdr workspace named after the task and starts a claude session there.
-# With a repository, it first writes wStack.yaml from templates/ to the main worktree if it is missing, and git
-# ignores it through .git/info/exclude. device: mobile in that file counts as --mobile.
+# A repository must have wStack.yaml (from /wstack:init-service). device: mobile in it counts as --mobile.
 # Exit codes:
 #   1 bad input
 #   3 not running inside herdr (sets workspace_cwd first: for a code task with a repository, a new
@@ -11,7 +10,8 @@
 #   5 the claude agent did not start or take the prompt. The workspace stays open and
 #     stderr prints the workspace id and the cleanup commands. Nothing is closed automatically.
 #   6 herdr (or git, outside herdr) could not create the workspace or worktree ("could not create workspace: <stderr>")
-# Exit 4 and 6 set status to cancelled first, so the task leaves the open list.
+#   7 the repository has no wStack.yaml ("no wStack.yaml in <path>: run /wstack:init-service in the repository first")
+# Exit 4, 6, and 7 set status to cancelled first, so the task leaves the open list.
 # Prints {"workspace_id","agent","cwd"} on success.
 set -euo pipefail
 
@@ -59,10 +59,8 @@ done
 task_id="$(fm_get "$task_dir/spec.md" task_id)"
 work_type="$(fm_get "$task_dir/spec.md" work_type)"
 settings_dir="${repo_path:-$PWD}"  # herdr_start_claude reads device from the wStack.yaml of this folder
-if [ -n "$repo_path" ] && common_dir="$(git -C "$repo_path" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then
-  settings_top="$(dirname "$common_dir")"  # the main worktree, so every worktree of the repository finds the file
-  [ -e "$settings_top/wStack.yaml" ] || cp "$script_dir/../templates/wStack.yaml" "$settings_top/wStack.yaml"
-  bash "$script_dir/handover/ensure-exclude.sh" "$settings_top" /wStack.yaml >/dev/null
+if [ -n "$repo_path" ] && ! settings_file "$repo_path" >/dev/null; then
+  cancel_and_fail "no wStack.yaml in $repo_path: run /wstack:init-service in the repository first" 7
 fi
 if [ "$mobile" = false ] && [ "$(project_setting device "$settings_dir")" = mobile ]; then
   mobile=true

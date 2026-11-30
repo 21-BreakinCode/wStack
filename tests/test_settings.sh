@@ -70,8 +70,23 @@ assert "guard: a project without the file is not held" '[ "$(guard_decision "$pl
 assert "guard: Write of wStack.yaml asks" '[ "$(guard_decision "$no_repo" Write "" "$repo/wStack.yaml")" = ask ]'
 assert "guard: Edit of WSTACK.YAML asks" '[ "$(guard_decision "$no_repo" Edit "" "$repo/WSTACK.YAML")" = ask ]'
 assert "guard: a Bash write asks" '[ "$(guard_decision "$no_repo" Bash "echo dev_mode: work > wStack.yaml")" = ask ]'
+record_judge() { bash "$repo_root/scripts/risk-record.sh" --source judge --cwd "$repo" --command "gh pr create" \
+  --category "a pull request" --undo yes --reach others --undo-steps "gh pr close" --reason test; }
+assert "judge: level 2 in a quiet project holds" '[ "$(record_judge)" = "hold level 2" ]'
+assert "judge: lookup in a quiet project holds" '[ "$(bash "$repo_root/scripts/risk-record.sh" lookup --cwd "$repo" --command "gh pr create")" = hold ]'
 printf 'decision: sleep\n' >"$repo/wStack.yaml"
 assert "guard: sleep denies a Write of the file" '[ "$(guard_decision "$repo" Write "" "$repo/wStack.yaml")" = deny ]'
+
+# wstack-mode.sh init writes the file once, and the guard lets it run.
+init_repo="$work_dir/init repo"; git init -q -b main "$init_repo"
+init_out="$(cd "$init_repo" && bash "$repo_root/scripts/wstack-mode.sh" init)"
+assert "init: writes the template" '[ "$init_out" = "settings: $init_repo/wStack.yaml" ] && cmp -s "$repo_root/templates/wStack.yaml" "$init_repo/wStack.yaml"'
+assert "init: git ignores it" 'git -C "$init_repo" check-ignore -q wStack.yaml'
+printf 'dev_mode: work\n' >"$init_repo/wStack.yaml"
+(cd "$init_repo" && bash "$repo_root/scripts/wstack-mode.sh" init >/dev/null)
+assert "init: keeps a user file" 'grep -qx "dev_mode: work" "$init_repo/wStack.yaml"'
+assert "init: outside a repository fails" '! (cd "$no_repo" && bash "$repo_root/scripts/wstack-mode.sh" init 2>/dev/null)'
+assert "guard: init runs unasked" '[ "$(guard_decision "$plain_repo" Bash "bash /p/scripts/wstack-mode.sh init")" = pass ]'
 
 # ensure-exclude takes a pattern.
 exclude_repo="$work_dir/exclude repo"; git init -q "$exclude_repo"
@@ -91,10 +106,15 @@ launch_repo="$work_dir/launch repo"
 git init -q -b main "$launch_repo"
 git -C "$launch_repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 
+task_dir="$(new_task no-file)"; : >"$FAKE_LOG"
+rc=0; launch_err="$(FAKE_AGENT_NAME=no-file-2 bash "$repo_root/scripts/launch-task.sh" --task-dir "$task_dir" --repo-path "$launch_repo" 2>&1 >/dev/null)" || rc=$?
+assert "launch: no file stops with exit 7" '[ "$rc" = 7 ] && [[ "$launch_err" == *"run /wstack:init-service"* ]]'
+assert "launch: no file starts nothing" '[ ! -s "$FAKE_LOG" ] && [ "$(fm_get "$task_dir/spec.md" status)" = cancelled ]'
+assert "launch: no file writes no file" '[ ! -e "$launch_repo/wStack.yaml" ]'
+
+(cd "$launch_repo" && bash "$repo_root/scripts/wstack-mode.sh" init >/dev/null)
 task_dir="$(new_task first-run)"; : >"$FAKE_LOG"
 FAKE_AGENT_NAME=first-run-2 bash "$repo_root/scripts/launch-task.sh" --task-dir "$task_dir" --repo-path "$launch_repo" >/dev/null
-assert "launch: writes the template" 'cmp -s "$repo_root/templates/wStack.yaml" "$launch_repo/wStack.yaml"'
-assert "launch: git ignores it" 'git -C "$launch_repo" check-ignore -q wStack.yaml && [ -z "$(git -C "$launch_repo" status --porcelain)" ]'
 assert "launch: laptop has no Remote Control" 'has_call agent start first-run --kind claude --pane w2:p1 -- --name first-run --permission-mode bypassPermissions'
 assert "launch: laptop is not mobile" '[ "$(fm_get "$task_dir/spec.md" mobile)" = false ]'
 

@@ -150,6 +150,8 @@ Handle exit codes:
 
 Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/handover/ensure-exclude.sh" "$REPO_ROOT"`. Report its output.
 
+Then write the project settings: run `cd "$REPO_ROOT" && bash "${CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh" init`. It writes `wStack.yaml` from the template when the file is missing, keeps a file that exists, and git ignores the file through `.git/info/exclude`. `/wstack:start-task` stops in a repository without it. Report the `settings:` line. Tell the user that the file sets `device`, `dev_mode`, and `decision`, and that the `/wstack:mode` skill lists the values.
+
 ### Phase 8 — Service contract
 
 Run this phase for a mapped repo, also one that was mapped before this run. It runs after Phase 7, so it sees the row that Phase 5 wrote. Set `vault` and `REPO_ROOT` again in this Bash call.
@@ -197,6 +199,7 @@ Print one block for each target, in the order given. For a target that stopped e
     LIFEOS path:    $vault/01Project/$ORG/$LIFEOS_SUBPATH/handover/
     Symlink:        $REPO_ROOT/handover -> (above)
     Local exclude:  /handover (added | already present)
+    Settings:       $REPO_ROOT/wStack.yaml
     Contract:       present (<status>) | task <task_id> launched | not set up | <error>
 
 ✗ $REPO_ROOT: skipped by user | <the error that stopped it>
@@ -223,7 +226,7 @@ If no target was dropped, leave out the `Skipped:` part.
 
    The output is one header line and one tab-separated line per row. Exit 0 means every row is `ok`. Exit 1 means at least one row is `fix` or `broken`. For exit 2, report the stderr text and stop.
 3. Show the rows as a table with the columns status, app_name, repo_path, link, ignore, vault, contract, and notes. Then explain each row that is not `ok`:
-   - `fix`: the repo exists, but the link, the ignore rule, or the vault folder is missing or wrong. The init flow fixes it.
+   - `fix`: the repo exists, but the link, the ignore rule, the vault folder, or `wStack.yaml` is missing or wrong. The init flow fixes it. The note `no wStack.yaml` names the missing settings file.
    - `broken`: the repo path does not exist, it is not a git work tree, or the row has no `lifeos_subpath`. Tell the user to fix or remove the row by hand, because this command never rewrites rows. The contract check needs the repo, so a `broken` row shows only whether the contract file is `present` or `missing`.
    - The note `app_name is not kebab-case`: the contract file name uses `app_name` as written, but `/wstack:create-handover` converts it to kebab-case. Suggest a rename of the row by hand.
    - A `contract` value of `missing` or `stale` does not make a row fail. Name the repos with no contract, and say that the init flow offers a contract task.

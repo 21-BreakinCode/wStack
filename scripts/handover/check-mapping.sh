@@ -75,6 +75,7 @@ while IFS='|' read -r app_name repo_path lifeos_subpath <&3; do
         contract="$(contract_state "$repo_root" "$contract_file")"
         status=fix
         [ "$link" = ok ] && [ "$ignore" = ok ] && [ "$vault_state" = ok ] && status=ok
+        [ -f "$repo_root/wStack.yaml" ] || { status=fix; notes="${notes:+$notes, }no wStack.yaml"; }
     else
         link=-
         ignore=-
