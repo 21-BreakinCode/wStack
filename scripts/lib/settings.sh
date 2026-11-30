@@ -71,6 +71,22 @@ project_setting_with_source() {
   esac
 }
 
+# settings_set <file> <key> <value> sets one key. The value "default" comments the key out, so its default applies.
+# It replaces the first line "<key>: <word>" or "# <key>: <word>" (never a help line), else appends one. Fails on an unknown key or value.
+settings_set() {
+  local file="$1" key="$2" value="$3" new_line temp_file
+  case "$key:$value" in
+    device:laptop|device:mobile|dev_mode:work|dev_mode:quiet|decision:sleep|decision:interact) new_line="$key: $value" ;;
+    device:default|dev_mode:default|decision:default) new_line="# $key: $(settings_default "$key")" ;;
+    *) echo "settings: unknown key or value: $key $value" >&2; return 1 ;;
+  esac
+  temp_file="$(mktemp "$file.XXXXXX")"
+  awk -v key="$key" -v new_line="$new_line" '
+    !done && $0 ~ ("^(# )?" key ": [a-z]+[[:space:]]*$") { print new_line; done = 1; next }  # never a help line
+    { print }
+    END { if (!done) print new_line }' "$file" >"$temp_file" && mv "$temp_file" "$file"
+}
+
 project_setting() {  # <key> [dir]
   local value_and_source
   value_and_source="$(project_setting_with_source "$@")"

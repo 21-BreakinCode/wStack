@@ -18,7 +18,7 @@ run_guard() {  # <command>: sets decision ("pass" for no output) and reason, wit
   local output
   output="$(jq -n --arg cmd "$1" --arg cwd "$other_repo" '{tool_name:"Bash", tool_input:{command:$cmd}, cwd:$cwd}' | "$BASH" "$guard")"
   decision="$(printf '%s' "$output" | jq -r '.hookSpecificOutput.permissionDecision // empty')"; decision="${decision:-pass}"
-  reason="$(printf '%s' "$output" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty')"
+  reason="$(printf '%s' "$output" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' | sed '/^If you say yes: /d')"
 }
 
 unknown="wStack: a push that skips the stack pre-push check in a folder the guard cannot read, a stack repository"

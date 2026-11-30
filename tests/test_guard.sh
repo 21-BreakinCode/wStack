@@ -220,7 +220,7 @@ jq -n --arg id "$stack_id" --arg tree "$stack_tree" --arg main "$stack_main" '{s
   > "$HOME/.wstack/stacks/$stack_id/plan.json"
 guard_reason() {  # <command> -> the reason of the guard's answer
   jq -n --arg cmd "$1" --arg cwd "$feature_repo" '{tool_name:"Bash", tool_input:{command:$cmd}, cwd:$cwd}' \
-    | "$BASH" "$guard" | jq -r '.hookSpecificOutput.permissionDecisionReason'
+    | "$BASH" "$guard" | jq -r '.hookSpecificOutput.permissionDecisionReason' | sed '/^If you say yes: /d'
 }
 short_sha="$(git -C "$stack_tree" rev-parse --short HEAD)"
 tree_reason="wStack stack $stack_id: approve tree $stack_tree of example-service: branch feat/x, sha $short_sha, 1 ahead / 0 behind origin/main, clean"
@@ -271,7 +271,7 @@ assert "rule 5: Write with .. into confirmed/: ask" '[ "$(decide_in "$HOME/.wsta
 assert "rule 5: Edit into confirmed/: ask" '[ "$(decide_in "$feature_repo" Edit "" "$record")" = "ask" ]'
 assert "rule 5: Read of confirmed/: pass" '[ "$(decide_in "$feature_repo" Read "" "$record")" = "pass" ]'
 write_reason="$(jq -n --arg file "$record" '{tool_name:"Write", tool_input:{file_path:$file, content:"x"}, cwd:"/"}' \
-  | "$BASH" "$guard" | jq -r '.hookSpecificOutput.permissionDecisionReason')"
+  | "$BASH" "$guard" | jq -r '.hookSpecificOutput.permissionDecisionReason' | sed '/^If you say yes: /d')"
 assert "rule 5: the Write reason" '[ "$write_reason" = "$records_reason" ]'
 check ask 'echo ok > ~/.wstack/stacks/x/confirmed/subs-1'
 assert "rule 5: the Bash reason" '[ "$(guard_reason "echo ok > ~/.wstack/stacks/x/confirmed/subs-1")" = "$records_reason" ]'
@@ -430,7 +430,7 @@ for cmd in 'git push' 'git push origin wstack/x' 'git -C /x push -u origin wstac
   before="$(quiet_entries)"; actual="$(decide "$cmd")"
   assert "quiet: deny and one held entry: $cmd" '[ "$actual" = deny ] && [ "$(quiet_entries)" = "$((before + 1))" ]'
 done
-quiet_reason="wStack quiet mode: held a pull request write. It waits in the held list: run wstack-mode.sh report."
+quiet_reason="wStack quiet mode: held a pull request write. It waits in the held list: run wstack-mode.sh report. Quiet comes from ~/.wstack/quiet. To let the step through, the user approves wstack-mode.sh quiet off."
 assert "quiet: the deny reason" '[ "$(guard_reason "gh pr merge 7")" = "$quiet_reason" ]'
 assert "quiet: the held entry" '[ "$(jq -c ".[-1] | [.source, .category, .decision, .command, .cwd]" "$risk_contract")" = "$(jq -cn --arg cwd "$feature_repo" "[\"quiet\", \"a pull request write\", \"hold\", \"gh pr merge 7\", \$cwd]")" ]'
 before="$(quiet_entries)"
@@ -603,7 +603,7 @@ guard_output() {  # <tool> <command> [<file_path>] [<cwd>] -> the guard's JSON, 
 run_guard() {  # <tool> <command> [<file_path>] [<cwd>]: sets decision ("pass" for no output) and reason
   local output; output="$(guard_output "$@")"
   decision="$(printf '%s' "$output" | jq -r '.hookSpecificOutput.permissionDecision // empty')"; decision="${decision:-pass}"
-  reason="$(printf '%s' "$output" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty')"
+  reason="$(printf '%s' "$output" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' | sed '/^If you say yes: /d')"
 }
 mode_files_reason="wStack: mode files change only through wstack-mode.sh and risk-record.sh"
 away_on_reason="wStack: only the user turns away mode on"

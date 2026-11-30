@@ -3,11 +3,25 @@
 set -euo pipefail
 
 emit() {  # <decision> <reason>
+  if [ "$1" = ask ] && command -v jq >/dev/null 2>&1; then emit_json "$@"; return; fi
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"%s","permissionDecisionReason":"%s"}}\n' "$1" "$2"
 }
 
-emit_json() {  # <decision> <reason>: emit, with JSON escapes for new lines and paths
-  jq -cn --arg decision "$1" --arg reason "$2" \
+ask_impact() {  # <reason>: one line on what a yes does, so a person can judge the prompt without reading the command
+  case "$1" in
+    *"cannot be undone"*) echo "If you say yes: the step runs now and cannot be undone. It can reach other people or shared systems." ;;
+    *"pre-push hook"*) echo "If you say yes: git hooks in the listed repositories change on this computer. stack-hooks.sh remove undoes it." ;;
+    *"skips the stack pre-push check"*) echo "If you say yes: the push goes out without the local stack check." ;;
+    *"approve tree"*|*"approve these substitutions"*) echo "If you say yes: the local stack uses this tree or these values. Nothing leaves this computer." ;;
+    *"mode"*|*"personal repository"*|*"judgment"*|*"approval records"*) echo "If you say yes: wStack's own settings or records on this computer change. Nothing leaves this computer." ;;
+    *) echo "If you say yes: the command runs as written." ;;
+  esac
+}
+
+emit_json() {  # <decision> <reason>: emit, with JSON escapes for new lines and paths. An ask gets its impact line.
+  local reason="$2"
+  [ "$1" != ask ] || reason="${reason%$'\n'}"$'\n'"$(ask_impact "$reason")"
+  jq -cn --arg decision "$1" --arg reason "$reason" \
     '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: $decision, permissionDecisionReason: $reason}}'
 }
 
@@ -428,7 +442,13 @@ if quiet_on; then
   [ "$held_category" != unreadable ] || held_category="unreadable command"
 fi
 if [ -n "$held_category" ]; then
-  held_reason="wStack quiet mode: held $held_category. It waits in the held list: run wstack-mode.sh report."
+  if [ -e "$HOME/.wstack/quiet" ]; then
+    quiet_override=" Quiet comes from ~/.wstack/quiet. To let the step through, the user approves wstack-mode.sh quiet off."
+  else  # the schedule or the file holds quiet, and quiet off cannot change either
+    quiet_source="$(project_setting_with_source dev_mode "$cwd")"
+    quiet_override=" Quiet comes from dev_mode in wStack.yaml (${quiet_source#* }). To let the step through, the user types /wstack-set dev_mode work, or approves wstack-mode.sh set dev_mode work. /wstack-set dev_mode default brings the schedule back."
+  fi
+  held_reason="wStack quiet mode: held $held_category. It waits in the held list: run wstack-mode.sh report.$quiet_override"
   bash "$scripts_dir/risk-record.sh" --source quiet --cwd "$cwd" --command "$command_text" --category "$held_category" \
     --reason "quiet mode holds a step that other people can see" >/dev/null 2>&1 \
     || held_reason="wStack quiet mode: held $held_category. The record in the held list failed, so note this step yourself."

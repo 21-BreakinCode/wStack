@@ -14,7 +14,7 @@ run_guard() {  # <agent_type or empty> <command>: sets decision ("pass" for no o
     '{tool_name:"Bash", tool_input:{command:$cmd}, cwd:$cwd} | if $agent == "" then . else .agent_type = $agent end' \
     | "$BASH" "$guard")"
   decision="$(printf '%s' "$output" | jq -r '.hookSpecificOutput.permissionDecision // empty')"; decision="${decision:-pass}"
-  reason="$(printf '%s' "$output" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty')"
+  reason="$(printf '%s' "$output" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' | sed '/^If you say yes: /d')"
 }
 
 judge_call='bash /p/scripts/risk-record.sh --source judge --cwd /w --command "gh pr merge 1" --category "a pull request merge" --undo yes --reach self --undo-steps "gh pr reopen 1" --reason "a personal repository"'

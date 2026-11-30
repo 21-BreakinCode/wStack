@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.4 - 2026-11-30
+
+- **feat:** `wstack-mode.sh set <key> <value>` changes one setting of the current project's `wStack.yaml`. The value `default` comments the key out, so the time default applies again. The guard asks you before Claude runs it.
+- **fix:** When quiet mode holds a step because of the schedule, the hold message says so and names the way out: `/wstack-set dev_mode work`, or your approval of `wstack-mode.sh set dev_mode work`. Before, `quiet off` was the only hint, and it cannot change the schedule. `quiet off` now says when the schedule keeps quiet on.
+- **feat:** Every guard question ends with one line on what a yes does, for example "If you say yes: the step runs now and cannot be undone."
+
 ## 0.14.3 - 2026-11-30
 
 - **fix:** A code task worktree starts at a fresh fetch of the remote default branch, not at the HEAD of the main checkout. Before, a checkout on a feature branch carried its unrelated commits into the task.

@@ -93,6 +93,53 @@ assert "init: keeps a user file" 'grep -qx "dev_mode: work" "$init_repo/wStack.y
 assert "init: outside a repository fails" '! (cd "$no_repo" && bash "$repo_root/scripts/wstack-mode.sh" init 2>/dev/null)'
 assert "guard: init runs unasked" '[ "$(guard_decision "$plain_repo" Bash "bash /p/scripts/wstack-mode.sh init")" = pass ]'
 
+# wstack-mode.sh set changes one key of the project file, and only the user runs it unasked.
+set_repo="$work_dir/set repo"; git init -q -b main "$set_repo"
+(cd "$set_repo" && bash "$repo_root/scripts/wstack-mode.sh" init >/dev/null)
+set_out="$(cd "$set_repo" && bash "$repo_root/scripts/wstack-mode.sh" set dev_mode quiet)"
+assert "set: prints the new value" '[ "$set_out" = "dev_mode: quiet (wStack.yaml)" ]'
+assert "set: uncomments the template line" 'grep -qx "dev_mode: quiet" "$set_repo/wStack.yaml" && [ "$(grep -c "dev_mode:" "$set_repo/wStack.yaml")" -ge 1 ] && ! grep -qx "# dev_mode: work" "$set_repo/wStack.yaml"'
+(cd "$set_repo" && bash "$repo_root/scripts/wstack-mode.sh" set dev_mode work >/dev/null)
+assert "set: replaces a set value" 'grep -qx "dev_mode: work" "$set_repo/wStack.yaml" && ! grep -qx "dev_mode: quiet" "$set_repo/wStack.yaml"'
+set_out="$(cd "$set_repo" && bash "$repo_root/scripts/wstack-mode.sh" set dev_mode default)"
+assert "set default: comments it out" '[ "$set_out" = "dev_mode: work (default)" ] && ! grep -q "^dev_mode:" "$set_repo/wStack.yaml"'
+rc=0; (cd "$set_repo" && bash "$repo_root/scripts/wstack-mode.sh" set dev_mode party 2>/dev/null) || rc=$?
+assert "set: a bad value exits 2 and changes nothing" '[ "$rc" = 2 ] && ! grep -q "party" "$set_repo/wStack.yaml"'
+printf 'decision: sleep\n' >"$work_dir/one-line.yaml"
+(source "$repo_root/scripts/lib/settings.sh"; settings_set "$work_dir/one-line.yaml" device mobile)
+assert "set: appends a missing key" '[ "$(cat "$work_dir/one-line.yaml")" = "$(printf "decision: sleep\ndevice: mobile")" ]'
+rc=0; (cd "$no_repo" && bash "$repo_root/scripts/wstack-mode.sh" set device mobile 2>/dev/null) || rc=$?
+assert "set: no file exits 1" '[ "$rc" = 1 ]'
+assert "guard: set from Claude asks" '[ "$(guard_decision "$plain_repo" Bash "bash /p/scripts/wstack-mode.sh set dev_mode work")" = ask ]'
+
+# A quiet hold names the override, and quiet off says when the schedule keeps quiet on.
+guard_reason() {  # <cwd> <command>
+  jq -n --arg cmd "$2" --arg cwd "$1" '{tool_name:"Bash", tool_input:{command:$cmd}, cwd:$cwd}' \
+    | bash "$repo_root/scripts/guard.sh" | jq -r '.hookSpecificOutput.permissionDecisionReason'
+}
+override_repo="$work_dir/override repo"; git init -q -b main "$override_repo"
+(cd "$override_repo" && bash "$repo_root/scripts/wstack-mode.sh" init >/dev/null)
+hold_text="$(WSTACK_CLOCK="1 20" guard_reason "$override_repo" "git push origin main")"
+assert "hold names the schedule source" '[[ "$hold_text" == *"dev_mode in wStack.yaml (default)"* ]]'
+assert "hold names the override" '[[ "$hold_text" == *"/wstack-set dev_mode work"* && "$hold_text" == *"approves wstack-mode.sh set dev_mode work"* ]]'
+quiet_off_text="$(cd "$override_repo" && WSTACK_CLOCK="1 20" bash "$repo_root/scripts/wstack-mode.sh" quiet off)"
+assert "quiet off says the schedule keeps quiet on" '[[ "$quiet_off_text" == *"quiet is still on: dev_mode quiet (default)"* ]]'
+(cd "$override_repo" && bash "$repo_root/scripts/wstack-mode.sh" set dev_mode work >/dev/null)
+assert "set dev_mode work lets the push reach the normal ask" '[ "$(WSTACK_CLOCK="1 20" guard_decision "$override_repo" Bash "git push origin main")" = ask ]'
+mkdir -p "$HOME/.wstack"; touch "$HOME/.wstack/quiet"
+hold_text="$(guard_reason "$override_repo" "git push origin main")"
+assert "a flag hold names quiet off" '[[ "$hold_text" == *"approves wstack-mode.sh quiet off"* ]]'
+rm -f "$HOME/.wstack/quiet"
+
+# Every guard question ends with what a yes does.
+impact_of() {  # <cwd> <command>: the last line of the ask reason
+  jq -n --arg cmd "$2" --arg cwd "$1" '{tool_name:"Bash", tool_input:{command:$cmd}, cwd:$cwd}' \
+    | bash "$repo_root/scripts/guard.sh" | jq -r '.hookSpecificOutput.permissionDecisionReason' | tail -1
+}
+assert "impact: a merge cannot be undone" '[[ "$(impact_of "$plain_repo" "gh pr merge 7 --merge")" == "If you say yes: the step runs now and cannot be undone."* ]]'
+assert "impact: a mode change stays local" '[[ "$(impact_of "$plain_repo" "bash /p/scripts/wstack-mode.sh set dev_mode work")" == "If you say yes: wStack'"'"'s own settings or records on this computer change."* ]]'
+assert "impact: one line per prompt" '[ "$(jq -n --arg cmd "gh pr merge 7" --arg cwd "$plain_repo" "{tool_name:\"Bash\", tool_input:{command:\$cmd}, cwd:\$cwd}" | bash "$repo_root/scripts/guard.sh" | jq -r .hookSpecificOutput.permissionDecisionReason | grep -c "^If you say yes:")" = 1 ]'
+
 # ensure-exclude takes a pattern.
 exclude_repo="$work_dir/exclude repo"; git init -q "$exclude_repo"
 assert "exclude: added" '[ "$(bash "$repo_root/scripts/handover/ensure-exclude.sh" "$exclude_repo" /wStack.yaml)" = added ]'
