@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Usage: launch-task.sh --task-dir <abs> [--repo-path <abs>] [--mobile]
 # Opens a herdr workspace named after the task and starts a claude session there.
+# With a repository, it first writes wStack.yaml from templates/ to the main worktree if it is missing, and git
+# ignores it through .git/info/exclude. device: mobile in that file counts as --mobile.
 # Exit codes:
 #   1 bad input
 #   3 not running inside herdr (sets workspace_cwd first: for a code task with a repository, a new
@@ -56,6 +58,16 @@ done
 [[ "$task_dir" = /* ]] && [ -f "$task_dir/spec.md" ] || fail "no spec.md in task dir: $task_dir"
 task_id="$(fm_get "$task_dir/spec.md" task_id)"
 work_type="$(fm_get "$task_dir/spec.md" work_type)"
+settings_dir="${repo_path:-$PWD}"  # herdr_start_claude reads device from the wStack.yaml of this folder
+if [ -n "$repo_path" ] && common_dir="$(git -C "$repo_path" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then
+  settings_top="$(dirname "$common_dir")"  # the main worktree, so every worktree of the repository finds the file
+  [ -e "$settings_top/wStack.yaml" ] || cp "$script_dir/../templates/wStack.yaml" "$settings_top/wStack.yaml"
+  bash "$script_dir/handover/ensure-exclude.sh" "$settings_top" /wStack.yaml >/dev/null
+fi
+if [ "$mobile" = false ] && [ "$(project_setting device "$settings_dir")" = mobile ]; then
+  mobile=true
+  fm_set "$task_dir/spec.md" mobile true
+fi
 if [ "${HERDR_ENV:-}" != 1 ]; then  # this session does the work in session_cwd
   session_cwd="$PWD"
   if [ -n "$repo_path" ] && { [ "$work_type" = code ] || [ "$work_type" = contract ]; }; then session_cwd="$repo_path"; fi

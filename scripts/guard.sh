@@ -28,6 +28,7 @@ input="$(cat)"
 tool_name="$(printf '%s' "$input" | jq -r '.tool_name // ""' 2>/dev/null || true)"
 command_text="$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null || true)"
 cwd="$(printf '%s' "$input" | jq -r '.cwd // "."' 2>/dev/null || echo .)"
+settings_dir="$cwd"  # away_on and quiet_on read the wStack.yaml of the step's project
 agent_type="$(printf '%s' "$input" | jq -r '.agent_type // ""' 2>/dev/null || true)"  # set only inside a subagent
 set -f  # word splitting below must not glob
 records_reason="wStack: approval records change only through the approval scripts"
@@ -63,7 +64,7 @@ if [ "$tool_name" = "Write" ] || [ "$tool_name" = "Edit" ]; then
   # Ruling RF6c (6): a case-insensitive volume finds ~/.WSTACK/AWAY as ~/.wstack/away.
   lower_path="$(printf '%s' "$resolved_path" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
   case "$lower_path" in
-    */.wstack/away|*/.wstack/quiet|*/.wstack/guard-off|*/.wstack/personal-repos.txt|*/risk-contract.json)
+    */.wstack/away|*/.wstack/quiet|*/.wstack/guard-off|*/.wstack/personal-repos.txt|*/risk-contract.json|*/wstack.yaml)
       if away_on; then emit deny "$mode_files_reason"; else emit ask "$mode_files_reason"; fi
       exit 0 ;;
   esac
@@ -470,7 +471,7 @@ done <<< "$separated"
 text_outside_mode_scripts="$(printf '%sx' "$text_outside_mode_scripts" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
 text_outside_mode_scripts="${text_outside_mode_scripts%x}"
 case "$text_outside_mode_scripts" in
-  *.wstack/away*|*.wstack/quiet*|*.wstack/guard-off*|*.wstack/personal-repos.txt*|*risk-contract.json*)
+  *.wstack/away*|*.wstack/quiet*|*.wstack/guard-off*|*.wstack/personal-repos.txt*|*risk-contract.json*|*wstack.yaml*)
     add_mode_reason "$mode_files_reason" ;;
 esac
 if [[ "$text_outside_mode_scripts" == *.wstack* && "$text_outside_mode_scripts" =~ $mode_file_word ]]; then

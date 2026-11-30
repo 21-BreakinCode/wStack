@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # herdr helpers shared by launch-task.sh, resume-task.sh and new-task-folder.sh. Source this file.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/settings.sh"
 
 herdr_cmd() {
   if [ -n "${WSTACK_HERDR_SESSION:-}" ]; then herdr --session "$WSTACK_HERDR_SESSION" "$@"; else herdr "$@"; fi
@@ -19,8 +20,10 @@ json_field() {  # <json> <jq path>
 }
 
 # The one place that defines the claude flags of a task session. One flag per line.
+# device: laptop in the wStack.yaml of settings_dir (else $PWD) leaves Remote Control off.
 claude_task_flags() {  # <slug>
-  printf '%s\n' --remote-control "$1" --name "$1" --permission-mode bypassPermissions
+  [ "$(project_setting device "${settings_dir:-$PWD}")" = laptop ] || printf '%s\n' --remote-control "$1"
+  printf '%s\n' --name "$1" --permission-mode bypassPermissions
 }
 
 # Starts claude in <pane> and accepts the folder-trust prompt. Call it only for a

@@ -10,6 +10,18 @@ Usage: `/wstack:mode away on|off`, `/wstack:mode quiet on|off`, `/wstack:mode st
 
 Away mode lets Claude keep working while you are away. A risky step goes through only with a fresh `proceed` judgment from the `wstack:risk-judge` agent. Quiet mode holds every step that other people can see.
 
+## Project settings
+
+A project can also set the modes in `wStack.yaml` at its repository root. The first `/wstack:start-task` in a repository writes the file from `${CLAUDE_PLUGIN_ROOT}/templates/wStack.yaml`, and git ignores it through `.git/info/exclude`. The user edits the file. Claude reads it with the Read tool or with `status`, and never writes it.
+
+| Key | Values | Effect | Default (UTC+8) |
+|---|---|---|---|
+| `device` | `laptop`, `mobile` | `mobile` turns on Remote Control for task sessions and publishes the spec, review, and decision pages as artifacts. | `laptop` |
+| `dev_mode` | `work`, `quiet` | `quiet` turns on quiet mode for the project. | `work` Mon-Fri 9:00-18:00, else `quiet` |
+| `decision` | `interact`, `sleep` | `sleep` turns on away mode for the project, and wStack answers its own questions in a table on the review page. | `sleep` 23:00-9:00, else `interact` |
+
+A key that is commented out uses its default. A project without the file uses only the flags that this skill sets. The flags `away on` and `quiet on` still turn a mode on for every project. `status` shows each setting and where its value comes from.
+
 ## Steps
 
 1. Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh" <arguments>` with the arguments the user gave. Show the output to the user.

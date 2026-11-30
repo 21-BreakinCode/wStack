@@ -30,6 +30,7 @@ fi
 
 cwd="$(fm_get "$task_dir/spec.md" workspace_cwd)"
 [ -n "$cwd" ] && [ -d "$cwd" ] || fail "working directory $cwd is gone; start a new task"
+settings_dir="$cwd"  # herdr_start_claude reads device from the wStack.yaml of the task folder
 created="$(herdr_cmd workspace create --cwd "$cwd" --label "$slug" --no-focus 2>&1)" || fail "could not create workspace: $created" 6
 workspace_id="$(json_field "$created" '.result.workspace.workspace_id')" || fail "unexpected herdr output: $created" 6
 pane_id="$(json_field "$created" '.result.root_pane.pane_id')" || fail "unexpected herdr output: $created" 6

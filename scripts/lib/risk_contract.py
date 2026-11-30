@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import signal
+import subprocess
 import sys
 import tempfile
 import time
@@ -46,8 +47,11 @@ def decision_for(source: str, level: int, quiet: bool) -> str:
     return "hold" if quiet and level == 2 else "proceed"
 
 
-def quiet_on() -> bool:
-    return (wstack_dir() / "quiet").exists()
+def quiet_on(cwd: str) -> bool:
+    """The quiet_on of modes.sh: the ~/.wstack/quiet flag, or dev_mode quiet in the wStack.yaml of cwd."""
+    modes_sh = Path(__file__).resolve().parent / "modes.sh"
+    check = 'source "$1"; settings_dir="$2"; quiet_on'
+    return subprocess.run(["bash", "-c", check, "_", str(modes_sh), cwd], check=False).returncode == 0
 
 
 def command_sha(cwd: str, command: str) -> str:
@@ -140,7 +144,7 @@ def lookup(cwd: str, command: str, max_age_s: int = 3600) -> dict | None:
     age_s = (datetime.now(timezone.utc) - parse_time(str(newest.get("time")))).total_seconds()
     if age_s > max_age_s or newest.get("level") not in (0, 1, 2, 3):
         return None
-    return {**newest, "decision": decision_for("judge", newest["level"], quiet_on())}  # quiet mode can turn on after the judgment
+    return {**newest, "decision": decision_for("judge", newest["level"], quiet_on(cwd))}  # quiet mode can turn on after the judgment
 
 
 def report_md(since: str | None) -> str:
@@ -166,7 +170,7 @@ def _record(args: argparse.Namespace) -> str:
     level = FIXED_LEVELS.get(args.source)
     if level is None:
         level = level_for(args.undo, args.reach)
-    decision = decision_for(args.source, level, quiet_on())
+    decision = decision_for(args.source, level, quiet_on(args.cwd))
     append({
         "source": args.source, "cwd": args.cwd, "command": args.command, "category": args.category,
         "undo": args.undo, "undo_steps": args.undo_steps, "reach": args.reach,

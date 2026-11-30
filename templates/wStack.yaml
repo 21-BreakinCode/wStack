@@ -1,0 +1,13 @@
+# wStack settings for this project. Git ignores this file through .git/info/exclude, so it stays on this computer.
+# A key that is commented out uses its default. Times are UTC+8.
+#
+# device: laptop | mobile. mobile turns on Remote Control and publishes the spec, review, and decision pages
+#   as artifacts. Default: laptop.
+# dev_mode: work | quiet. quiet holds each step that other people can see (push, pull request, deploy, upload).
+#   The task then ends with a green stack run and the review page. Default: work Mon-Fri 9:00-18:00, else quiet.
+# decision: interact | sleep. sleep lets wStack answer its own questions and list each answer on the review page.
+#   interact asks you, with a visual page when the options differ in a flow. Default: sleep 23:00-9:00, else interact.
+
+# device: laptop
+# dev_mode: work
+# decision: interact

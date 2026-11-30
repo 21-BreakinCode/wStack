@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# wStack.yaml: the settings reader, the modes, status, the guard, and the launch.
+set -euo pipefail
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$repo_root/tests/_assert.sh"
+source "$repo_root/scripts/lib/frontmatter.sh"
+work_dir="$(cd "$(mktemp -d)" && pwd -P)"  # git prints /private/var for /var
+trap 'rm -rf "$work_dir"' EXIT
+export HOME="$work_dir/home dir"; mkdir -p "$HOME"
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+export WSTACK_CLOCK="1 10"  # Monday 10:00 UTC+8
+
+repo="$work_dir/my repo"
+git init -q -b main "$repo"
+git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+setting() { (source "$repo_root/scripts/lib/settings.sh"; project_setting "$1" "${2:-$repo}"); }
+mode_on() { (source "$repo_root/scripts/lib/modes.sh"; settings_dir="${2:-$repo}"; "$1"); }
+
+assert "no file: nothing" '[ -z "$(setting dev_mode)" ] && [ -z "$(setting device)" ]'
+assert "no file: quiet off" '! mode_on quiet_on && ! mode_on away_on'
+
+cp "$repo_root/templates/wStack.yaml" "$repo/wStack.yaml"
+assert "template: Monday 10:00" '[ "$(setting device)" = laptop ] && [ "$(setting dev_mode)" = work ] && [ "$(setting decision)" = interact ]'
+assert "template: Monday 18:00 is quiet" '[ "$(WSTACK_CLOCK="1 18" setting dev_mode)" = quiet ]'
+assert "template: Saturday 10:00 is quiet" '[ "$(WSTACK_CLOCK="6 10" setting dev_mode)" = quiet ]'
+assert "template: 23:00 is sleep" '[ "$(WSTACK_CLOCK="2 23" setting decision)" = sleep ]'
+assert "template: 8:00 is sleep" '[ "$(WSTACK_CLOCK="2 8" setting decision)" = sleep ] && [ "$(WSTACK_CLOCK="2 9" setting decision)" = interact ]'
+assert "default quiet turns quiet mode on" 'WSTACK_CLOCK="6 10" mode_on quiet_on'
+assert "default sleep turns away mode on" 'WSTACK_CLOCK="3 2" mode_on away_on'
+
+printf 'device: mobile\ndev_mode: "work"  # night shift\ndecision: sleep\n' >"$repo/wStack.yaml"
+assert "set values" '[ "$(setting device)" = mobile ] && [ "$(WSTACK_CLOCK="6 23" setting dev_mode)" = work ] && [ "$(setting decision)" = sleep ]'
+assert "set work beats the night default" '! WSTACK_CLOCK="6 23" mode_on quiet_on'
+mkdir -p "$HOME/.wstack"; touch "$HOME/.wstack/quiet"
+assert "the quiet flag still wins" 'mode_on quiet_on'
+rm "$HOME/.wstack/quiet"
+
+printf 'device: tablet\ndev_mode: party\ndecision: maybe\n' >"$repo/wStack.yaml"
+assert "invalid values count as the safe ones" '[ "$(setting device)" = laptop ] && [ "$(setting dev_mode)" = quiet ] && [ "$(setting decision)" = interact ]'
+
+printf 'dev_mode: quiet\n' >"$repo/wStack.yaml"
+worktree="$work_dir/a worktree"
+git -C "$repo" worktree add -q -b feature "$worktree"
+mkdir -p "$worktree/sub dir"
+assert "a worktree finds the main file" '[ "$(setting dev_mode "$worktree/sub dir")" = quiet ]'
+printf 'dev_mode: work\n' >"$worktree/wStack.yaml"
+assert "the worktree file comes first" '[ "$(setting dev_mode "$worktree")" = work ]'
+rm "$worktree/wStack.yaml"
+
+status_out="$(cd "$repo" && bash "$repo_root/scripts/wstack-mode.sh" status)"
+assert "status: settings path" 'grep -qxF "settings: $repo/wStack.yaml" <<<"$status_out"'
+assert "status: quiet from the file" 'grep -qx "quiet: on" <<<"$status_out" && grep -qx "dev_mode: quiet (wStack.yaml)" <<<"$status_out"'
+assert "status: default source" 'grep -qx "device: laptop (default)" <<<"$status_out"'
+no_repo="$work_dir/plain"; mkdir -p "$no_repo"
+status_out="$(cd "$no_repo" && bash "$repo_root/scripts/wstack-mode.sh" status)"
+assert "status: no file" 'grep -qx "settings: none" <<<"$status_out" && grep -qx "device: not set" <<<"$status_out"'
+
+# The guard reads the step's project and guards the file like a mode file.
+guard_decision() {  # <cwd> <tool> <command> [<file_path>]
+  local payload output
+  payload="$(jq -n --arg tool "$2" --arg cmd "$3" --arg cwd "$1" --arg file "${4-}" \
+    '{tool_name:$tool, tool_input:{command:$cmd}, cwd:$cwd} | if $file == "" then . else .tool_input.file_path = $file end')"
+  output="$(printf '%s' "$payload" | bash "$repo_root/scripts/guard.sh")"
+  if [ -z "$output" ]; then echo pass; else jq -r '.hookSpecificOutput.permissionDecision' <<<"$output"; fi
+}
+assert "guard: quiet project holds a push" '[ "$(guard_decision "$repo" Bash "git push origin feature")" = deny ]'
+assert "guard: the held push is in the list" '[ "$(cd "$repo" && bash "$repo_root/scripts/wstack-mode.sh" status | sed -n "s/^held: //p")" = 1 ]'
+plain_repo="$work_dir/plain repo"; git init -q -b main "$plain_repo"
+assert "guard: a project without the file is not held" '[ "$(guard_decision "$plain_repo" Bash "git push origin main")" = ask ]'
+assert "guard: Write of wStack.yaml asks" '[ "$(guard_decision "$no_repo" Write "" "$repo/wStack.yaml")" = ask ]'
+assert "guard: Edit of WSTACK.YAML asks" '[ "$(guard_decision "$no_repo" Edit "" "$repo/WSTACK.YAML")" = ask ]'
+assert "guard: a Bash write asks" '[ "$(guard_decision "$no_repo" Bash "echo dev_mode: work > wStack.yaml")" = ask ]'
+printf 'decision: sleep\n' >"$repo/wStack.yaml"
+assert "guard: sleep denies a Write of the file" '[ "$(guard_decision "$repo" Write "" "$repo/wStack.yaml")" = deny ]'
+
+# ensure-exclude takes a pattern.
+exclude_repo="$work_dir/exclude repo"; git init -q "$exclude_repo"
+assert "exclude: added" '[ "$(bash "$repo_root/scripts/handover/ensure-exclude.sh" "$exclude_repo" /wStack.yaml)" = added ]'
+assert "exclude: second run" '[ "$(bash "$repo_root/scripts/handover/ensure-exclude.sh" "$exclude_repo" /wStack.yaml)" = "already present" ]'
+assert "exclude: git ignores it" 'touch "$exclude_repo/wStack.yaml" && git -C "$exclude_repo" check-ignore -q wStack.yaml'
+
+# launch-task writes the file, and device decides Remote Control and mobile.
+export HERDR_CONFIG_PATH="$work_dir/herdr config.toml"
+printf '[worktrees]\ndirectory = "%s/wt"\n' "$work_dir" >"$HERDR_CONFIG_PATH"
+export PATH="$repo_root/tests/fixtures/bin:$PATH"
+export FAKE_LOG="$work_dir/log" HERDR_ENV=1 WSTACK_HERDR_SESSION=wstack-test WSTACK_TRUST_TIMEOUT=2
+vault="$work_dir/my vault"; mkdir -p "$vault"
+new_task() { bash "$repo_root/scripts/new-task-folder.sh" --vault "$vault" --tasks-dir T --slug "$1" --date 2026-11-30 --work-type code | tail -n 1; }
+has_call() { grep -qxF -- "$(printf '%q ' --session wstack-test "$@")" "$FAKE_LOG"; }
+launch_repo="$work_dir/launch repo"
+git init -q -b main "$launch_repo"
+git -C "$launch_repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+
+task_dir="$(new_task first-run)"; : >"$FAKE_LOG"
+FAKE_AGENT_NAME=first-run-2 bash "$repo_root/scripts/launch-task.sh" --task-dir "$task_dir" --repo-path "$launch_repo" >/dev/null
+assert "launch: writes the template" 'cmp -s "$repo_root/templates/wStack.yaml" "$launch_repo/wStack.yaml"'
+assert "launch: git ignores it" 'git -C "$launch_repo" check-ignore -q wStack.yaml && [ -z "$(git -C "$launch_repo" status --porcelain)" ]'
+assert "launch: laptop has no Remote Control" 'has_call agent start first-run --kind claude --pane w2:p1 -- --name first-run --permission-mode bypassPermissions'
+assert "launch: laptop is not mobile" '[ "$(fm_get "$task_dir/spec.md" mobile)" = false ]'
+
+printf 'device: mobile\n' >"$launch_repo/wStack.yaml"
+task_dir="$(new_task phone-run)"; : >"$FAKE_LOG"
+FAKE_AGENT_NAME=phone-run-2 bash "$repo_root/scripts/launch-task.sh" --task-dir "$task_dir" --repo-path "$launch_repo" >/dev/null
+assert "launch: keeps a user file" 'grep -qx "device: mobile" "$launch_repo/wStack.yaml"'
+assert "launch: mobile has Remote Control" 'has_call agent start phone-run --kind claude --pane w2:p1 -- --remote-control phone-run --name phone-run --permission-mode bypassPermissions'
+assert "launch: mobile sets the spec" '[ "$(fm_get "$task_dir/spec.md" mobile)" = true ] && has_call agent prompt phone-run "/wstack:start-task --task 2026-11-30-phone-run --mobile"'
+
+finish

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Usage: wstack-mode.sh away on|off | quiet on|off | status | report [--since <ISO time>] | personal add <repo path>
 # Sets the mode flags under ~/.wstack, prints the risk contract, and keeps the personal repository list.
+# status also prints the wStack.yaml settings of the current project: device, dev_mode, and decision.
 # Exit 0 done, 1 error, 2 bad call.
 set -euo pipefail
 
@@ -29,7 +30,13 @@ case "${1:-}" in
     echo "away: $(on_or_off away_on)"
     echo "quiet: $(on_or_off quiet_on)"
     held_count="$(python3 "$contract_py" held-count)"
-    echo "held: $held_count" ;;
+    echo "held: $held_count"
+    settings_path="$(settings_file "$PWD")" || settings_path="none"
+    echo "settings: $settings_path"
+    for key in device dev_mode decision; do
+      read -r value value_source <<<"$(project_setting_with_source "$key" "$PWD")" || true
+      if [ -n "${value:-}" ]; then echo "$key: $value ($value_source)"; else echo "$key: not set"; fi
+    done ;;
   report)
     shift
     exec python3 "$contract_py" report "$@" ;;
