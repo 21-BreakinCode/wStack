@@ -18,7 +18,7 @@ A project can also set the modes in `wStack.yaml` at its repository root. `/wsta
 |---|---|---|---|
 | `device` | `laptop`, `mobile` | `mobile` turns on Remote Control for task sessions and publishes the spec, review, and decision pages as artifacts. | `laptop` |
 | `dev_mode` | `work`, `quiet` | `quiet` turns on quiet mode for the project. | `work` Mon-Fri 9:00-18:00, else `quiet` |
-| `decision` | `interact`, `sleep` | `sleep` turns on away mode for the project, and wStack answers its own questions in a table on the review page. | `sleep` 23:00-9:00, else `interact` |
+| `decision` | `interact`, `sleep` | `sleep` turns on away mode for the project, and wStack answers its own questions in a table on the review page. `interact` opens a local page for each question, with diagrams and one button per option, and waits for the answer. | `sleep` 23:00-9:00, else `interact` |
 
 A key that is commented out uses its default. Outside a wStack task, a project without the file uses only the flags that this skill sets. The flags `away on` and `quiet on` still turn a mode on for every project. `status` shows each setting and where its value comes from.
 

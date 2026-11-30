@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.2 - 2026-11-30
+
+- **feat:** With `decision: interact` on a laptop, each question opens a local page with diagrams and one button for each option, plus a field for another answer. `scripts/decision-ask.sh` serves the page on 127.0.0.1, writes the answer to a file, and stops. The task waits for that file. With `device: mobile`, the page is published as an artifact and the question goes through the picker, because a phone cannot reach a server on the laptop.
+
 ## 0.14.1 - 2026-11-30
 
 - **fix:** Claude can read `wStack.yaml` with `cat`, `grep`, or `ls` again. The guard asks only for a Bash command that names the file and also redirects into a file or runs a program that writes files. Before, any Bash command that named the file asked.

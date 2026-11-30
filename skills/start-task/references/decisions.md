@@ -23,11 +23,11 @@ Do not ask. Answer the question yourself:
 
 ## interact
 
-Ask the user with the AskUserQuestion tool, one question at a time.
+Each question gets a local decision page that waits for the user's answer. Set `$pages` to `$HOME/.wstack/pages/<task_id>`. `<n>` is 1 for the first question of the task, then 2, 3, and so on.
 
-If the options differ in a flow, a request path, a service call, a state change, or a file structure, show them first:
-
-1. Write a draft to `$HOME/.wstack/pages/<task_id>/decision-<n>.md`. `<n>` is 1 for the first question of the task, then 2, 3, and so on. The title is the question. Write one section for each option. Each section holds a diagram in a fenced block and one line on what the option trades off.
-2. Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/render-page.sh" "$HOME/.wstack/pages/<task_id>/decision-<n>.md" "$HOME/.wstack/pages/<task_id>/decision-<n>.html"`. If it exits non-zero, ask the question without the page.
-3. With `device: mobile`, publish the page by `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/mobile.md` with `$page` set to that HTML file. Else run `open "<the HTML file>"`.
-4. Ask the question. Name the page path or the artifact URL in the question text.
+1. Write a draft to `$pages/decision-<n>.md`. The title is the question. Write one section for each option, with one line on what the option trades off. Options can differ in a flow, a request path, a service call, a state change, or a file structure. Then give each section a diagram in a fenced block.
+2. Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/render-page.sh" "$pages/decision-<n>.md" "$pages/decision-<n>.html"`. If it exits non-zero, ask the question with the AskUserQuestion tool instead, and stop this rule.
+3. With `device: mobile`, a phone cannot reach a server on this computer. Publish the page by `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/mobile.md` with `$page` set to the HTML file. Then ask the question with the AskUserQuestion tool and name the artifact URL in it. Stop this rule.
+4. With `device: laptop`, run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/decision-ask.sh" "$pages/decision-<n>.html" "$pages/decision-<n>.answer" "<option 1>" "<option 2>" ...`. It opens the page with one button for each option and a field for another answer, and prints the URL. Tell the user the question and the URL in one short line.
+5. Wait for the answer: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pause-wait.sh" 540 "$pages/decision-<n>.answer"` again until it exits 0. Each run waits up to 9 minutes. Do no other work while you wait.
+6. Read the answer file. It holds the option text, or `other: <text>` for another answer. Write the question and the answer in `run-log.md`, then go on.
