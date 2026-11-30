@@ -70,6 +70,11 @@ assert "guard: a project without the file is not held" '[ "$(guard_decision "$pl
 assert "guard: Write of wStack.yaml asks" '[ "$(guard_decision "$no_repo" Write "" "$repo/wStack.yaml")" = ask ]'
 assert "guard: Edit of WSTACK.YAML asks" '[ "$(guard_decision "$no_repo" Edit "" "$repo/WSTACK.YAML")" = ask ]'
 assert "guard: a Bash write asks" '[ "$(guard_decision "$no_repo" Bash "echo dev_mode: work > wStack.yaml")" = ask ]'
+assert "guard: sed -i asks" '[ "$(guard_decision "$no_repo" Bash "sed -i s/quiet/work/ wStack.yaml")" = ask ]'
+assert "guard: cp onto it asks" '[ "$(guard_decision "$no_repo" Bash "cp /tmp/x wStack.yaml")" = ask ]'
+assert "guard: cat reads it" '[ "$(guard_decision "$no_repo" Bash "cat wStack.yaml 2>/dev/null")" = pass ]'
+assert "guard: grep reads it" '[ "$(guard_decision "$no_repo" Bash "grep -n dev_mode wStack.yaml 2>&1 | head -3")" = pass ]'
+assert "guard: ls finds it" '[ "$(guard_decision "$no_repo" Bash "ls /r/wStack.yaml && echo found >&2")" = pass ]'
 record_judge() { bash "$repo_root/scripts/risk-record.sh" --source judge --cwd "$repo" --command "gh pr create" \
   --category "a pull request" --undo yes --reach others --undo-steps "gh pr close" --reason test; }
 assert "judge: level 2 in a quiet project holds" '[ "$(record_judge)" = "hold level 2" ]'

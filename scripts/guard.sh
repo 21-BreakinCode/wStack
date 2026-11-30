@@ -471,9 +471,17 @@ done <<< "$separated"
 text_outside_mode_scripts="$(printf '%sx' "$text_outside_mode_scripts" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
 text_outside_mode_scripts="${text_outside_mode_scripts%x}"
 case "$text_outside_mode_scripts" in
-  *.wstack/away*|*.wstack/quiet*|*.wstack/guard-off*|*.wstack/personal-repos.txt*|*risk-contract.json*|*wstack.yaml*)
+  *.wstack/away*|*.wstack/quiet*|*.wstack/guard-off*|*.wstack/personal-repos.txt*|*risk-contract.json*)
     add_mode_reason "$mode_files_reason" ;;
 esac
+# wStack.yaml stays readable: a command that names it asks only with a redirect into a file or a program that
+# can write files. 2>/dev/null and 2>&1 are not redirects into it. The whole text counts, because the segments
+# above drop the redirect target.
+settings_write='(^|[^0-9>&])>([^&]|$)|(^|[^[:alnum:]_.-])(sed|perl|python|python3|ruby|node|tee|cp|mv|rm|ln|truncate|install|dd|ed|ex|vi|vim|nano|touch|chmod)([^[:alnum:]_.-]|$)'
+lower_command="$(printf '%s' "$command_text" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
+if [[ "$text_outside_mode_scripts$lower_command" == *wstack.yaml* && "$lower_command" =~ $settings_write ]]; then
+  add_mode_reason "$mode_files_reason"
+fi
 if [[ "$text_outside_mode_scripts" == *.wstack* && "$text_outside_mode_scripts" =~ $mode_file_word ]]; then
   add_mode_reason "$mode_files_reason"
 fi
