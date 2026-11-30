@@ -38,7 +38,7 @@ if [ -n "$theme_file" ]; then
   export AM_HOME="$theme_home"
 fi
 
-node "$amjs" render "$draft" -o "$out_html" --no-open --template doc ${theme_args[@]+"${theme_args[@]}"} >&2 || fail "render failed. $install_hint"
+node "$amjs" render "$draft" -o "$out_html" --no-open --template doc ${theme_args[@]+"${theme_args[@]}"} >&2 || fail "render failed: fix the draft errors above. With no draft error, reinstall: $install_hint"
 [ -s "$out_html" ] || fail "render produced no page: $out_html"
 
 bash "$script_dir/check-page-width.sh" "$out_html" 375

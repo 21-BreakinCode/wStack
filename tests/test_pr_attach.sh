@@ -102,7 +102,7 @@ assert "no repo and empty list: attaches" 'grep -q -- "--attach" "$FAKE_LOG"'
 
 deliver="$repo_root/skills/deliver-task/SKILL.md"
 assert "deliver calls repo-is-local-only.sh to leave logs out of the body, with no prose check beside it" 'grep -qF "repo-is-local-only.sh\" \"<repo>\" \"<local_evidence_only_repos>\"\`. Exit 0 means the repository is listed: leave the text logs out of the body" "$deliver" && ! grep -qF "If the repository is in \`local_evidence_only_repos\`" "$deliver"'
-assert "deliver calls pr-attach with --head and no gh pr list before it" 'grep -F "pr-attach.sh\" --task-id" "$deliver" | grep -qF -- "--head wstack/<slug>" && ! sed -n "/^### Pull request/,/^### Obsidian note/p" "$deliver" | grep -qF "gh pr list"'
+assert "deliver calls pr-attach with --head and no gh pr list before it" 'grep -F "pr-attach.sh\" --task-id" "$deliver" | grep -qF -- "--head <task branch>" && ! sed -n "/^### Pull request/,/^### Obsidian note/p" "$deliver" | grep -qF "gh pr list"'
 assert "deliver passes repo, list, and pr number to evidence-delete" 'grep -F "evidence-delete.sh" "$deliver" | grep -qF -- "--repo \"<repo>\" --local-only-repos \"<local_evidence_only_repos>\" --pr <number>"'
 assert "deliver gates on review-check.sh --check-only" 'grep -qF "review-check.sh\" gate \"\$task_dir\" --check-only" "$deliver"'
 assert "verify gates on review-check.sh and reviewer counts through it" 'grep -qF "review-check.sh\" gate \"\$task_dir\"" "$repo_root/skills/start-task/references/verify.md" && grep -qF "review-check.sh\" counts" "$repo_root/agents/reviewer.md" && grep -qF "redact-log.sh\" --check" "$repo_root/skills/capture-evidence/SKILL.md"'

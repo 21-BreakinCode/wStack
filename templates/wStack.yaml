@@ -7,8 +7,8 @@
 # dev_mode: work | quiet. quiet holds each step that other people can see (push, pull request, deploy, upload).
 #   The task then ends with a green stack run and the review page. Default: work Mon-Fri 9:00-18:00, else quiet.
 # decision: interact | sleep. sleep lets wStack answer its own questions and list each answer on the review page.
-#   interact opens a local page for each question, with diagrams and one button per option, and waits for your
-#   answer. Default: sleep 23:00-9:00, else interact.
+#   interact puts the questions on a local page with diagrams. You answer there, press Reply, and paste the
+#   reply into the chat. Default: sleep 23:00-9:00, else interact.
 
 # device: laptop
 # dev_mode: work

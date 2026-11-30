@@ -388,7 +388,7 @@ Purpose: do the work without the user.
 - The agent stops only before a non-undoable step. It sets `status: waiting-user`, writes the reason in `run-log.md`, and asks the user.
 - The agent writes each step, each retry, and each stop into `run-log.md`.
 - If the agent opens a herdr pane, it opens the pane in its own workspace with `herdr pane split --current --direction right --no-focus`, and it closes the pane before Deliver.
-- ASSUME: for code tasks, the agent works on a new branch named `wstack/<slug>`. It never commits to the default branch.
+- ASSUME: for code tasks, the agent works on a new branch that starts at a fresh fetch of the remote default branch. The branch is `<email local part>/<ticket key>/<slug>` when the Goal names a ticket key, else `wstack/<slug>`. `task_branch` in `spec.md` records it. The agent never commits to the default branch.
 
 Done when: the agent believes the spec is met and `run-log.md` lists every step.
 
@@ -746,7 +746,7 @@ Build in this order. Each step must pass its done check before the next step sta
 | 1 | Plugin skeleton: `plugin.json` (name `wstack`, displayName `wStack`, userConfig), empty skills | `claude plugin validate ./wstack` passes. `/wstack:start-task` appears in Claude Code. |
 | 2 | Task folder and templates | `/wstack:start-task test idea` creates `<tasks_dir>/<date>-test-idea/` with the four `.md` files and frontmatter. |
 | 3 | Confirmation | For a rough idea, the agent asks questions one at a time, writes a `spec.md` with all its sections, and stops at `awaiting-approval`. |
-| 4 | Execute | After approval, the agent works on branch `wstack/<slug>`, logs steps in `run-log.md`, and stops before a non-undoable step. |
+| 4 | Execute | After approval, the agent works on the task branch (`task_branch` in `spec.md`), logs steps in `run-log.md`, and stops before a non-undoable step. |
 | 5 | Verify checks and failure path | A failing check sends the task back to Execute. After `retry_limit` failures, the status is `waiting-user`. |
 | 6 | Reviewer agent | On a sample change with one planted bug, the reviewer agent reports it as a blocking finding. |
 | 7 | Review page | `~/.wstack/pages/<task_id>/review.html` has the five sections in order, a sticky top navbar, and no horizontal scroll at 375 px width. |

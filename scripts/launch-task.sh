@@ -5,7 +5,10 @@
 # Exit codes:
 #   1 bad input
 #   3 not running inside herdr (sets workspace_cwd first: for a code task with a repository, a new
-#     worktree at <herdr worktrees root>/<repo>/<branch slug> on branch wstack/<slug>; else the repository or the current folder)
+#     worktree at <herdr worktrees root>/<repo>/<branch slug>; else the repository or the current folder)
+# A code task worktree starts at a fresh fetch of origin/HEAD (the remote default branch), never at the checkout's
+# HEAD. Its branch is <email local part>/<ticket key>/<slug> when the Goal names a ticket key, else wstack/<slug>.
+# The branch name goes to task_branch in spec.md.
 #   4 agent name taken
 #   5 the claude agent did not start or take the prompt. The workspace stays open and
 #     stderr prints the workspace id and the cleanup commands. Nothing is closed automatically.
@@ -66,16 +69,33 @@ if [ "$mobile" = false ] && [ "$(project_setting device "$settings_dir")" = mobi
   mobile=true
   fm_set "$task_dir/spec.md" mobile true
 fi
+task_branch="" base_ref=""
+if [ "$work_type" = code ] && [ -n "$repo_path" ]; then
+  # shortcut: a ticket key is 2+ capitals, a dash, and 2+ digits, so UTF-8 is no key but ISO-8601 is; add a key list when one hits.
+  ticket_key="$(awk '/^## /{in_goal=($0=="## Goal")} in_goal' "$task_dir/spec.md" \
+    | grep -oE '(^|[^A-Za-z0-9])[A-Z]{2,}[A-Z0-9]*-[0-9]{2,}' | head -1 | sed 's/^[^A-Z]*//')" || ticket_key=""
+  email_user="$(git -C "$repo_path" config user.email 2>/dev/null | sed 's/@.*//')" || email_user=""
+  if [ -n "$ticket_key" ] && [ -n "$email_user" ]; then
+    task_branch="$email_user/$ticket_key/$(slug_of "$task_id")"
+  else
+    task_branch="wstack/$(slug_of "$task_id")"
+  fi
+  default_ref="$(git -C "$repo_path" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)" || default_ref=""
+  if [ -n "$default_ref" ]; then  # a failed fetch still leaves the last fetched origin/<default>
+    git -C "$repo_path" fetch -q origin "${default_ref#origin/}" 2>/dev/null || echo "launch-task: fetch failed, using the local $default_ref" >&2
+    base_ref="$default_ref"
+  fi
+  fm_set "$task_dir/spec.md" task_branch "$task_branch"
+fi
 if [ "${HERDR_ENV:-}" != 1 ]; then  # this session does the work in session_cwd
   session_cwd="$PWD"
   if [ -n "$repo_path" ] && { [ "$work_type" = code ] || [ "$work_type" = contract ]; }; then session_cwd="$repo_path"; fi
   if [ -n "$repo_path" ] && [ "$work_type" = code ]; then  # a worktree keeps two tasks in one repository apart
-    task_branch="wstack/$(slug_of "$task_id")"
     repo_name="$(basename "$(git -C "$repo_path" rev-parse --show-toplevel 2>/dev/null || echo "$repo_path")")"
     session_cwd="$(herdr_worktree_root)/$repo_name/${task_branch//\//-}"  # herdr turns the branch slash into a dash
     if [ ! -e "$session_cwd/.git" ]; then
       mkdir -p "$(dirname "$session_cwd")"
-      worktree_output="$(git -C "$repo_path" worktree add -b "$task_branch" "$session_cwd" 2>&1)" \
+      worktree_output="$(git -C "$repo_path" worktree add -b "$task_branch" "$session_cwd" ${base_ref:+"$base_ref"} 2>&1)" \
         || cancel_and_fail "could not create worktree: $worktree_output" 6
     fi
   fi
@@ -88,7 +108,7 @@ slug_ok "$slug" || fail "bad slug in task_id: $task_id"
 if herdr_cmd agent get "$slug" >/dev/null 2>&1; then cancel_and_fail "agent name taken: $slug" 4; fi
 
 if [ "$work_type" = code ] && [ -n "$repo_path" ]; then
-  create_args=(worktree create --cwd "$repo_path" --branch "wstack/$slug" --label "$slug" --no-focus)
+  create_args=(worktree create --cwd "$repo_path" --branch "$task_branch" ${base_ref:+--base "$base_ref"} --label "$slug" --no-focus)
 elif [ "$work_type" = contract ] && [ -n "$repo_path" ]; then
   cwd="$repo_path"  # a contract task only reads origin/<base_branch>, so it needs no worktree
   create_args=(workspace create --cwd "$cwd" --label "$slug" --no-focus)
@@ -112,7 +132,7 @@ abort_with_cleanup_hint() {  # <reason>
     echo "  $cli workspace close $workspace_id"
     if [ "${create_args[0]}" = worktree ]; then
       echo "  $cli worktree remove --workspace $workspace_id"
-      echo "  git -C \"$repo_path\" branch -D wstack/$slug"
+      echo "  git -C \"$repo_path\" branch -D $task_branch"
     fi
   } >&2
   exit 5

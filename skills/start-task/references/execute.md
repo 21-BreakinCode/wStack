@@ -9,7 +9,7 @@ Set `$task_dir`, `$vault`, and `$scripts` as in `SKILL.md`. Change every frontma
 0. If `approved_at` in `spec.md` is empty, nobody approved the spec. Set `status` to `drafting`. Then read `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/confirmation.md` and follow it.
 1. If `status` is `waiting-user`, read the last item of `stopped_for_user` in `run-log.md`. Go on as "Stop items" in `SKILL.md` says for its `stage`.
 2. If `started_at` in `run-log.md` is empty, set it once to `date -u +%Y-%m-%dT%H:%M:%SZ`: `bash "$scripts/frontmatter-set.sh" "$task_dir/run-log.md" started_at <time>`. Never set it again.
-3. For a code task, work in `workspace_cwd`. Run `git switch -c wstack/<slug>`, or `git switch wstack/<slug>` if the branch exists. `<slug>` is the task id without its date prefix. Outside herdr, `launch-task.sh` made `workspace_cwd` a worktree already on that branch, so the switch changes nothing. Commit only on that branch. Never commit to the default branch.
+3. For a code task, work in `workspace_cwd`. The branch is `task_branch` in the frontmatter of `spec.md`. If it is empty, it is `wstack/<slug>`, and `<slug>` is the task id without its date prefix. Run `git switch <branch>`, or `git switch -c <branch>` if the branch does not exist. `launch-task.sh` made `workspace_cwd` a worktree on that branch, so the switch usually changes nothing. Commit only on that branch. Never commit to the default branch.
 
 ## Log
 
@@ -27,7 +27,7 @@ Iterate on your own. Test your work as you go.
 
 A non-undoable step is one the spec lists under `## Non-undoable steps`. A merge, a push to the default branch, a force push, a delete, and a deploy are always non-undoable.
 
-Execute never pushes `wstack/<slug>` and never opens the pull request. The Deliver stage does both. When the spec lists `open a pull request` under `## Deliver targets`, the user's approval of the spec removes the stop of Deliver for those two actions. A merge always asks.
+Execute never pushes the task branch and never opens the pull request. The Deliver stage does both. When the spec lists `open a pull request` under `## Deliver targets`, the user's approval of the spec removes the stop of Deliver for those two actions. A merge always asks.
 
 Read the mode once: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh" status` and read its `away:` and `quiet:` lines.
 

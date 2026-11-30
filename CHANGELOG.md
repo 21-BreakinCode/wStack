@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.3 - 2026-11-30
+
+- **fix:** A code task worktree starts at a fresh fetch of the remote default branch, not at the HEAD of the main checkout. Before, a checkout on a feature branch carried its unrelated commits into the task.
+- **change:** `decision: interact` pages use answer-me-with-html `ask` blocks. You answer on the page, press Reply, and paste the reply into the chat, on a laptop and on a phone alike. The local answer server from 0.14.2 (`decision-ask.sh`) is gone, so nothing runs while a task waits. One page can hold several questions, and its title starts with the task slug, so pages of several tasks stay apart.
+- **fix:** When the Goal names a ticket key, for example `CR-2887` or a Jira browse URL, the task branch is `<email local part>/<ticket key>/<slug>`, the form that ticket-key hooks read. Without a key it stays `wstack/<slug>`. `task_branch` in `spec.md` records the name, and Execute and Deliver read it. The exit-5 cleanup hint prints the real branch.
+
 ## 0.14.2 - 2026-11-30
 
 - **feat:** With `decision: interact` on a laptop, each question opens a local page with diagrams and one button for each option, plus a field for another answer. `scripts/decision-ask.sh` serves the page on 127.0.0.1, writes the answer to a file, and stops. The task waits for that file. With `device: mobile`, the page is published as an artifact and the question goes through the picker, because a phone cannot reach a server on the laptop.

@@ -114,4 +114,4 @@ When the user answers a Confirmation stop, this rule runs. It runs the same way 
 
 ## Approval scope
 
-When the user approves a spec that lists 'open a pull request' under Deliver targets, that approval covers pushing `wstack/<slug>` and creating that pull request. A merge always asks.
+When the user approves a spec that lists 'open a pull request' under Deliver targets, that approval covers pushing the task branch (`task_branch` in `spec.md`) and creating that pull request. A merge always asks.

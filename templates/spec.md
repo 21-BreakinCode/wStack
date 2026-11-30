@@ -5,6 +5,7 @@ repo: {{repo}}
 mobile: {{mobile}}
 status: drafting
 workspace_cwd:
+task_branch:
 session_ids: []
 approved_at:
 retro_read:

@@ -36,7 +36,7 @@ Read `## Deliver targets` in the spec. Match each line to a row of this table. T
 | video | rendered file in a folder | yes | no |
 | video | upload to a platform | no | yes |
 
-A target in the spec's `## Non-undoable steps` needs approval too. The user approved the spec, so the pull request target needs no new approval, and that covers the push of `wstack/<slug>`.
+A target in the spec's `## Non-undoable steps` needs approval too. The user approved the spec, so the pull request target needs no new approval, and that covers the push of `<task branch>`.
 
 A remaining target is a target in the spec's `## Deliver targets`, by its Target name, that has no item with the same `target` value in the `targets` list of `report.md`. Ship only remaining targets. A stop item gives only the reason of a stop. It never decides which targets remain.
 
@@ -53,9 +53,9 @@ In quiet mode, a target that other people can see is held. Do not ship it. The s
 ### Pull request
 
 1. Work in `workspace_cwd`. Take `<slug>` from the task id without its date prefix.
-2. Run `git push -u origin wstack/<slug>`. If it fails, stop as in "Stop".
+2. `<task branch>` is `task_branch` in the frontmatter of `spec.md`, or `wstack/<slug>` when it is empty. Run `git push -u origin <task branch>`. If it fails, stop as in "Stop".
 3. Write the pull request body to `$task_dir/pr-body.md`: the goal, what changed, the review result, and the evidence links from `review.md`. Use the `capture-evidence` skill's rule for text logs: put them in the body as text. Run `bash "$scripts/repo-is-local-only.sh" "<repo>" "<local_evidence_only_repos>"`. Exit 0 means the repository is listed: leave the text logs out of the body.
-4. Run `bash "$scripts/pr-attach.sh" --task-id <task_id> --title "<title>" --body-file "$task_dir/pr-body.md" --max-mb <pr media limit> --head wstack/<slug> --repo "<repo>" --local-only-repos "<local_evidence_only_repos>" <evidence files>`. Take both values as Verify does for `evidence-upload.sh`. If `wstack/<slug>` already has an open pull request, the script prints its URL and creates nothing. For a listed repository, `pr-attach.sh` attaches nothing and says why. The evidence files are the top-level media files in `/tmp/wstack-evidence/<task_id>/`, never the files in its subfolders. `pr-attach.sh` makes the GitHub copies. Add `--base <default branch>` when the repository default is not what `gh` picks.
+4. Run `bash "$scripts/pr-attach.sh" --task-id <task_id> --title "<title>" --body-file "$task_dir/pr-body.md" --max-mb <pr media limit> --head <task branch> --repo "<repo>" --local-only-repos "<local_evidence_only_repos>" <evidence files>`. Take both values as Verify does for `evidence-upload.sh`. If `<task branch>` already has an open pull request, the script prints its URL and creates nothing. For a listed repository, `pr-attach.sh` attaches nothing and says why. The evidence files are the top-level media files in `/tmp/wstack-evidence/<task_id>/`, never the files in its subfolders. `pr-attach.sh` makes the GitHub copies. Add `--base <default branch>` when the repository default is not what `gh` picks.
 5. Act on the exit code.
    - Exit 0: take the pull request URL from the last URL in the output. If the output says `attachment upload failed`, say so in the report. If the output says `attachments skipped`, say why in the report.
    - Exit 3: the pull request does not exist. Stop as in "Stop". A retry runs `pr-attach.sh --head` again, which finds an open pull request first. Never create a second pull request.
@@ -88,7 +88,7 @@ Run this once, right after the `open a pull request` target is recorded, for a `
 
 Read the values in the same Bash call as the commands that use them: `source "$scripts/lib/frontmatter.sh"; contract_file="$(fm_get "$task_dir/contract-brief.md" contract_file)"`, and the same for `base_branch`. The contract folder is the folder that holds `$contract_file`. `<pr>` is the number at the end of the pull request URL.
 
-1. Dispatch the `wstack:contract-reader` agent. Give it the repository folder, the contract path, and this input: "propose contract edits for the diff `origin/<base_branch>...wstack/<slug>` and the spec's `## Contract changes`". Write the part of the reply after the line `=== PATCH ===` to `$task_dir/contract.patch.yaml`. It is YAML with a `sections:` map, an optional `remove_planned:` list of plan ids, and an optional top-level `diagrams:` block. If that part is `None`, write no patch file and skip step 2. Decisions do not depend on the patch, so step 3 still runs.
+1. Dispatch the `wstack:contract-reader` agent. Give it the repository folder, the contract path, and this input: "propose contract edits for the diff `origin/<base_branch>...<task branch>` and the spec's `## Contract changes`". Write the part of the reply after the line `=== PATCH ===` to `$task_dir/contract.patch.yaml`. It is YAML with a `sections:` map, an optional `remove_planned:` list of plan ids, and an optional top-level `diagrams:` block. If that part is `None`, write no patch file and skip step 2. Decisions do not depend on the patch, so step 3 still runs.
 
    Then test the patch on a copy, because after the merge a refused patch has no fix. Run `source "$scripts/lib/frontmatter.sh"; contract_file="$(fm_get "$task_dir/contract-brief.md" contract_file)"; test_dir="$(mktemp -d)"; cp "$contract_file" "$test_dir/" && HOME="$test_dir" bash "$scripts/contract-edit.sh" apply "$test_dir/$(basename "$contract_file")" "$task_dir/contract.patch.yaml"; test_exit=$?; rm -rf "$test_dir"; exit "$test_exit"`. `HOME` points to the temp folder, so the render does not touch the real page. If it exits non-zero, the patch is refused. Dispatch the reader once more with the same input and the stderr text, and ask it to fix the patch. Write the new patch to `contract.patch.yaml` and test it the same way. If the second patch is refused too, stop as in "Stop" with `"target":"contract write-back"` and the reason `contract patch refused: <stderr text>`.
 2. Add the pending item. Run this in one Bash call. Write the real values for `<task folder>`, `<pr>`, and `<task_id>`:
@@ -158,7 +158,7 @@ This rule runs the same way in the same session and in a resumed task. If `statu
 
 ### Merge
 
-1. Find the pull request number with `gh pr list --head wstack/<slug> --state open --json number,url`.
+1. Find the pull request number with `gh pr list --head <task branch> --state open --json number,url`.
 2. Run `gh pr merge <number> --merge`. Always use `--merge`. Never squash.
 3. If the merge works and `r2_bucket` is not empty, delete the evidence in R2: `bash "$scripts/evidence-delete.sh" --task-id <task_id> --bucket "<r2_bucket>" --repo "<repo>" --local-only-repos "<local_evidence_only_repos>" --pr <number>`. The script skips a listed repository (exit 0, `skipped:` line). It refuses unless the pull request state is `MERGED` (exit 1). The merge question named this delete, so the yes to the merge covers it. The guard still asks before the merge and before the delete.
 4. Record the target: `{"target":"merge","url":"<pull request url>","undo":"gh pr revert <number>, other people can see the merge first"}`.
