@@ -25,6 +25,7 @@ field() {  # <slug> <jq field> <rows>
 new_task need-idle drafting >/dev/null
 new_task need-blocked executing >/dev/null
 new_task need-deliver awaiting-deliver-approval >/dev/null
+new_task need-ship awaiting-ship >/dev/null
 new_task gone-one executing >/dev/null
 new_task busy-verify verifying >/dev/null
 new_task busy-unknown executing >/dev/null
@@ -98,6 +99,7 @@ assert "drafting with idle needs you" '[ "$(field need-idle .group "$rows")" = "
 assert "drafting with done needs you" '[ "$(field need-idle2 .group "$rows")" = "needs you" ]'
 assert "executing with blocked needs you" '[ "$(field need-blocked .group "$rows")" = "needs you" ]'
 assert "awaiting-deliver-approval with working needs you" '[ "$(field need-deliver .group "$rows")" = "needs you" ]'
+assert "awaiting-ship with working needs you" '[ "$(field need-ship .group "$rows")" = "needs you" ]'
 assert "executing with no agent is stopped" '[ "$(field gone-one .group "$rows")" = stopped ] && [ "$(field gone-one .herdr "$rows")" = none ]'
 assert "verifying with working is working" '[ "$(field busy-verify .group "$rows")" = working ]'
 assert "executing with unknown is working and says unknown" '[ "$(field busy-unknown .group "$rows")" = working ] && [ "$(field busy-unknown .herdr "$rows")" = unknown ]'
@@ -121,7 +123,7 @@ assert "a herdr error that is not agent_not_found shows unknown and works" '[ "$
 assert "a Z time stamp gives an age in days" '[[ "$(field z-stamp .age "$rows")" =~ ^[0-9]+d$ ]]'
 assert "a CRLF spec gives a goal with no carriage return" '[ "$(field crlf-goal .goal "$rows")" = "Rough idea from launch: crlf-goal" ]'
 assert "groups follow the design order" '[ "$(jq -r .group <<<"$rows" | uniq | tr "\n" ,)" = "needs you,stalled,stopped,working,paused,finished,other," ]'
-assert "rows inside a group are sorted by task_id" '[ "$(jq -r "select(.group == \"needs you\") | .slug" <<<"$rows" | tr "\n" ,)" = "need-blocked,need-deliver,need-idle,need-idle2," ]'
+assert "rows inside a group are sorted by task_id" '[ "$(jq -r "select(.group == \"needs you\") | .slug" <<<"$rows" | tr "\n" ,)" = "need-blocked,need-deliver,need-idle,need-idle2,need-ship," ]'
 assert "goal is the first line under Goal" '[ "$(field need-idle .goal "$rows")" = "Rough idea from launch: need-idle" ]'
 assert "last_step is the last Steps line" '[ "$(field need-idle2 .last_step "$rows")" = "- 2026-11-23T02:00:00Z step last one" ]'
 assert "age is in hours" '[ "$(field need-idle2 .age "$rows")" = 3h ]'
@@ -133,7 +135,7 @@ unset HERDR_ENV
 rows="$(/bin/bash "$script" --vault "$vault" --tasks-dir T)"
 assert "outside herdr: n/a fields on every row" '[ "$(jq -r "select(.herdr != \"n/a\" or .workspace_id != \"n/a\") | .slug" <<<"$rows" | wc -l | tr -d " ")" = 0 ]'
 assert "outside herdr: no finished row" '[ -z "$(jq -r "select(.group == \"finished\")" <<<"$rows")" ]'
-assert "outside herdr: every open task is printed" '[ "$(wc -l <<<"$rows" | tr -d " ")" = 22 ]'
+assert "outside herdr: every open task is printed" '[ "$(wc -l <<<"$rows" | tr -d " ")" = 23 ]'
 assert "outside herdr: paused goes to paused, waiting to needs you, rest to other" '[ "$(field rest-paused .group "$rows")" = paused ] && [ "$(field need-deliver .group "$rows")" = "needs you" ] && [ "$(field gone-one .group "$rows")" = other ]'
 
 # last_tool and subagents come from the newest transcript in session_ids

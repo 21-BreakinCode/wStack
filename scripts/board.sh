@@ -44,7 +44,7 @@ age_of() {  # <created_at>: m, h, or d since then, "" if unreadable
 
 group_of() {  # <status> <herdr state>: the first group that matches
   case "$1:$2" in
-    *:blocked|awaiting-approval:*|waiting-user:*|awaiting-deliver-approval:*|drafting:idle|drafting:done) echo "needs you" ;;
+    *:blocked|awaiting-approval:*|waiting-user:*|awaiting-deliver-approval:*|awaiting-ship:*|drafting:idle|drafting:done) echo "needs you" ;;
     executing:idle|executing:done|verifying:idle|verifying:done) echo stalled ;;
     paused:none) echo paused ;;
     *:none) echo stopped ;;
