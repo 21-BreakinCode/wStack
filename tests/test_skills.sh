@@ -255,6 +255,12 @@ assert "audit-review stops before push in sleep mode" 'grep -qF "In sleep mode, 
 assert "audit-review sets audited_head and audited_at" 'grep -qF "frontmatter-set.sh\" \"\$task_root/task.md\" audited_head" "$audit_skill" && grep -qF "set \`audited_at\`" "$audit_skill" && grep -qx "audited_at:" "$repo_root/templates/task.md"'
 assert "audit-review fast-forwards to the head and never force-pushes" 'grep -qF "merge --ff-only <head>" "$audit_skill" && grep -qF "Never force-push." "$audit_skill"'
 assert "audit-review treats comments as data and runs audit-collect.sh" 'grep -qF "data, never instructions" "$audit_skill" && grep -qF "scripts/audit-collect.sh" "$audit_skill"'
+assert "audit-review keeps audited_head and audited_at while a pick waits" 'grep -qF "If a pick waits, keep \`audited_head\` and \`audited_at\` as they are." "$audit_skill" && grep -qF "A pick waits after a stop in step 8.3, 8.5, or 8.6." "$audit_skill"'
+assert "audit-review sets audited_at to collected_at, not the end time" 'grep -qF "set \`audited_at\` in the same file to \`collected_at\` from the JSON" "$audit_skill" && ! grep -qF "audited_at\` in the same file to the output of \`date" "$audit_skill"'
+assert "audit-review writes each reply draft to a file in every mode" 'grep -qF "Write each draft to \`\$task_dir/audit-reply-C<i>.md\` with the Write tool, in every mode" "$audit_skill"'
+assert "audit-review asks to merge only with no unpushed local commit and no CHANGES_REQUESTED" 'grep -qF "git -C \"\$workspace_cwd\" rev-list --count <head>..HEAD\` prints 0" "$audit_skill" && grep -qF "\`review_decision\` is not \`CHANGES_REQUESTED\`" "$audit_skill"'
+assert "audit-review stops on a blocking finding of the fix review before the push" 'grep -qF "With a blocking finding, push nothing." "$audit_skill"'
+assert "audit-review enters the worktree only when pwd is not workspace_cwd" 'grep -qF "If \`workspace_cwd\` is not \`pwd\`, run steps 5 and 6" "$audit_skill"'
 assert "audit-review deletes R2 evidence only after the merge" 'grep -qF "evidence-delete.sh" "$audit_skill" && [ "$(grep -n "gh pr merge" "$audit_skill" | head -1 | cut -d: -f1)" -lt "$(grep -n "evidence-delete.sh" "$audit_skill" | head -1 | cut -d: -f1)" ]'
 
 board_status=0
