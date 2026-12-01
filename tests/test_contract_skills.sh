@@ -114,8 +114,8 @@ done
 assert "write-back: None patch still writes decisions" 'has "$writeback_part" "Decisions do not depend on the patch"'
 assert "write-back: decision files are written under the lock" 'has "$writeback_part" "next-decision-id \"\$decisions_dir\""'
 assert "write-back: the reuse glob needs a 4-digit id before the slug" 'has "$writeback_part" "\"\$decisions_dir\"/[0-9][0-9][0-9][0-9]-\"\$(basename \"\$draft\")\""'
-assert "write-back: a retry reuses the decision file of the same slug and task" 'has "$writeback_part" "grep -qF \"/\$(basename \"\$(dirname \"\$task_dir\")\")/spec]]\"" && has "$writeback_part" "so a retry makes no second copy"'
-assert "decision template links the tasks folder" 'grep -qF "task: \"[[{{tasks_dir}}/{{task_id}}/spec]]\"" "$decision_template"'
+assert "write-back: a retry reuses the decision file of the same slug and task" 'has "$writeback_part" "fm_get \"\$task_dir/spec.md\" task_id" && has "$writeback_part" "grep -qE \"/\$task_id/(task|spec)]]\"" && has "$writeback_part" "so a retry makes no second copy"'
+assert "decision template links the tasks folder" 'grep -qF "task: \"[[{{tasks_dir}}/{{task_id}}/task]]\"" "$decision_template"'
 
 # Deliver: Pending items
 for needle in 'gh pr view' 'MERGED' 'CLOSED' 'OPEN' 'remove_planned' 'pending-remove'; do

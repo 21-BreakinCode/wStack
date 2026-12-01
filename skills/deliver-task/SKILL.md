@@ -115,6 +115,7 @@ Read the values in the same Bash call as the commands that use them: `source "$s
    source "$scripts/lib/frontmatter.sh"
    contract_file="$(fm_get "$task_dir/contract-brief.md" contract_file)"
    decisions_dir="$(dirname "$contract_file")/decisions"
+   task_id="$(fm_get "$task_dir/spec.md" task_id)"
    bash "$scripts/contract-edit.sh" lock "$contract_file"
    trap 'bash "$scripts/contract-edit.sh" unlock "$contract_file"' EXIT
    mkdir -p "$decisions_dir"
@@ -122,7 +123,7 @@ Read the values in the same Bash call as the commands that use them: `source "$s
      decision_file=""
      for existing in "$decisions_dir"/[0-9][0-9][0-9][0-9]-"$(basename "$draft")"; do
        [ -e "$existing" ] || continue
-       if grep -s '^task: ' "$existing" | grep -qF "/$(basename "$(dirname "$task_dir")")/spec]]"; then decision_file="$existing"; fi
+       if grep -s '^task: ' "$existing" | grep -qE "/$task_id/(task|spec)]]"; then decision_file="$existing"; fi
      done
      if [ -z "$decision_file" ]; then
        id="$(bash "$scripts/contract-edit.sh" next-decision-id "$decisions_dir")"
@@ -133,7 +134,7 @@ Read the values in the same Bash call as the commands that use them: `source "$s
    done
    ```
 
-   A decision file `<id>-<slug>.md` with the same slug and the same `task` link is a copy from an earlier run of this step. The block keeps it and its id, so a retry makes no second copy. Act on a non-zero exit as in step 2.
+   The `task` link ends in `/<task_id>/task]]`. A file from before 0.17.0 ends in `/<task_id>/spec]]`, and the match accepts both. A decision file `<id>-<slug>.md` with the same slug and the same `task` link is a copy from an earlier run of this step. The block keeps it and its id, so a retry makes no second copy. Act on a non-zero exit as in step 2.
 4. Record the target: `bash "$scripts/frontmatter-set.sh" --append "$task_dir/report.md" targets '{"target":"contract write-back","url":"<contract_file>","undo":"bash <scripts>/contract-edit.sh pending-remove <contract_file> <pr>, and delete <decision files>"}'`. Write the real values for `<scripts>`, `<pr>`, and `<decision files>`. The decision files are the `decision file:` lines of step 3.
 
 The contract text does not change here. It changes after the merge, as "Pending items" says.
@@ -251,7 +252,7 @@ For each item, run `gh pr view <pr> --json state -q .state` in the repository fo
   bash "$scripts/contract-edit.sh" lock "$contract_file"
   trap 'bash "$scripts/contract-edit.sh" unlock "$contract_file"' EXIT
   for decision_file in "$(dirname "$contract_file")/decisions"/*.md; do
-    grep -s '^task: ' "$decision_file" | grep -qF '/<task>/spec]]' || continue
+    grep -s '^task: ' "$decision_file" | grep -qE '/<task>/(task|spec)]]' || continue
     fm_set "$decision_file" status withdrawn
     printf 'decision withdrawn: %s\n' "$decision_file"
   done
