@@ -6,7 +6,7 @@ wStack is a Claude Code plugin. It runs one fixed pipeline for development and e
 
 You type `/wstack:start-task <rough idea>`. Then the task goes through six steps:
 
-1. Trigger: the launcher creates a task folder in your Obsidian vault and opens a new herdr workspace for the task. herdr is a terminal workspace manager.
+1. Trigger: `/wstack:start-task` creates a task folder in your Obsidian vault.
 2. Confirmation: an agent turns your idea into a spec and you approve it with the Reply button or by typing `approve`.
 3. Execute: an agent does the work and writes each step to `run-log.md`. It stops only before a step that you cannot undo.
 4. Verify: an agent runs each check from the spec and records evidence. A reviewer agent then reviews the result. The review page shows the findings.
@@ -21,13 +21,11 @@ Once a week, run `/wstack:run-retro`. It reads every finished task that no retro
 
 ### The launcher
 
-`/wstack:start-task <rough idea>` runs a launcher inside herdr. The launcher starts a separate Claude session for each task. The session name is the same everywhere: the slug (a short name made from your idea) is the herdr workspace label, the agent name, and the Remote Control name.
+`/wstack:start-task <rough idea>` runs in the Claude session where you type it. A `code` task gets a git worktree at `<root>/<repo>/<branch-slug>`, and the session moves into it with `EnterWorktree`. `<root>` is the `directory` under `[worktrees]` in the herdr configuration file, or `~/.herdr/worktrees`. Other task types run in the folder of the session. To run tasks in parallel, open another terminal and start another Claude session.
 
-![The herdr launch sequence](docs/diagrams/launcher.svg)
+![The task launch sequence](docs/diagrams/launcher.svg)
 
 wStack accepts the folder trust prompt for the worktree that it creates from your repository, so the `.claude` hooks and MCP servers of that repository load in the task.
-
-Outside herdr, the launcher opens no workspace. A `code` task gets a worktree at `<root>/<repo>/<branch-slug>`, the place where herdr puts its worktrees. `<root>` is the `directory` under `[worktrees]` in the herdr configuration, or `~/.herdr/worktrees`. The agent tells you to run `claude` from that folder. Other task types run in your current Claude session.
 
 To resume an open task, run `/wstack:start-task` with no arguments. It lists the open tasks and asks which one to resume.
 
@@ -96,7 +94,7 @@ The hooks: a SessionStart hook and a PostToolUse hook run `scripts/contract-hook
 To set up a contract:
 
 1. Run `/wstack:init-org` and `/wstack:init-service`, so the repository has a service mapping. If the repository has no contract, `/wstack:init-service` asks whether to launch a contract task. Pick "Launch a contract task" and skip step 2.
-2. Or run `/wstack:start-task` with an idea such as "set up the service contract". The task is a `contract` task. Inside herdr, it runs in a workspace in the repository folder, with no worktree.
+2. Or run `/wstack:start-task` with an idea such as "set up the service contract". The task is a `contract` task. It runs in the repository folder, with no worktree.
 3. For a new project, answer one question for each section. For an existing project, the spec lists the team docs and code areas to read.
 4. Approve the spec. Execute writes drafts in the task folder. Deliver runs `contract-deliver.sh write`. It moves the old vault files into `_archive/<task_id>/`, writes the contract, and renders the note and the page. It is safe to run again. `contract-deliver.sh undo` reverses it.
 
@@ -143,12 +141,10 @@ brew install jq
 brew install yq
 claude update
 npm i -g @playwright/cli@0.1.24
-brew install herdr
 ```
 
 `yq` must be mikefarah `yq` version 4.30.8 or later. Another tool with the same name does not work. Preflight checks it.
 
-herdr is optional. Without it, preflight only warns.
 
 Some work types need more tools. After you approve the spec, Confirmation runs `preflight.sh plan <need>...` and reports them when the task needs them. The needs are `web`, `video`, `webp`, `terminal`, `r2`, and `diagram`. For example, `brew install ffmpeg` gives video capture, and `brew install webp` gives WebP images.
 

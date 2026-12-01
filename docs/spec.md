@@ -131,7 +131,7 @@ wstack/
 ├── themes/
 │   └── gate.json                  Gate theme of every wStack page
 ├── templates/
-│   ├── retro-note.md              exit note of a task session (RD)
+│   ├── retro-note.md              exit note of a task
 │   ├── facts.md                   project facts file next to the contract
 │   ├── contract.yaml              service contract (YAML)
 │   ├── decision.md                one decision file
@@ -206,7 +206,7 @@ One folder per task in the Obsidian vault. It holds text only. Media never goes 
   run-log.md    Execute: steps taken, retries, where it stopped and why, tokens used
   review.md     Verify: check results, evidence list with pass/fail, reviewer findings
   report.md     Deliver: what shipped, where, and how to undo it
-  retro-note.md Deliver: the RD's exit note for the retro (also written at a retry-limit cancel)
+  retro-note.md Deliver: the exit note for the retro (also written at a retry-limit cancel)
 ```
 
 The spec page and the review page stay outside the vault, to save sync quota:
@@ -341,7 +341,7 @@ A pause job is the agent view of paused work. A handover note of `/wstack:create
 - The worker agent works out the work type (section 9) and the steps. The user does not choose a type.
 - Mobile mode: if the user asks for mobile, the task runs in mobile mode. ASSUME: the user writes `--mobile` anywhere in the arguments, or uses the word "mobile" in the request. The agent sets `mobile: true` in `spec.md`.
 - The agent creates the task folder with `scripts/new-task-folder.sh`.
-- Outside herdr, a `code` task gets a worktree at `<root>/<repo>/<branch slug>`, recorded as `workspace_cwd`. `<root>` is the `directory` key in the `[worktrees]` section of the herdr config (`$HERDR_CONFIG_PATH`, else `~/.config/herdr/config.toml`). A missing or relative value gives `~/.herdr/worktrees`. This is the same place herdr uses. The current session cannot work there, so the agent tells the user to run `claude` from that folder and stops. Other work types run in the current session.
+- A `code` task gets a worktree at `<root>/<repo>/<branch slug>`, recorded as `workspace_cwd`. `<root>` is the `directory` key in the `[worktrees]` section of the herdr config (`$HERDR_CONFIG_PATH`, else `~/.config/herdr/config.toml`). A missing or relative value gives `~/.herdr/worktrees`. The session moves into the worktree with `EnterWorktree`. If the tool refuses, the agent prints a `cd` line and stops. Other work types run in the current session.
 - Repeating jobs ("fixed workflows") also start by hand with `/wstack:start-task`.
 
 ### 7.2 Confirmation (confirmed)
@@ -376,7 +376,7 @@ Contract gate. For a `code` or `ops` task, the gate runs before the spec is writ
 6. If the check exited 0 or 1, the agent applies the gate patch after approval and removes the built plan items from `planned` in the contract. If the patch has a key under `sections:` for each stale section, it sets `verified_commit` to `checked_commit`. This is the commit that the gate checked. Otherwise `verified_commit` stays, and the agent names the sections that stay stale. Every contract write takes the lock folder `<contract>.lock`. If the lock is busy, the task stops.
 7. A gate stop starts its reason with `contract gate:`. When the user answers, the gate runs again from step 1.
 
-For a `contract` task, a new project gets one question for each contract section before approval. Inside herdr, the task runs in a workspace in the repository folder, with no worktree, because it reads only `origin/<base_branch>`. For an existing project, the spec lists the team docs and the code areas to read. A repository with no service mapping stops the task. The message says to run `/wstack:init-service`.
+For a `contract` task, a new project gets one question for each contract section before approval. The task runs in the repository folder, with no worktree, because it reads only `origin/<base_branch>`. For an existing project, the spec lists the team docs and the code areas to read. A repository with no service mapping stops the task. The message says to run `/wstack:init-service`.
 
 ### 7.3 Execute (confirmed)
 
@@ -385,7 +385,6 @@ Purpose: do the work without the user.
 - The agent works and iterates on its own. It does not stop for questions that the spec already answers.
 - The agent stops only before a non-undoable step. It sets `status: waiting-user`, writes the reason in `run-log.md`, and asks the user.
 - The agent writes each step, each retry, and each stop into `run-log.md`.
-- If the agent opens a herdr pane, it opens the pane in its own workspace with `herdr pane split --current --direction right --no-focus`, and it closes the pane before Deliver.
 - ASSUME: for code tasks, the agent works on a new branch that starts at a fresh fetch of the remote default branch. The branch is `<email local part>/<ticket key>/<slug>` when the Goal names a ticket key, else `wstack/<slug>`. `task_branch` in `spec.md` records it. The agent never commits to the default branch.
 
 Done when: the agent believes the spec is met and `run-log.md` lists every step.
@@ -686,12 +685,14 @@ If an upload fails, the agent keeps the R2 copy and writes the failure in `revie
 - If sections are stale, the `contract-reader` agent writes a YAML patch to `<retro>.contract-patch.yaml` in the Retros folder. The user picks the sections to update in the same question as the proposals.
 - Contract write: the retro applies the chosen sections under the contract lock. It first copies the contract once to `<retro>.contract-before.yaml` for undo. If every stale section was applied, `verified_commit` moves to the checked commit. The retro file gets a `## Contract` section with the status, the applied and still stale sections, and the undo.
 - After the user answers, the retro runs three steps. It sets `retro_read` on each finished task it read. It writes the facts the user accepted (`facts-add.sh`). It archives the tasks the user named (`archive-tasks.py`). It records the last two under `## Facts` and `## Archived` in the retro file. All three run before the proposals apply.
-- Exit notes: each RD writes `retro-note.md` in its task folder at exit. The analyst reads it.
+- Exit notes: each task writes `retro-note.md` in its task folder at exit. The analyst reads it.
 - Project facts: `<app_name>.facts.md` sits next to the contract. It has `## Facts` and `## Not facts`. The analyst proposes fact candidates from `## Fact candidates` of the notes. The user answers each one, and `scripts/facts-add.sh` writes the answer under the contract lock. The `contract-reader` agent returns the `## Facts` lines as `### Project facts`. Confirmation copies them into `contract-brief.md`, and the spec follows them.
 - Transcript stats: `collect-week.sh` adds `transcript_stats` for each task with `session_ids`. The analyst compares the note and the run log with the counts, and finds `top_bash` commands that repeat across tasks.
 - Targeted reopen: where the evidence raises a question, the analyst writes it in a `## Questions` block. The retro asks a read-only fork of the last RD session (`--resume <id> --fork-session --tools Read,Grep,Glob --strict-mcp-config --no-session-persistence`). The fork leaves the original session as it was. The answers go under `## RD answers` in the retro file, and the analyst revises the proposals with them. A failed fork writes its error as the answer, and the retro goes on.
 
 The name is `retro`, not `review`, because "review" already means the final review inside Verify.
+
+### 13.1 Page theme
 
 - `render-page.sh` takes an optional `--theme-file <path>`. Without it, every page uses the Gate theme.
 

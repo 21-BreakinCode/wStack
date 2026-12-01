@@ -23,7 +23,6 @@ fresh_bin() {  # system utilities the script needs, plus stubs for every tool
   make_stub node 'echo "v26.13.1"'
   make_stub claude 'if [ "$1" = "plugin" ]; then echo "answer-me-with-html@answer-me-with-html  enabled"; else echo "2.1.327 (Claude Code)"; fi'
   make_stub yq 'echo "yq (https://github.com/mikefarah/yq/) version v4.54.3"'
-  make_stub herdr 'echo "herdr 0.5.0"'
   make_stub playwright-cli 'if [ "$1" = "install-browser" ]; then printf "FFmpeg (playwright ffmpeg v1013)\n  Install location:    %s\n  Download url:        https://example.invalid/x.zip\n" "$FAKE_FFMPEG_DIR"; else echo "0.1.24"; fi'
   make_stub ffmpeg 'if [ "$1" = "-encoders" ]; then echo " V....D libx264"; echo " V....D libx265"; else echo "ffmpeg version 7.1"; fi'
   make_stub cwebp 'echo "1.5.0"'
@@ -90,11 +89,6 @@ fresh_bin; rm "$stub_bin/playwright-cli"
 run_preflight base
 assert "base without playwright-cli exits 1" '[ "$rc" = "1" ]'
 assert "base names the playwright-cli install" 'echo "$output" | grep -qx "MISSING playwright-cli: npm i -g @playwright/cli@0.1.24"'
-
-fresh_bin; rm "$stub_bin/herdr"
-run_preflight base
-assert "no herdr still exits 0" '[ "$rc" = "0" ]'
-assert "no herdr warns" 'echo "$output" | grep -q "^WARN herdr"'
 
 fresh_bin; make_stub node 'echo "v25.1.0"'
 run_preflight plan r2
@@ -174,10 +168,6 @@ fresh_bin; make_stub jq 'exit 1'
 run_preflight base
 assert "broken jq exits 1" '[ "$rc" = "1" ]'
 assert "broken jq reported as MISSING" 'echo "$output" | grep -qx "MISSING jq: brew install jq"'
-
-fresh_bin; make_stub herdr 'exit 1'
-run_preflight base
-assert "broken herdr only warns" '[ "$rc" = "0" ] && echo "$output" | grep -q "^WARN herdr"'
 
 run_preflight plan bogus
 assert "unknown need exits 2" '[ "$rc" = "2" ]'

@@ -76,11 +76,6 @@ check_base() {
     *answer-me-with-html*) echo "OK answer-me-with-html plugin" ;;
     *) missing 'answer-me-with-html plugin' "$plugin_install" ;;
   esac
-  local herdr_version=""
-  command -v herdr >/dev/null 2>&1 && herdr_version="$(herdr --version 2>&1 | first_version || true)"
-  if [ -n "$herdr_version" ]; then echo "OK herdr $herdr_version"
-  else echo "WARN herdr: not found or broken, panes fall back to the current terminal: brew install herdr"
-  fi
 }
 
 check_video() {
