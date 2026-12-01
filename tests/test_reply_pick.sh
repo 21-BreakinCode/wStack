@@ -24,4 +24,20 @@ trap 'rm -rf "$work_dir"' EXIT
 sed 's/Approve this spec?$/Approve this spec? (v111111)/' "$fx/approve.md" > "$work_dir/tagged.md"
 assert "a Reply to the current version tag prints Approve" '[ "$("$pick" "$work_dir/tagged.md" "$spec_title" "Approve this spec? (v111111)")" = "Approve" ]'
 assert "a Reply to an older version tag prints none" '[ "$("$pick" "$work_dir/tagged.md" "$spec_title" "Approve this spec? (v222222)")" = "none" ]'
+
+# reply-comments.sh: an entry that an earlier saved Reply holds is stale
+comments="$repo_root/scripts/reply-comments.sh"
+replies="$work_dir/replies"
+mkdir -p "$replies"
+cp "$fx/change-with-comment.md" "$replies/spec-1.md"
+scope_entry="$(printf -- '- **Spec · Scope**\n  > The old pick was → **Approve** but scope is too wide.')"
+assert "the first Reply with a comment prints the entry" '[ "$("$comments" "$replies/spec-1.md")" = "$scope_entry" ]'
+{ sed 's/\*\*Change\*\* _(was: Approve)_/**Approve** _(suggestion confirmed)_/' "$fx/change-with-comment.md" | sed 's/$/  \r/'; printf '\n## Remarks\n\n- **Spec · concern** "health endpoint"\n  > Add a timeout.\n'; } > "$replies/spec-2.md"
+assert "a later Reply prints only the new remark, not the restored comment" '[ "$("$comments" "$replies/spec-2.md")" = "$(printf -- "- **Spec · concern** \"health endpoint\"\n  > Add a timeout.")" ]'
+cp "$fx/approve.md" "$replies/spec-3.md"
+assert "a Reply with no comment prints nothing" '[ -z "$("$comments" "$replies/spec-3.md")" ]'
+sed 's/too wide\./too wide. Drop the docs part./' "$fx/change-with-comment.md" > "$replies/spec-4.md"
+assert "an edited comment counts as new" '[ -n "$("$comments" "$replies/spec-4.md")" ]'
+assert "reply-comments without an argument exits 2" '"$comments" 2>/dev/null; [ $? -eq 2 ]'
+assert "reply-comments with a missing file exits 2" '"$comments" "$replies/nope.md" 2>/dev/null; [ $? -eq 2 ]'
 finish

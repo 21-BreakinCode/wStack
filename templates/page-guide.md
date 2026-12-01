@@ -26,6 +26,6 @@ A human keeps little context in memory and understands pictures faster than text
 | retro page | callout with the number of proposals | the proposals as they are in the note, then one `## Apply proposals` panel that `page-head.sh retro` prints: one `ask multi` for each group of up to 6 proposals, one `Apply` or `Skip` ask for 1, and none for 0 | ask, then Reply |
 | notes pages | callout with the conclusion | the panels the content needs, built with the rules above | optional ask |
 
-The approval ask of spec.html and the ship ask of review.html end with a version tag, for example `Approve this spec? (v3f2a1c)`. `page-head.sh` makes the tag from the body of `spec.md` or `review.md`, without the frontmatter. am keeps a pick for each page path and question. A new tag stops a rebuilt page from showing the pick of the last round.
+The approval ask of spec.html and the ship ask of review.html end with a version tag, for example `Approve this spec? (v3f2a1c)`. `page-head.sh` makes the spec tag from `spec.md` and `contract.gate-patch.yaml`, without the frontmatter keys that the flow writes, such as `status`. It makes the ship tag from the bodies of `review.md` and `spec.md` and the HEAD commit of the task repository. am keeps a pick for each page path and question. A new tag stops a rebuilt page from showing the pick of the last round.
 
 Contract pages use their own renderer (`contract_render.py`), so this guide does not cover them.

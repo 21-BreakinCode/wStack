@@ -3,11 +3,11 @@
 # Prints the first panel (spec, review) or the ship panel (ship) of a wStack page as am Markdown.
 # spec and review start with an am frontmatter. ship does not, so it can end the review page.
 # The titles and the ask questions are the strings that reply-pick.sh reads. Do not reword them.
-# The approval and ship questions end with a version tag "(v<6 hex>)" from the body of spec.md or review.md without its frontmatter.
+# The approval and ship questions end with a version tag "(v<6 hex>)" from the files that the ask approves (see version_tag).
 # am restores a pick by page path and question text, so a new tag keeps a rebuilt page from showing the last round's pick.
 # question prints the current question for reply-pick.sh. A Reply to an older version of the page then gives none.
 # retro prints the "## Apply proposals" panel for the "### P<n> <title>" headings of the retro note, and nothing for 0 proposals.
-# Exit 0 with the Markdown on stdout. Exit 2 on a bad call or a missing spec.md or review.md.
+# Exit 0 with the Markdown on stdout. Exit 2 on a bad call, a missing spec.md or review.md, or a failed hash.
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -39,25 +39,50 @@ real_lines() {  # <file> <heading>: section_lines without a lone "None"
   section_lines "$1" "$2" | awk 'tolower($0) != "none"'
 }
 
-version_tag() {  # <file>: "v" and the first 6 hex characters of the SHA-256 of the file without its frontmatter, so a status write keeps the tag
-  local digest
-  digest="$(awk '
+body_of() {  # <file>: the file without its frontmatter
+  awk '
     { sub(/\r$/, "") }
     NR == 1 && $0 == "---" { inside = 1; next }
     inside { if ($0 == "---") inside = 0; next }
     { print }
-  ' "$1" | { sha256sum 2>/dev/null || shasum -a 256; })" || fail "cannot hash $1: sha256sum or shasum is needed"
+  ' "$1"
+}
+
+# spec hashes the spec frontmatter without the keys that the flow writes while the page is open (status, approved_at,
+# session_ids at each session start, paused_from at a pause), the spec body, and contract.gate-patch.yaml.
+# ship hashes the review body, the spec body, and the HEAD commit of the repository in workspace_cwd.
+version_tag() {  # spec|ship: "v" and the first 6 hex characters of the SHA-256 of what the ask approves
+  local digest workspace
+  digest="$(
+    if [ "$1" = spec ]; then
+      awk '{ sub(/\r$/, "") } NR == 1 { if ($0 != "---") exit; next } $0 == "---" { exit } !/^(status|approved_at|session_ids|paused_from):/' "$spec_file"
+      body_of "$spec_file"
+      [ ! -f "$task_dir/contract.gate-patch.yaml" ] || cat "$task_dir/contract.gate-patch.yaml"
+    else
+      body_of "$review_file"
+      body_of "$spec_file"
+      workspace="$(fm_get "$spec_file" workspace_cwd)"
+      [ -z "$workspace" ] || git -C "$workspace" rev-parse HEAD 2>/dev/null || true
+    fi | { sha256sum 2>/dev/null || shasum -a 256; }
+  )" || fail "cannot hash the $1 files: sha256sum or shasum is needed"
   echo "v${digest:0:6}"
 }
 
 approve_question() {
   [ -f "$spec_file" ] || fail "no spec.md in task dir: $task_dir"
-  echo "Approve this spec? ($(version_tag "$spec_file"))"
+  local tag
+  tag="$(version_tag spec)"
+  [ -n "$tag" ] || fail "empty version tag for $spec_file"
+  echo "Approve this spec? ($tag)"
 }
 
 ship_question() {
   [ -f "$review_file" ] || fail "no review.md in task dir: $task_dir"
-  echo "Ship this task? ($(version_tag "$review_file"))"
+  [ -f "$spec_file" ] || fail "no spec.md in task dir: $task_dir"
+  local tag
+  tag="$(version_tag ship)"
+  [ -n "$tag" ] || fail "empty version tag for $review_file"
+  echo "Ship this task? ($tag)"
 }
 
 spec_head() {
@@ -66,10 +91,10 @@ spec_head() {
   task_id="$(fm_get "$spec_file" task_id)"
   branch="$(fm_get "$spec_file" task_branch)"
   question="$(approve_question)"
-  # shortcut: the first sentence ends at the first ". " that is not before a lowercase letter and not after "e.g.", "i.e.", or "vs.",
-  # so another abbreviation before a capital, such as "Dr. Smith", cuts early. Upgrade if a real spec shows it.
+  # shortcut: the first sentence ends at the first ". " that is not after "e.g.", "i.e.", or "vs.", so another
+  # abbreviation, such as "Dr. Smith", cuts early. Upgrade if a real spec shows it.
   goal="$(section_lines "$spec_file" Goal | head -n 1 | awk '{
-    for (start = 1; match(substr($0, start), /\. [^a-z]/); start += RSTART + 1) {
+    for (start = 1; match(substr($0, start), /\. /); start += RSTART + 1) {
       sentence = substr($0, 1, start + RSTART - 1)
       if (sentence !~ /(e\.g|i\.e|vs)\.$/) { print sentence; exit }
     }
