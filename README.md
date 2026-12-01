@@ -4,7 +4,7 @@ wStack is a Claude Code plugin. It runs one fixed pipeline for development and e
 
 ## The pipeline
 
-You type `/wstack:start-task <rough idea>`. Then the task goes through five steps:
+You type `/wstack:start-task <rough idea>`. Then the task goes through six steps:
 
 1. Trigger: the launcher creates a task folder in your Obsidian vault and opens a new herdr workspace for the task. herdr is a terminal workspace manager.
 2. Confirmation: an agent turns your idea into a spec and you approve it with the Reply button or by typing `approve`.

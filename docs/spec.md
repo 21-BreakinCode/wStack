@@ -19,7 +19,7 @@ Source: the confirmed decisions in `claude/2027-workflow-review.md` (Life Manage
 wStack is a Claude Code plugin. It runs one fixed pipeline for most of the user's development and editing work. AI agents do the work. The user starts a task, confirms the spec, and approves the steps that cannot be undone. Agents do the rest, often while the user sleeps.
 
 ```
-/wstack:start-task ─► Confirmation ─► Execute ─► Verify ─► Deliver
+/wstack:start-task ─► Confirmation ─► Execute ─► Verify ─► Ship ask ─► Deliver
                           ▲              ▲          │
                           │              └─ fail ───┤  (fix, max 3 tries)
                           └──── spec wrong ─────────┘
@@ -30,7 +30,7 @@ wStack is a Claude Code plugin. It runs one fixed pipeline for most of the user'
 ### 1.1 In scope (version 1)
 
 - One entry command: `/wstack:start-task` **(confirmed)**.
-- The five pipeline steps: Trigger point, Confirmation, Execute, Verify, Deliver **(confirmed)**.
+- The five pipeline steps: Trigger point, Confirmation, Execute, Verify, Deliver **(confirmed)**. Every task also stops at the ship ask between Verify and Deliver.
 - The task folder in the Obsidian vault **(confirmed)**.
 - A reviewer agent and a review page **(confirmed)**.
 - Evidence capture, compression, upload to Cloudflare R2, and pull request attachments **(confirmed)**.
@@ -416,9 +416,8 @@ Done when: every check has a pass result with evidence, the undo steps exist, an
 
 ### 7.5 Deliver (confirmed)
 
-- If every target is undoable, the agent delivers without asking.
-- If a target is non-undoable, the agent sends a short report to the user and waits. After the user approves, the agent performs the action itself.
-- Merge always waits for the user's approval.
+- After the user's Deliver at the ship ask, the agent delivers every target without a second ask, a merge included.
+- Without the user's Deliver (`decision: sleep` or `away: on`), each target that needs approval goes to the risk judge. A merge always needs approval.
 - Every task stops at the ship ask "Ship this task?" on `review.html` (Deliver, Fix first, Hold). The status is `awaiting-ship`, and the stop stage is `ship`. A typed `deliver`, `fix first`, or `hold` also answers it.
 - The user's Deliver sets `ship_approved_at` in `report.md` and approves every target, a merge included. Claude never sets it.
 - With `decision: sleep` or `away: on`, Claude picks Deliver (the result is `pass` and no finding blocks) or Hold. It records a `ship` row in the Decisions table. The risk judge still judges each target that needs approval. The final reply lists every Decisions row.
@@ -573,11 +572,13 @@ The gate and the write-back keep separate backup lists, so each undo restores on
 ┌──────────────────────────────────────────┐
 │ Findings | Decisions | Evidence | Diagram | Diff │  sticky top navbar
 ├──────────────────────────────────────────┤
+│ 0. Result        first panel: a callout with the verdict, and a few facts
 │ 1. Findings      blocking first, then non-blocking
 │ 2. Decisions     approve or reject per item, "copy reply" pastes back
 │ 3. Evidence      one item per Verify check: check → evidence link → pass/fail
 │ 4. Diagram       architecture delta, or sequence/flowchart
 │ 5. Guided diff   groups by purpose, one-line reason, tap a group to open its code
+│ 6. Ship ask      "Ship this task?" with Deliver, Fix first, Hold, at the end
 └──────────────────────────────────────────┘
 ```
 
@@ -722,6 +723,7 @@ The agent asks the user before these actions, and never otherwise:
 3. A non-undoable deliver target (section 11). Merge always.
 4. After `retry_limit` failed tries.
 5. When the spec is wrong or unclear.
+6. The ship ask "Ship this task?" (section 7.5). The user's Deliver approves every deliver target, a merge included, so items 2 and 3 need no second ask after it.
 
 A contract write needs no new approval. The approved spec covers the gate's contract update, and the write after a merge. A `contract` task covers `write the contract files` as a deliver target. Every write takes the lock folder `<contract>.lock`. A busy lock stops the task, and the agent never writes without the lock.
 
