@@ -9,8 +9,8 @@ You type `/wstack:start-task <rough idea>`. Then the task goes through six steps
 1. Trigger: `/wstack:start-task` creates a task folder in your Obsidian vault.
 2. Confirmation: an agent turns your idea into a spec and you approve it with the Reply button or by typing `approve`.
 3. Execute: an agent does the work and writes each step to `run-log.md`. It stops only before a step that you cannot undo.
-4. Verify: an agent runs each check from the spec and records evidence. A reviewer agent then reviews the result. The review page shows the findings.
-5. Ship: every task stops at the ship ask "Ship this task?" on the review page. Pick Deliver, Fix first, or Hold with the Reply button, or type `deliver`, `fix first`, or `hold`. A typed `cancel` closes the task. Your Deliver approves every target, a merge included.
+4. Verify: an agent runs each check from the spec and records evidence. A reviewer agent then reviews the result. The Develop details section of the task page shows the findings.
+5. Ship: every task stops at the ship ask "Ship this task?" on the task page. Pick Deliver, Fix first, or Hold with the Reply button, or type `deliver`, `fix first`, or `hold`. A typed `cancel` closes the task. Your Deliver approves every target. The merge comes later, in `/wstack:audit-review`.
 6. Deliver: the agent sends the result to the targets in the spec.
 
 If a check fails and the spec is right, the task goes back to Execute. It tries again up to `retry_limit` times, then waits for you. If the spec is wrong, the task goes back to Confirmation.
@@ -29,7 +29,7 @@ wStack accepts the folder trust prompt for the worktree that it creates from you
 
 To resume an open task, run `/wstack:start-task` with no arguments. It lists the open tasks and asks which one to resume.
 
-Add `--mobile` to the idea to get a phone link for the spec page, the review page, and each decision page. `device: mobile` in `wStack.yaml` does the same. The link opens the page on your phone through `am serve --tailscale` of answer-me-with-html on the Mac. Tailscale must run on the Mac and on the phone. wStack never starts the server. If no server runs, the task tells you the start command once and goes on.
+Add `--mobile` to the idea to get a phone link for the task page `task.html`. `device: mobile` in `wStack.yaml` does the same. The link opens the page on your phone through `am serve --tailscale` of answer-me-with-html on the Mac. Tailscale must run on the Mac and on the phone. wStack never starts the server. If no server runs, the task tells you the start command once and goes on.
 
 ## Commands
 
@@ -73,7 +73,7 @@ The vault files:
 - `<app_name>.contract.yaml`: the contract. It is the only source of truth. The top keys are `app_name`, `repo`, `base_branch`, `verified_commit`, `verified_at`, `pending`, `ignore`, `tags`, `summary`, `sections`, and `planned`. `sections` has seven fixed keys: `team_docs`, `abilities`, `interfaces`, `depends_on`, `consumers`, `gotchas`, and `open_questions`. `team_docs`, `abilities`, `interfaces`, and `depends_on` list their `sources` globs. Each claim carries refs such as `api/routes.go:10-20`, or `owner/repo@<commit>:path:lines` for another repository. `planned` holds the plan items that are not built yet.
 - `<app_name>.md`: a generated note for Obsidian. Do not edit it.
 - `$HOME/.wstack/pages/<task_id>/task.html`: the one page of a task, with a sticky navbar: Design, Develop details, Review points, Decisions. Every stage writes it. Do not edit it.
-- `<tasks_dir>/<date>-<slug>/task.md` and `work/`: the vault task folder. `task.md` at the root holds the status, the page link, the branch, the pull request, and the audit marks (`shipped_head`, `audited_head`, `audited_at`). Every other task file is in `work/`.
+- `<tasks_dir>/<date>-<slug>/task.md` and `work/`: the vault task folder. `task.md` at the root holds the goal line, the status, the page link, and the branch of a code task. It also holds the pull request and the audit marks (`shipped_head`, `audited_head`, `audited_at`). Every other task file is in `work/`.
 - `$HOME/.wstack/pages/contracts/<app_name>.html`: a generated page. Do not edit it.
 - `decisions/`: one file for each decision, named `NNNN-<slug>.md`. A team ADR folder is a `team_docs` glob. It is not copied into decision files.
 - `_archive/<task_id>/`: old vault files that a `contract` task moved.
@@ -170,7 +170,7 @@ If you set `r2_bucket` and `evidence_domain`, you agree that Verify uploads evid
 
 ## Evidence
 
-During Verify, the agent records evidence for each check: API logs, screenshots, videos, and terminal recordings. It compresses the files and uploads them to the private R2 bucket under `evidence/<task_id>/`. Evidence never goes into the vault. Review pages link to `https://<evidence_domain>/evidence/<task_id>/<file>`. Cloudflare Access protects that domain. After a merge, the agent deletes the evidence of that task from R2. The reply at the ship stop names this delete before you pick Deliver. If Deliver asks about the merge itself, that question names the delete too.
+During Verify, the agent records evidence for each check: API logs, screenshots, videos, and terminal recordings. It compresses the files and uploads them to the private R2 bucket under `evidence/<task_id>/`. Evidence never goes into the vault. The task page links to `https://<evidence_domain>/evidence/<task_id>/<file>`. Cloudflare Access protects that domain. After a merge, `/wstack:audit-review` deletes the evidence of that task from R2. Its question "Merge now?" names this delete.
 
 ## Setup to-dos
 

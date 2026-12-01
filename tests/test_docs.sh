@@ -84,5 +84,10 @@ while IFS= read -r install_line; do
 done < <(grep -E '^(brew |npm i |mise |xcode-select|claude update|claude plugin (marketplace add QingYunA|install answer-me)|playwright-cli install-browser|cf auth login)' "$readme" || true)
 assert "README install lines all appear in preflight.sh" '[ "$install_missing" -eq 0 ]'
 assert "README has install lines to check" 'grep -qE "^brew " "$readme"'
+# one task page: no shipped text names the removed pages or a merge in Deliver (templates/wStack.yaml is the user's to edit)
+assert "README, spec, skills, agents, and evals name no review page, spec.html, review.html, or a merge in Deliver" \
+  '! grep -rnE "review page|review\.html|spec\.html|a merge included" "$readme" "$repo_root/docs/spec.md" "$repo_root/skills" "$repo_root/agents" "$repo_root/evals"'
+assert "spec.md describes task.md, work/, and the task page sections with their anchors" \
+  'spec="$repo_root/docs/spec.md"; grep -qF "  task.md " "$spec" && grep -qF "  work/" "$spec" && grep -qF "#develop-details" "$spec" && grep -qF "#review-points" "$spec" && grep -qF "### 7.7 Audit: /wstack:audit-review" "$spec"'
 
 finish

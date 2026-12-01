@@ -126,4 +126,4 @@ When the user answers a Confirmation stop, this rule runs. It runs the same way 
 
 ## Approval scope
 
-When the user approves a spec that lists 'open a pull request' under Deliver targets, that approval covers pushing the task branch (`task_branch` in `spec.md`) and creating that pull request. A merge needs the user's Deliver on the ship ask. In away mode, a `proceed` from the risk judge counts instead.
+A spec can list 'open a pull request' under Deliver targets. When the user approves that spec, the approval covers pushing the task branch (`task_branch` in `spec.md`) and creating that pull request. Deliver never merges. Only `/wstack:audit-review` merges, and it asks the user "Merge now?" first.

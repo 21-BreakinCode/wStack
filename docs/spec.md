@@ -32,7 +32,7 @@ wStack is a Claude Code plugin. It runs one fixed pipeline for most of the user'
 - One entry command: `/wstack:start-task` **(confirmed)**.
 - The six pipeline steps: Trigger point, Confirmation, Execute, Verify, Ship, Deliver **(confirmed)**. Ship is the ship ask between Verify and Deliver, and every task stops there.
 - The task folder in the Obsidian vault **(confirmed)**.
-- A reviewer agent and a review page **(confirmed)**.
+- A reviewer agent and one task page, `task.html` **(confirmed)**.
 - Evidence capture, compression, upload to Cloudflare R2, and pull request attachments **(confirmed)**.
 - The weekly `/wstack:run-retro` command **(confirmed)**.
 - The handover commands `/wstack:init-org`, `/wstack:init-service`, `/wstack:create-handover`, and `/wstack:wrap-up-handovers`, moved from obsidian-kit 2.3.1.
@@ -49,19 +49,20 @@ wStack is a Claude Code plugin. It runs one fixed pipeline for most of the user'
 | Task | One unit of work that goes through the pipeline once. One `/wstack:start-task` call starts one task. |
 | Work type | The kind of task: code, ops, thinking, blog, video, or contract. Section 9 defines them. |
 | Spec | The approved description of a task: what to do, and how the result will be checked. Stored in `spec.md`. |
-| Task folder | The folder that holds all text files for one task. Section 6 defines it. |
+| Task root | The vault folder of one task, `<tasks_dir>/<YYYY-MM-DD>-<slug>/`. It holds `task.md` and `work/`. Section 6 defines it. |
+| Task folder | The `work/` folder of a task. It holds every task file except `task.md`. The skills call it `$task_dir`. |
 | Slug | A short kebab-case name for a task, for example `fix-login-timeout`. |
 | Undoable step | A step that the agent can reverse fully, before anyone else is affected. Example: open a pull request. |
 | Non-undoable step | A step that the agent cannot reverse, or that other people can see before a reverse. Examples: merge, deploy, publish, upload, send a message, delete a file. |
 | Worker agent | The Claude Code session that runs the task. |
 | Reviewer agent | A separate subagent with a fresh context. It did not write the work. It checks the work in Verify. |
 | Evidence | Proof that a check passed or failed: API logs, screenshots, videos, terminal recordings. |
-| Review page | The HTML page that shows findings, decisions, evidence, a diagram, and a guided diff. |
+| Task page | The one HTML page of a task, `task.html`, with the sections Design, Develop details, Review points, and Decisions. Section 10 defines it. |
 | Guided diff | Code changes grouped by purpose. Each group has a one-line reason. |
 | Contract | One YAML file in the vault for each mapped service (`<app_name>.contract.yaml`). A script renders a vault note and an HTML page from it. It states what the service does now: abilities, interfaces, dependencies, consumers, and gotchas. It describes `origin/<base_branch>`. |
 | Drift | The contract no longer matches the code. The check finds it by comparing `verified_commit` with `origin/<base_branch>`. |
 | Base branch | The branch that the contract describes, for example `main`. The contract frontmatter holds it as `base_branch`. |
-| Mobile mode | The user asks for mobile access. Each page then also gets a phone link from `scripts/phone-link.sh`. |
+| Mobile mode | The user asks for mobile access. The task page then also gets a phone link from `scripts/phone-link.sh`. |
 
 ## 3. Runtime environment (confirmed)
 
@@ -78,7 +79,7 @@ wStack is a Claude Code plugin. It runs one fixed pipeline for most of the user'
 
 | Tool | Version | Purpose |
 |---|---|---|
-| Claude Code | must support Remote Control (v2.1.51 or later) | runs all agents |
+| Claude Code | v2.1.51 or later | runs all agents. Remote Control is optional. |
 | gh (GitHub CLI) | v2.99.0 or later | pull requests, `--attach` for evidence |
 | Node.js | 20 or later | answer-me-with-html CLI |
 | ffmpeg | any recent version with libx265 and libx264 | video compression |
@@ -86,8 +87,8 @@ wStack is a Claude Code plugin. It runs one fixed pipeline for most of the user'
 | wrangler | any recent version | upload to and delete from Cloudflare R2 |
 | Playwright | any recent version | browser screenshots and videos |
 | asciinema or VHS | any recent version | terminal recordings |
-| answer-me-with-html plugin | latest | builds review pages |
-| diagram-design plugin | latest | draws diagrams in review pages |
+| answer-me-with-html plugin | latest | builds the task page |
+| diagram-design plugin | latest | draws diagrams for the task page |
 
 ## 4. Plugin layout
 
@@ -119,7 +120,7 @@ wstack/
 │   ├── audit-review/SKILL.md      user command: /wstack:audit-review
 │   ├── open-contract/SKILL.md     command: /wstack:open-contract (model can run it too)
 │   ├── draw-contract/SKILL.md     command: /wstack:draw-contract (model can run it too)
-│   ├── build-review-page/SKILL.md helper: build the Review points of task.html
+│   ├── build-task-page/SKILL.md   helper: build task.html
 │   ├── capture-evidence/SKILL.md  helper: capture, compress, upload evidence
 │   └── deliver-task/SKILL.md      helper: deliver rules and approval gate
 ├── agents/
@@ -171,7 +172,7 @@ wstack/
 │   ├── session-id-add.sh          adds a session id to session_ids in spec.md
 │   ├── transcript-stats.sh        tool use, errors and time range of the sessions of a task
 │   ├── lib/transcripts.sh         finds transcripts and subagent folders by session id
-│   ├── lib/task-dir.sh            task_dir_of: finds a task folder, top level first, then the archive
+│   ├── lib/task-dir.sh            task_dir_of finds a task root (top level, then the archive), work_dir_of and task_root_of map between root and work/
 │   ├── lib/repo.sh                main_checkout: finds the main checkout from a worktree
 │   ├── lib/frontmatter.sh         fm_get, fm_set, fm_append, fm_to_json: read and write frontmatter (fm_replace keeps the file mode)
 │   └── handover/                  resolvers, exclude and symlink scripts, the mapping check, Python helpers
@@ -199,26 +200,35 @@ Mark no value as `sensitive`, because wrangler and gh keep their own credentials
 
 ## 6. Task folder (confirmed)
 
-One folder per task in the Obsidian vault. It holds text only. Media never goes into the vault, because the user's Obsidian Sync plan has a 1 GB limit.
+One task root per task in the Obsidian vault. It holds text only. Media never goes into the vault, because the user's Obsidian Sync plan has a 1 GB limit.
+
+The task root holds `task.md`, the one note that the user opens. Every other task file is in `work/`, the task folder.
 
 ```
 <vault_path>/<tasks_dir>/<YYYY-MM-DD>-<slug>/
-  spec.md       Confirmation: the approved spec and how the work will be checked
-  run-log.md    Execute: steps taken, retries, where it stopped and why, tokens used
-  review.md     Verify: check results, evidence list with pass/fail, reviewer findings
-  report.md     Deliver: what shipped, where, and how to undo it
-  retro-note.md Deliver: the exit note for the retro (also written at a retry-limit cancel)
+  task.md         the user's note: goal line, status, page link, branch, pull request, audit marks
+  work/
+    spec.md       Confirmation: the approved spec and how the work will be checked
+    run-log.md    Execute: steps taken, retries, where it stopped and why, tokens used
+    review.md     Verify: check results, evidence list with pass/fail, reviewer findings
+    report.md     Deliver: what shipped, where, and how to undo it
+    retro-note.md Deliver: the exit note for the retro (also written at a retry-limit cancel)
+    audit.md      /wstack:audit-review: alignment, mismatches, comments, and checks of the last run
 ```
 
-The spec page and the review page stay outside the vault, to save sync quota:
+- `scripts/new-task-folder.sh` creates `task.md` and `work/`. It writes the first line of the idea as the goal line of `task.md`.
+- `scripts/lib/task-dir.sh` maps the two folders. `work_dir_of <task root>` prints `work/`. `task_root_of <task folder>` prints the task root.
+- A task root with no `work/` holds every task file at its top level. Both helpers then print that one folder. If Deliver opens a pull request for such a task, Deliver adds `task.md` to it.
+- `status` stays in `spec.md` as the source of truth. `scripts/frontmatter-set.sh` copies each status change into `task.md`.
+
+The task page stays outside the vault, to save sync quota:
 
 ```
 ~/.wstack/pages/<task_id>/
-  spec.html     Confirmation: the spec page
-  review.html   Verify: the review page
+  task.html       every stage: the one page of the task (section 10)
 ```
 
-A paused task adds these files. Section 6.2 describes the `paused` status.
+A paused task adds these files to the task folder. Section 6.2 describes the `paused` status.
 
 ```
   pause/            /wstack:pause-work: the job folder, with job.md, agents/, and files/
@@ -249,6 +259,23 @@ Each agent reads the files from the steps before it. `/wstack:run-retro` reads e
 ASSUME: every file starts with YAML frontmatter, so that `/wstack:run-retro` can read fields without parsing prose.
 
 A list value in frontmatter is one-line JSON, like `ignore: ["tests/**"]`. Block-style YAML lists (`- item` lines) are an error. This rule covers the Markdown task files. The contract is a plain YAML file with no frontmatter, so it uses normal YAML lists.
+
+`task.md`:
+
+```yaml
+---
+task_id: 2026-11-18-fix-login-timeout
+status: in-review        # a copy of status in work/spec.md
+work_type: code
+repo: owner/repo
+branch: wstack/fix-login-timeout   # code tasks only, from launch-task.sh
+page: /Users/<user>/.wstack/pages/2026-11-18-fix-login-timeout/task.html
+pr: 42                   # Deliver sets it when it opens a pull request
+shipped_head:            # the pushed commit at Deliver
+audited_head:            # the head of the last /wstack:audit-review run that sent every pick
+audited_at:              # the UTC collect time of that run
+---
+```
 
 `spec.md`:
 
@@ -316,7 +343,7 @@ ASSUME: `spec.md` holds the current status. The worker agent updates it at each 
 | `executing` | Execute: the agent works. |
 | `waiting-user` | The agent stopped and waits for the user: a non-undoable step during Execute, the retry limit, or a wrong spec. |
 | `verifying` | Verify: checks, evidence, and review run. |
-| `awaiting-ship` | Verify: the review page waits for the user's answer to the ship ask "Ship this task?". |
+| `awaiting-ship` | Verify: the task page waits for the user's answer to the ship ask "Ship this task?". |
 | `awaiting-deliver-approval` | Deliver: a non-undoable target waits for the user's approval. |
 | `in-review` | Deliver opened the pull request. The task waits for `/wstack:audit-review`. |
 | `delivered` | All targets are done. |
@@ -363,7 +390,7 @@ Purpose: turn the rough idea into one clear spec that the user approves.
    - Contract changes: the planned contract changes, or `None`.
    - Decisions: each choice between named options, with the options and the reason, or `None`.
 3. When the user's Obsidian notes are relevant, the agent reads them as context. The vault is the ground truth.
-4. The agent sets `status: awaiting-approval` and waits. `spec.html` ends with the ask "Approve this spec?" (Approve is suggested). A Reply pick of Approve or a typed `approve` approves. An untouched ask never approves. After the user approves, the agent sets `approved_at` and `status: executing`.
+4. The agent sets `status: awaiting-approval` and waits. The Design section of `task.html` ends with the ask "Approve this spec?" (Approve is suggested). A Reply pick of Approve or a typed `approve` approves. An untouched ask never approves. After the user approves, the agent sets `approved_at` and `status: executing`.
 5. Pages follow the layout rules in section 10.1. The default is a local HTML file on the Mac. In mobile mode, the agent also gives the phone link of the page (section 10.2).
 
 Done when: `spec.md` has all its sections (eight, or nine for a `contract` task, with `## Vault docs`) and `approved_at` is set.
@@ -401,26 +428,27 @@ Order:
 2. Stale references: if the spec lists a move or a rename, or the diff renames or deletes a file, run `find-stale-refs.sh`. It lists the files that still name the old form. The reviewer judges each hit.
 3. Rollback check: confirm that a working way to undo the result exists. Write the undo steps in `review.md`.
 4. Final review: start the reviewer agent (section 8.2). It writes findings into `review.md`.
-5. Build the review page (section 10).
+5. Build the task page with the Develop details section active (section 10).
 
 Findings:
 
 | Finding | Kinds | Action |
 |---|---|---|
 | Blocking | spec mismatch, correctness, security | Back to Execute. Counts toward `retry_limit`. |
-| Non-blocking | design, test coverage | The result goes on to Deliver. Findings appear at the top of the review page for the user to decide later. |
+| Non-blocking | design, test coverage | The result goes on to Deliver. Findings appear at the top of the Develop details section for the user to decide later. |
 
 Done when: every check has a pass result with evidence, the undo steps exist, and no blocking finding is open.
 
 ### 7.5 Deliver (confirmed)
 
-- After the user's Deliver at the ship ask, the agent delivers every target without a second ask, a merge included.
-- Without the user's Deliver (`decision: sleep` or `away: on`), each target that needs approval goes to the risk judge. A merge always needs approval.
-- Every task stops at the ship ask "Ship this task?" on `review.html` (Deliver, Fix first, Hold). The status is `awaiting-ship`, and the stop stage is `ship`. A typed `deliver`, `fix first`, or `hold` also answers it. A typed `cancel` writes `retro-note.md` and cancels the task.
-- The user's Deliver sets `ship_approved_at` in `report.md` and approves every target, a merge included. Claude never sets it.
-- With `decision: sleep` or `away: on`, Claude picks Deliver (the result is `pass` and no finding blocks) or Hold. It records a `ship` row in the Decisions table. The risk judge still judges each target that needs approval. The final reply lists every Decisions row.
+- After the user's Deliver at the ship ask, the agent delivers every target without a second ask.
+- Without the user's Deliver (`decision: sleep` or `away: on`), each target that needs approval goes to the risk judge.
+- Every task stops at the ship ask "Ship this task?" at the end of the Develop details section of `task.html` (Deliver, Fix first, Hold). The status is `awaiting-ship`, and the stop stage is `ship`. A typed `deliver`, `fix first`, or `hold` also answers it. A typed `cancel` writes `retro-note.md` and cancels the task.
+- The user's Deliver sets `ship_approved_at` in `report.md` and approves every target. Claude never sets it.
+- With `decision: sleep` or `away: on`, Claude picks Deliver (the result is `pass` and no finding blocks) or Hold. It appends a row with the Topic `Ship this task?` to `sleep-decisions.md`. The Decisions section of the page shows that table. The risk judge still judges each target that needs approval. The final reply lists every row, high impact first.
 - The agent writes `report.md`: what shipped, where, the URLs, and how to undo each target.
-- After a merge, the agent deletes the task's evidence from R2 (section 12.5).
+- Deliver never merges. If Deliver opened a pull request, it writes `pr` and `shipped_head` into `task.md` and sets the status `in-review`. Otherwise the status becomes `delivered`.
+- At the end, the session leaves the task worktree with `ExitWorktree` and keeps it on disk.
 
 Section 11 lists the targets.
 
@@ -437,7 +465,19 @@ Verify fails
 
 If the session ends (closed terminal, Mac asleep, network outage), the task stays in its last status.
 
-ASSUME: the user can resume a task in a new session. To do this, the user runs `/wstack:start-task` with no arguments. The agent then lists the tasks that are not `delivered` or `cancelled`.
+ASSUME: the user can resume a task in a new session. To do this, the user runs `/wstack:start-task` with no arguments. The agent then lists the tasks that are not `delivered` or `cancelled`. It continues the chosen task in the same session, and enters its worktree first.
+
+### 7.7 Audit: /wstack:audit-review (confirmed)
+
+The user runs `/wstack:audit-review [task]` after Deliver, often days later, in a fresh session. A run reads only files and the output of `scripts/audit-collect.sh`, never an earlier chat.
+
+- With no task, it lists the `in-review` tasks. It enters the task worktree, unless the session already runs there.
+- `audit-collect.sh` reads `pr` and `audited_head`, else `shipped_head`, from `task.md`. It prints the pull request state and head, the new commits, and whether the base moved or conflicts exist. It also prints the review decision, the new comments since `audited_at`, the CI checks, and `collected_at`. Every gh call only reads.
+- The reviewer agent in audit mode compares the code at the head with the design. Each mismatch gets the picks "fix code to design" and "update design to code". Each comment gets the suggested action fix, reply, or skip. The run writes `work/audit.md`, which is the Review points section of the page.
+- A fix runs the tests that cover it, then the reviewer, then rebuilds the page. The audit asks before the push and before each posted reply. Sleep mode and quiet mode prepare the fixes and the reply drafts, and stop before anything leaves the Mac.
+- If every pick was sent, the run writes `audited_head` and `audited_at` (the value of `collected_at`) into `task.md`. If a pick waits, both keys stay, so the next run collects the same comments again.
+- All green: the pull request is open with no conflict, every check passed, and no review decision is `CHANGES_REQUESTED`. Also, no item waits, and the local branch has no commit that the pull request lacks. Then the audit asks "Merge now?". On yes, it runs `gh pr merge <n> --merge` and deletes the R2 evidence (section 12.5).
+- A merge sets `delivered`. A pull request closed without a merge sets `cancelled`.
 
 ## 8. Agents
 
@@ -548,7 +588,9 @@ Three flows draw deep dives, each with the steps of `/wstack:draw-contract`:
 
 The gate and the write-back keep separate backup lists, so each undo restores only its own files. diagram-design is a soft dependency. It is not in `dependencies` of `plugin.json`. If it is missing, a task skips the deep dive and writes one line in `run-log.md`. The generated diagrams do not need it.
 
-## 10. Review page (confirmed)
+## 10. Task page (confirmed)
+
+Each task has one HTML page, `~/.wstack/pages/<task_id>/task.html`. Each stage builds the whole page again from the files in the task folder with `scripts/build-task-page.sh`. So every section shows the latest state.
 
 ### 10.1 Layout rules
 
@@ -561,31 +603,34 @@ The gate and the write-back keep separate backup lists, so each undo restores on
 
 ### 10.2 Where the page opens
 
-- Default: a local HTML file in the task folder, opened on the Mac.
+- Default: the local file `task.html`, opened on the Mac. The agent gives the path with the anchor of the active section, for example `task.html#develop-details`.
 - Mobile mode: the agent also runs `scripts/phone-link.sh <page>`. The script copies the page into the pages folder of answer-me-with-html as `wstack-<task_id>-<page file name>`. If `am serve --tailscale` runs on the Mac, the script prints the link, and the user opens it on the phone over Tailscale. If no server runs, the script prints the start command, and the agent tells the user once. The task never stops because of the phone link. The script never starts the server.
 
 ### 10.3 Page sections, in order
 
 ```
-┌──────────────────────────────────────────┐
-│ Findings | Decisions | Evidence | Diagram | Diff │  sticky top navbar
-├──────────────────────────────────────────┤
-│ 0. Result        first panel: a callout with the verdict, and a few facts
-│ 1. Findings      blocking first, then non-blocking
-│ 2. Decisions     approve or reject per item, "copy reply" pastes back
-│ 3. Evidence      one item per Verify check: check → evidence link → pass/fail
-│ 4. Diagram       architecture delta, or sequence/flowchart
-│ 5. Guided diff   groups by purpose, one-line reason, tap a group to open its code
-│ 6. Ship ask      "Ship this task?" with Deliver, Fix first, Hold, at the end
-└──────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────┐
+│ Design | Develop | Review | Decisions    sticky top navbar of anchor links
+├──────────────────────────────────────────────────────┤
+│ Design           #design           spec.md, by Confirmation
+│ Develop details  #develop-details  review.md, by Execute and Verify
+│ Review points    #review-points    audit.md, by /wstack:audit-review
+│ Decisions        #decisions        sleep-decisions.md, by any stage in sleep mode
+└──────────────────────────────────────────────────────┘
 ```
 
-For blog posts and videos, section 5 is a before-and-after view instead of a guided diff.
+- Design is always on the page. It holds the spec and, while Confirmation runs, the ask "Approve this spec?".
+- Develop details shows once `review.md` has a result or a finding. It holds these parts in order: the Result callout with the verdict, Findings, the choices and undo steps, Evidence, the Diagram, and the Guided diff. Findings list the blocking ones first. Evidence has one item per check, with its evidence link and pass or fail. The Diagram is an architecture delta, or a sequence or flowchart. The Guided diff groups the changes by purpose, each with a one-line reason. For blog posts and videos, the last part is a before-and-after view. While Verify waits, it ends with the ship ask "Ship this task?" (Deliver, Fix first, Hold).
+- Review points shows once `audit.md` exists. It holds the alignment result, the mismatches, the review comments, and the CI checks, with one pick per mismatch and per comment.
+- Decisions shows once `sleep-decisions.md` has a row. It is one table with the columns Topic, Decision, Options with pros and cons, and Impact scope, high impact first.
+- The active section is the section of the current stage. Only the active section holds an ask. In interact mode, a decision question goes into the active section.
+- The questions "Approve this spec?" and "Ship this task?" end with a version tag. So a Reply to an older page gives `none`.
 
 ### 10.4 Build method
 
-- answer-me-with-html builds the page. The reviewer agent writes `review.md`, and the answer-me-with-html CLI turns it into HTML. Its comment and decision panels are the approve and reject controls. The "copy reply" text goes back into the Claude Code session.
-- answer-me-with-html saves pages to `~/.answer-me-with-html/pages/` by default. The build writes the page to `~/.wstack/pages/<task_id>/review.html`, outside the vault.
+- `build-task-page.sh` writes one Markdown draft from `spec.md`, `review.md`, `audit.md`, and `sleep-decisions.md`. `scripts/render-page.sh` renders it with answer-me-with-html and the `doc` template. Then the build adds an id to each section heading and a sticky navbar of anchor links. am pages set a Content-Security-Policy that blocks an injected script, so the navbar has no script. A test pins the heading ids against the installed am version.
+- The ask panel collects the picks. The user presses Reply on the page and pastes the Reply into the Claude Code session.
+- answer-me-with-html saves pages to `~/.answer-me-with-html/pages/` by default. The build writes the page to `~/.wstack/pages/<task_id>/task.html`, outside the vault. Its working files go to `/tmp/wstack-evidence/<task_id>/page/`.
 - diagram-design draws the diagram section:
   - Default for code changes: the "architecture delta" type (before and after).
   - When the logic changed but the structure did not: sequence or flowchart.
@@ -598,7 +643,6 @@ The agent always performs the action. "Needs approval" means the agent waits for
 | Work type | Target | Undo | Needs approval |
 |---|---|---|---|
 | code | open a pull request (not merged) | yes | no |
-| code | merge | treated as no | yes, always |
 | code | deploy | no | yes |
 | thinking, ops | new Obsidian note | yes | no |
 | blog | draft on the blog platform | yes | no |
@@ -606,7 +650,7 @@ The agent always performs the action. "Needs approval" means the agent waits for
 | video | rendered file in a folder | yes | no |
 | video | upload to a platform | no | yes |
 
-A merge can be reverted, but other people can see it before the revert. That is why it counts as non-undoable.
+Deliver has no merge target. `/wstack:audit-review` merges the pull request after the user's yes to "Merge now?" (section 7.7). A merge can be reverted, but other people can see it before the revert. So it counts as non-undoable, and the audit always asks.
 
 ## 12. Evidence (confirmed)
 
@@ -649,14 +693,14 @@ If the repository is in `local_evidence_only_repos`, or if `r2_bucket` is empty,
 
 ### 12.4 Viewing
 
-- Review pages link to `https://<evidence_domain>/evidence/<task_id>/<file>`.
+- The task page links to `https://<evidence_domain>/evidence/<task_id>/<file>`.
 - Cloudflare Access protects the domain. Only allowed emails can view the files. Login uses a one-time PIN sent by email, or a Google login.
 - Do not use presigned URLs. A presigned URL works for anyone who has the link.
 
 ### 12.5 Deletion
 
 - An R2 lifecycle rule deletes objects under `evidence/` after `evidence_retention_days` days.
-- After the agent merges a pull request, it deletes `evidence/<task_id>/` with `scripts/evidence-delete.sh`. Wrangler deletes one object at a time, so the script loops over the files.
+- After `/wstack:audit-review` merges a pull request, it deletes `evidence/<task_id>/` with `scripts/evidence-delete.sh`. Wrangler deletes one object at a time, so the script loops over the files.
 
 ### 12.6 Pull request attachments
 
@@ -704,18 +748,19 @@ The agent asks the user before these actions, and never otherwise:
 
 1. Approving the spec (Confirmation).
 2. A non-undoable step during Execute.
-3. A non-undoable deliver target (section 11). Merge always.
+3. A non-undoable deliver target (section 11).
 4. After `retry_limit` failed tries.
 5. When the spec is wrong or unclear.
-6. The ship ask "Ship this task?" (section 7.5). The user's Deliver approves every deliver target of item 3, a merge included, so those targets need no second ask after it. Item 2 comes before the ship ask, so Deliver does not cover it.
+6. The ship ask "Ship this task?" (section 7.5). The user's Deliver approves every deliver target of item 3, so those targets need no second ask after it. Item 2 comes before the ship ask, so Deliver does not cover it.
+7. In `/wstack:audit-review` (section 7.7): each push, each posted reply, and the merge ("Merge now?").
 
 A contract write needs no new approval. The approved spec covers the gate's contract update, and the write after a merge. A `contract` task covers `write the contract files` as a deliver target. Every write takes the lock folder `<contract>.lock`. A busy lock stops the task, and the agent never writes without the lock.
 
-The user approves in the Claude Code session, in the terminal or in the Claude app. The review page "copy reply" text is one way to give that answer.
+The user approves in the Claude Code session, in the terminal or in the Claude app. The Reply text of the task page is one way to give that answer.
 
 ## 14.1 Away and quiet modes
 
-Away mode lets Claude keep working while the user is away. A risky step goes through only with a fresh `proceed` judgment from the `wstack:risk-judge` agent (section 8). Quiet mode holds every step that other people can see. `/wstack:mode` shows and changes both. A project sets them also in `wStack.yaml` at its repository root. `dev_mode: only_local` turns quiet mode on, and `dev_mode: to_remote` lets steps reach the remote. `decision: sleep` turns away mode on, and `device` sets Remote Control and the phone links. Unset keys use time defaults in UTC+8, or in the zone that the env var `WSTACK_TIMEZONE` names. The design is `docs/superpowers/specs/2026-11-29-away-and-quiet-modes-design.md`.
+Away mode lets Claude keep working while the user is away. A risky step goes through only with a fresh `proceed` judgment from the `wstack:risk-judge` agent (section 8). Quiet mode holds every step that other people can see. `/wstack:mode` shows and changes both. A project sets them also in `wStack.yaml` at its repository root. `dev_mode: only_local` turns quiet mode on, and `dev_mode: to_remote` lets steps reach the remote. `decision: sleep` turns away mode on, and `device: mobile` turns on the phone link of the task page. Unset keys use time defaults in UTC+8, or in the zone that the env var `WSTACK_TIMEZONE` names. The design is `docs/superpowers/specs/2026-11-29-away-and-quiet-modes-design.md`.
 
 The kill switch is the file `~/.wstack/guard-off`. Remove it with `rm ~/.wstack/guard-off` to turn the guard back on.
 
@@ -736,17 +781,17 @@ Build in this order. Each step must pass its done check before the next step sta
 | Step | Build | Done check |
 |---|---|---|
 | 1 | Plugin skeleton: `plugin.json` (name `wstack`, displayName `wStack`, userConfig), empty skills | `claude plugin validate ./wstack` passes. `/wstack:start-task` appears in Claude Code. |
-| 2 | Task folder and templates | `/wstack:start-task test idea` creates `<tasks_dir>/<date>-test-idea/` with the four `.md` files and frontmatter. |
+| 2 | Task folder and templates | `/wstack:start-task test idea` creates `<tasks_dir>/<date>-test-idea/` with `task.md`, and `work/` with the four `.md` files and frontmatter. |
 | 3 | Confirmation | For a rough idea, the agent asks questions one at a time, writes a `spec.md` with all its sections, and stops at `awaiting-approval`. |
 | 4 | Execute | After approval, the agent works on the task branch (`task_branch` in `spec.md`), logs steps in `run-log.md`, and stops before a non-undoable step. |
 | 5 | Verify checks and failure path | A failing check sends the task back to Execute. After `retry_limit` failures, the status is `waiting-user`. |
 | 6 | Reviewer agent | On a sample change with one planted bug, the reviewer agent reports it as a blocking finding. |
-| 7 | Review page | `~/.wstack/pages/<task_id>/review.html` has the five sections in order, a sticky top navbar, and no horizontal scroll at 375 px width. |
+| 7 | Task page | `~/.wstack/pages/<task_id>/task.html` has its sections in order, a sticky top navbar, and no horizontal scroll at 375 px width. |
 | 8 | Evidence capture and compression | One API check produces a text log. One UI check produces a WebP screenshot and an H.265 video. |
 | 9 | R2 upload, Access links, deletion | Files appear under `evidence/<task_id>/`. A link opens only after an allowed-email login. `evidence-delete.sh` removes the folder. |
 | 10 | Pull request attachments | `gh pr create --attach` shows a JPEG and an H.264 video inline in the PR description, each under 10 MB. |
-| 11 | Deliver | Undoable targets ship without asking. Merge waits for approval, then the agent merges and deletes evidence. `report.md` lists undo steps. |
-| 12 | Mobile mode | With `--mobile`, the confirmation, review, and decision pages each get a phone link that `am serve` serves. |
+| 11 | Deliver and audit | Undoable targets ship without asking. A pull request sets `in-review`. `/wstack:audit-review` asks "Merge now?", then merges and deletes evidence. `report.md` lists undo steps. |
+| 12 | Mobile mode | With `--mobile`, the task page gets a phone link that `am serve` serves. |
 | 13 | `/wstack:run-retro` | On a week of sample task folders, it lists at least one proposal with task ids and numbers. |
 
 ## 17. Check first (not verified)

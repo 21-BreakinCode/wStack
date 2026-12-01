@@ -142,7 +142,7 @@ The contract text does not change here. It changes after the merge, as "Pending 
 
 If no remaining target needs approval, go to "Finish".
 
-If `ship_approved_at` in `report.md` is set, the user picked Deliver on the ship ask of the review page. Then every target counts as approved. Skip steps 0 to 5, and run each remaining target as "Yes" in "After the user answers" says. Only the user's Deliver sets `ship_approved_at`. Without it, steps 0 to 5 run as below, also after a Deliver that Claude picked in sleep mode.
+If `ship_approved_at` in `report.md` is set, the user picked Deliver on the ship ask of the task page. Then every target counts as approved. Skip steps 0 to 5, and run each remaining target as "Yes" in "After the user answers" says. Only the user's Deliver sets `ship_approved_at`. Without it, steps 0 to 5 run as below, also after a Deliver that Claude picked in sleep mode.
 
 0. If the mode shows `away: on`, dispatch the `wstack:risk-judge` agent for each of these targets. Give it the target's command, `workspace_cwd`, and the task id. If it returns a `proceed` line, the target ships. A `proceed` line stands in for the user's yes. Ship that target as "After the user answers" does for a yes, and name the judgment in the report. A `hold` or `stop` line is a stop for the user: go on with steps 1 to 5 for that target.
 1. Write the short report in your reply: each remaining target that needs approval, what it does, and how to undo it, or that it cannot be undone.
