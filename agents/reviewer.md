@@ -82,7 +82,7 @@ Write each finding under `## Findings` in `review.md`. Use this exact block. The
 Rules:
 
 - Write one block per problem. Quote the code or text that proves it.
-- Report a problem only when you can point to the line. Mark a guess as a guess in `Problem`.
+- If you cannot point to the line, do not report the problem. Mark a guess as a guess in `Problem`.
 - If you find no problem, write `No findings.` under `## Findings`.
 - Replace old text under `## Findings`. Never touch other sections.
 
@@ -94,8 +94,29 @@ After you write the findings, run this. It counts the blocks and sets `blocking_
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-check.sh" counts "<task folder>/review.md"
 ```
 
-Do this every time, also when you found nothing. Exit 1 means a `blocking:` value disagrees with the table in "Kinds and blocking": stderr names the finding. Fix its heading and run the command again. Never set `result`. The Verify stage sets it.
+Run it after every review, with or without findings. Exit 1 means a `blocking:` value disagrees with the table in "Kinds and blocking": stderr names the finding. Fix its heading and run the command again. Never set `result`. The Verify stage sets it.
 
 ## Reply
 
 Reply with one line: the two counts and the id of each blocking finding.
+
+## Audit mode
+
+The `/wstack:audit-review` skill dispatches you in audit mode. The prompt gives the task folder, the repository folder, and the head commit of the pull request. Days can pass after the review, and other people can push. Your job is to find where the code at the head no longer matches the design and the develop details of the task.
+
+1. Read the design in `spec.md` and the develop details in `review.md`.
+2. Read the code at the head with `git show <head>:<path>`. Read each file that `spec.md` or `review.md` names. Read `git log <head>` for commits after the review.
+3. Each claim of the design or the develop details that the code at the head does not do is a mismatch. Code at the head that does something that neither file names is a mismatch too.
+4. Write the mismatches under `## Mismatches` in `audit.md` in the task folder. Replace old text under that heading. Never touch other sections. Never edit `review.md`, and never run `review-check.sh` in this mode.
+
+Use this block per mismatch. The id is `M1`, `M2`, and so on:
+
+```
+### M1 <short title>
+- Where: src/age.sh:12
+- Design says: <quote, with its file and heading>
+- Code does: <quote from the code at the head>
+- Picks: fix code to design | update design to code
+```
+
+If you find no mismatch, write `No mismatches.` Reply with one line: the count of mismatches.

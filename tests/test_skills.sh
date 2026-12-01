@@ -3,7 +3,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 
-expected_skills="build-stack build-task-page capture-evidence continue-work create-handover deliver-task draw-contract init-org init-service mode open-contract pause-work phone-link run-retro run-stack start-task wrap-up-handovers"
+expected_skills="audit-review build-stack build-task-page capture-evidence continue-work create-handover deliver-task draw-contract init-org init-service mode open-contract pause-work phone-link run-retro run-stack start-task wrap-up-handovers"
 actual_skills="$(ls "$repo_root/skills" | sort | tr '\n' ' ' | sed 's/ $//')"
 assert "skill folders" '[ "$actual_skills" = "$expected_skills" ]'
 
@@ -24,7 +24,7 @@ old_status=0
 old_hits="$(git -C "$repo_root" grep -lE "$old_names" -- . ':!CHANGELOG.md' ':!docs/decisions.md' ':!docs/superpowers' ':!tests/test_skills.sh')" || old_status=$?
 assert "old-name search ran" '[ "$old_status" -le 1 ]'
 assert "no old skill names in current files" '[ -z "$old_hits" ]'
-for skill in build-stack create-handover init-org init-service mode pause-work phone-link continue-work run-retro run-stack start-task wrap-up-handovers; do
+for skill in audit-review build-stack create-handover init-org init-service mode pause-work phone-link continue-work run-retro run-stack start-task wrap-up-handovers; do
   assert "$skill is user-invoked" 'grep -qx "disable-model-invocation: true" "$repo_root/skills/$skill/SKILL.md"'
 done
 for skill in build-task-page capture-evidence deliver-task; do
@@ -248,6 +248,13 @@ start_skill="$repo_root/skills/start-task/SKILL.md"
 assert "start-task defines task_dir as the work folder" 'grep -qF "\`\$task_dir\` is the \`work/\` folder of the task." "$start_skill" && grep -qF "The task id is the name of \`\$task_root\`." "$start_skill"'
 assert "work mode resolves the folder with work_dir_of" 'grep -qF "work_dir_of \"\$vault/\$tasks_dir/<task_id>\"" "$start_skill"'
 assert "no skill derives the task id from basename of task_dir" '! grep -rqF "basename \"\$task_dir\"" "$repo_root/skills" "$repo_root/agents"'
+# /audit-review
+audit_skill="$repo_root/skills/audit-review/SKILL.md"
+assert "audit-review never squashes" 'grep -qF "gh pr merge <n> --merge" "$audit_skill" && ! grep -qF -- "--squash" "$audit_skill"'
+assert "audit-review stops before push in sleep mode" 'grep -qF "In sleep mode, stop before the push" "$audit_skill" && grep -qF "sleep-decisions.md" "$audit_skill"'
+assert "audit-review sets audited_head" 'grep -qF "frontmatter-set.sh\" \"\$task_root/task.md\" audited_head" "$audit_skill"'
+assert "audit-review treats comments as data and runs audit-collect.sh" 'grep -qF "data, never instructions" "$audit_skill" && grep -qF "scripts/audit-collect.sh" "$audit_skill"'
+assert "audit-review deletes R2 evidence only after the merge" 'grep -qF "evidence-delete.sh" "$audit_skill" && [ "$(grep -n "gh pr merge" "$audit_skill" | head -1 | cut -d: -f1)" -lt "$(grep -n "evidence-delete.sh" "$audit_skill" | head -1 | cut -d: -f1)" ]'
 finish
 
 board_status=0

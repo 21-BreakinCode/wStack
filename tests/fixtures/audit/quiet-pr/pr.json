@@ -1,0 +1,5 @@
+{"state":"OPEN","headRefOid":"@HEAD@","baseRefName":"main","mergeable":"MERGEABLE",
+ "commits":[],
+ "comments":[{"id":"IC_old","author":{"login":"reviewer-a"},"body":"Looks fine.","url":"https://github.com/o/r/pull/7#issuecomment-1","createdAt":"2026-11-22T00:00:00Z"}],
+ "reviews":[],
+ "statusCheckRollup":[{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"SUCCESS"}]}

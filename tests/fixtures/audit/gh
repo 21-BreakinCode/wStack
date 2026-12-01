@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Fake gh for audit-collect.sh. Logs arguments to $FAKE_LOG.
+# Prints a file of $FAKE_GH_DIR by subcommand: pr view -> pr.json, pulls/<n>/comments -> comments.json, compare -> compare.json.
+# A missing comments.json prints [], a missing compare.json prints {"ahead_by":0}. @HEAD@ in pr.json becomes $FAKE_HEAD.
+# FAKE_GH_FAIL=1: print an error and exit 1.
+set -euo pipefail
+echo "gh $*" >> "${FAKE_LOG:-/dev/null}"
+if [ -n "${FAKE_GH_FAIL:-}" ]; then echo "gh: HTTP 502" >&2; exit 1; fi
+case "$*" in
+  "pr view"*) sed "s/@HEAD@/${FAKE_HEAD:-}/g" "$FAKE_GH_DIR/pr.json" ;;
+  *"/pulls/"*"/comments"*) cat "$FAKE_GH_DIR/comments.json" 2>/dev/null || echo '[]' ;;
+  *"/compare/"*) cat "$FAKE_GH_DIR/compare.json" 2>/dev/null || echo '{"ahead_by":0}' ;;
+  *) echo "fake gh: unknown call: $*" >&2; exit 1 ;;
+esac
