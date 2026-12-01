@@ -91,10 +91,10 @@ spec_head() {
   task_id="$(fm_get "$spec_file" task_id)"
   branch="$(fm_get "$spec_file" task_branch)"
   question="$(approve_question)"
-  # shortcut: the first sentence ends at the first ". " that is not before a lowercase letter and not after "e.g.", "i.e.", or "vs.",
-  # so another abbreviation before a capital, such as "Dr. Smith", cuts early. Upgrade if a real spec shows it.
+  # shortcut: the first sentence ends at the first ". " that is not after "e.g.", "i.e.", or "vs.", so another
+  # abbreviation, such as "Dr. Smith", cuts early. Upgrade if a real spec shows it.
   goal="$(section_lines "$spec_file" Goal | head -n 1 | awk '{
-    for (start = 1; match(substr($0, start), /\. [^a-z]/); start += RSTART + 1) {
+    for (start = 1; match(substr($0, start), /\. /); start += RSTART + 1) {
       sentence = substr($0, 1, start + RSTART - 1)
       if (sentence !~ /(e\.g|i\.e|vs)\.$/) { print sentence; exit }
     }

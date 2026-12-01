@@ -80,6 +80,9 @@ new_task abbrev
 sed 's/^Add a health endpoint to the worker\. If/Add a cache, e.g. Redis, to the worker. If/' "$repo_root/tests/fixtures/page-head/spec.md" > "$work_dir/abbrev/spec.md"
 abbrev_head="$(bash "$head_script" spec "$work_dir/abbrev")"
 assert "first goal sentence does not end at e.g." '[[ "$abbrev_head" == *"Add a cache, e.g. Redis, to the worker."* ]] && [[ "$abbrev_head" != *"queue is up"* ]]'
+new_task lowercase
+sed 's/^Add a health endpoint to the worker\. If the queue/Pin yq to 4.30.8. yq 4.40 breaks the render. If the queue/' "$repo_root/tests/fixtures/page-head/spec.md" > "$work_dir/lowercase/spec.md"
+assert "first goal sentence ends before a lowercase word" '[ "$(bash "$head_script" spec "$work_dir/lowercase" | grep -A1 "^\`\`\`callout warn" | tail -1)" = "Pin yq to 4.30.8." ]'
 
 # empty goal
 new_task nogoal
