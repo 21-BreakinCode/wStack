@@ -11,7 +11,14 @@ vault="$work_dir/My Vault"
 mkdir -p "$vault"
 
 folder="$(bash "$script" --vault "$vault" --tasks-dir Workflow/Tasks --slug test-idea --date 2026-11-18 | tail -n 1)"
-assert "folder path" '[ "$folder" = "$vault/Workflow/Tasks/2026-11-18-test-idea" ]'
+assert "folder path" '[ "$folder" = "$vault/Workflow/Tasks/2026-11-18-test-idea/work" ]'
+task_root="${folder%/work}"
+assert "last line ends in /work" '[ "${folder##*/}" = work ]'
+assert "task.md exists at the task root" '[ -f "$task_root/task.md" ]'
+assert "spec.md is in work/" '[ -f "$folder/spec.md" ]'
+assert "no spec.md at the task root" '[ ! -e "$task_root/spec.md" ]'
+assert "task.md status is drafting" '[ "$(fm_get "$task_root/task.md" status)" = drafting ]'
+assert "task.md page is under ~/.wstack/pages" '[ "$(fm_get "$task_root/task.md" page)" = "$HOME/.wstack/pages/2026-11-18-test-idea/task.html" ]'
 for name in spec run-log review report; do
   assert "$name.md exists" '[ -f "$folder/$name.md" ]'
   assert "$name.md task_id" '[ "$(fm_get "$folder/$name.md" task_id)" = "2026-11-18-test-idea" ]'
@@ -24,12 +31,12 @@ assert "work_type default code" '[ "$(fm_get "$folder/spec.md" work_type)" = "co
 assert "created_at format" '[[ "$(fm_get "$folder/spec.md" created_at)" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}[+-][0-9]{2}:[0-9]{2}$ ]]'
 
 second="$(bash "$script" --vault "$vault" --tasks-dir Workflow/Tasks --slug test-idea --date 2026-11-18 | tail -n 1)"
-assert "collision suffix" '[ "$second" = "$vault/Workflow/Tasks/2026-11-18-test-idea-2" ]'
+assert "collision suffix" '[ "$second" = "$vault/Workflow/Tasks/2026-11-18-test-idea-2/work" ]'
 assert "suffix task_id" '[ "$(fm_get "$second/spec.md" task_id)" = "2026-11-18-test-idea-2" ]'
 
 mkdir "$vault/Workflow/Tasks/2026-11-17-fix-login"
 other_day="$(bash "$script" --vault "$vault" --tasks-dir Workflow/Tasks --slug fix-login --date 2026-11-18 | tail -n 1)"
-assert "slug taken by an earlier day gets -2" '[ "$other_day" = "$vault/Workflow/Tasks/2026-11-18-fix-login-2" ]'
+assert "slug taken by an earlier day gets -2" '[ "$other_day" = "$vault/Workflow/Tasks/2026-11-18-fix-login-2/work" ]'
 
 rc=0; bash "$script" --vault "$vault" --tasks-dir Workflow/Tasks --slug Test_Idea >/dev/null 2>&1 || rc=$?
 assert "bad slug exits 1" '[ "$rc" = "1" ]'
@@ -39,7 +46,7 @@ assert "bad vault exits 1" '[ "$rc" = "1" ]'
 long_slug="a23456789012345678901234567890bc"
 bash "$script" --vault "$vault" --tasks-dir Workflow/Tasks --slug "$long_slug" --date 2026-11-18 >/dev/null
 long_second="$(bash "$script" --vault "$vault" --tasks-dir Workflow/Tasks --slug "$long_slug" --date 2026-11-18 | tail -n 1)"
-long_second_slug="$(basename "$long_second" | cut -c12-)"
+long_second_slug="$(basename "${long_second%/work}" | cut -c12-)"
 assert "long collision slug valid" '[[ "$long_second_slug" =~ ^[a-z][a-z0-9-]{0,31}$ ]] && [ "$long_second_slug" != "$long_slug" ]'
 
 mobile_folder="$(bash "$script" --vault "$vault" --tasks-dir Workflow/Tasks --slug phone --date 2026-11-18 --mobile --work-type ops --repo owner/repo | tail -n 1)"
@@ -69,29 +76,15 @@ empty_folder="$(bash "$script" --vault "$vault" --tasks-dir Workflow/Tasks --slu
 assert "no idea: Goal empty" '! grep -q "Rough idea" "$plain_folder/spec.md" && [ "$(sed -n "/^## Goal$/,/^## Scope$/p" "$plain_folder/spec.md" | wc -l | tr -d " ")" = "3" ]'
 assert "empty idea equals no idea" 'diff <(sed "/^created_at:/d;/^task_id:/d" "$plain_folder/spec.md") <(sed "/^created_at:/d;/^task_id:/d" "$empty_folder/spec.md") >/dev/null'
 
-# A3-5: a live herdr agent name also counts as a taken slug
+# the slug is no longer an agent name: a live herdr agent of the same name does not take it
 mkdir -p "$work_dir/bin"
-cat > "$work_dir/bin/herdr" <<'FAKE'
-#!/usr/bin/env bash
-args=("$@"); [ "${args[0]}" = "--session" ] && args=("${args[@]:2}")
-[ "${args[0]} ${args[1]}" = "agent get" ] || exit 9
-case " $TAKEN " in *" ${args[2]} "*) exit 0 ;; *) exit 1 ;; esac
-FAKE
-chmod +x "$work_dir/bin/herdr"
-agent_run() {  # <herdr env> <taken agents> <slug>
-  PATH="$work_dir/bin:$PATH" WSTACK_HERDR_SESSION=wstack-test HERDR_ENV="$1" TAKEN="$2" \
-    bash "$script" --vault "$vault" --tasks-dir Workflow/Tasks --slug "$3" --date 2026-11-18 | tail -n 1
-}
-assert "free agent name keeps the slug" '[ "$(agent_run 1 "" agent-free)" = "$vault/Workflow/Tasks/2026-11-18-agent-free" ]'
-assert "taken agent names get the next number" '[ "$(agent_run 1 "agent-busy agent-busy-2" agent-busy)" = "$vault/Workflow/Tasks/2026-11-18-agent-busy-3" ]'
-long="abcdefghijklmnopqrstuvwxyz-abcdef"
-long_out="$(agent_run 1 "${long:0:32}" "${long:0:32}")"
-assert "suffix keeps the slug at 32 characters" '[ "${long_out##*/}" = "2026-11-18-${long:0:30}-2" ]'
-assert "outside herdr a taken agent name is ignored" '[ "$(agent_run "" "agent-out" agent-out)" = "$vault/Workflow/Tasks/2026-11-18-agent-out" ]'
+printf '#!/usr/bin/env bash\nexit 0\n' > "$work_dir/bin/herdr"; chmod +x "$work_dir/bin/herdr"
+agent_out="$(PATH="$work_dir/bin:$PATH" HERDR_ENV=1 bash "$script" --vault "$vault" --tasks-dir Workflow/Tasks --slug agent-free --date 2026-11-18 | tail -n 1)"
+assert "a live herdr agent name does not take the slug" '[ "$agent_out" = "$vault/Workflow/Tasks/2026-11-18-agent-free/work" ]'
 
 mkdir -p "$vault/Workflow/Tasks/_archive/2026-W45/2026-11-01-dup"
 archived_dup="$(bash "$script" --vault "$vault" --tasks-dir Workflow/Tasks --slug dup --date 2026-11-18 | tail -n 1)"
-assert "an archived folder takes the slug" '[[ "$archived_dup" = *-dup-2 ]]'
+assert "an archived folder takes the slug" '[[ "$archived_dup" = *-dup-2/work ]]'
 
 headings="$(grep '^## ' "$folder/spec.md" | tr '\n' '|')"
 assert "spec Moves and renames defaults to None" '[ "$(awk "/^## Moves and renames\$/{getline; getline; print; exit}" "$folder/spec.md")" = "None" ]'

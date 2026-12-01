@@ -2,11 +2,11 @@
 # Usage: new-task-folder.sh --vault <abs> --tasks-dir <rel> --slug <slug>
 #          [--date YYYY-MM-DD] [--work-type code|ops|thinking|blog|video|contract] [--repo owner/repo] [--mobile]
 #          [--idea <text>]   (written under ## Goal in spec.md as one line)
-# Prints the absolute task folder path as the last stdout line.
+# Creates <task folder>/task.md and <task folder>/work/{spec,run-log,review,report}.md.
+# Prints the absolute work/ folder path as the last stdout line.
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
-source "$script_dir/lib/herdr.sh"
 source "$script_dir/lib/task-dir.sh"
 templates_dir="$script_dir/../templates"
 fail() { echo "new-task-folder: $1" >&2; exit 1; }
@@ -42,10 +42,9 @@ mkdir -p "$tasks_root"
 
 candidate_slug="$slug"
 attempt=1
-# A slug is taken by a folder of any date, archived or not, or by a live herdr agent: the slug is also the agent name and the branch name.
+# A slug is taken by a folder of any date, archived or not: the slug is also the branch name.
 until [ -z "$(find "$tasks_root" -maxdepth 1 -name "????-??-??-$candidate_slug" -print -quit)" ] \
   && [ -z "$(find "$tasks_root/_archive" -mindepth 2 -maxdepth 2 -name "????-??-??-$candidate_slug" -print -quit 2>/dev/null)" ] \
-  && { [ "${HERDR_ENV:-}" != 1 ] || ! herdr_cmd agent get "$candidate_slug" >/dev/null 2>&1; } \
   && mkdir "$tasks_root/$date_stamp-$candidate_slug" 2>/dev/null; do
   attempt=$((attempt + 1))
   [ "$attempt" -le 999 ] || fail "too many folders for slug: $slug"
@@ -56,17 +55,22 @@ until [ -z "$(find "$tasks_root" -maxdepth 1 -name "????-??-??-$candidate_slug" 
 done
 task_id="$date_stamp-$candidate_slug"
 folder="$tasks_root/$task_id"
+work_folder="$folder/work"
+mkdir "$work_folder"
+page="$HOME/.wstack/pages/$task_id/task.html"
 
 created_at="$(date +%Y-%m-%dT%H:%M:%S%z | sed 's/\([0-9][0-9]\)$/:\1/')"
 for name in spec run-log review report; do
   sed -e "s|{{task_id}}|$task_id|g" -e "s|{{work_type}}|$work_type|g" -e "s|{{repo}}|$repo|g" \
       -e "s|{{mobile}}|$mobile|g" -e "s|{{created_at}}|$created_at|g" \
-      "$templates_dir/$name.md" >"$folder/$name.md"
+      "$templates_dir/$name.md" >"$work_folder/$name.md"
 done
+sed -e "s|{{task_id}}|$task_id|g" -e "s|{{status}}|drafting|g" -e "s|{{work_type}}|$work_type|g" -e "s|{{repo}}|$repo|g" \
+    -e "s|{{page}}|$page|g" "$templates_dir/task.md" >"$folder/task.md"
 if [ -n "$idea" ]; then
   # ENVIRON keeps backslashes and & literal, unlike sed replacement or awk -v
   IDEA_TEXT="${idea//$'\n'/ }" awk '{ print } /^## Goal$/ && !done { print ""; print "Rough idea from launch: " ENVIRON["IDEA_TEXT"]; done = 1 }' \
-    "$folder/spec.md" >"$folder/spec.md.tmp"
-  mv "$folder/spec.md.tmp" "$folder/spec.md"
+    "$work_folder/spec.md" >"$work_folder/spec.md.tmp"
+  mv "$work_folder/spec.md.tmp" "$work_folder/spec.md"
 fi
-echo "$folder"
+echo "$work_folder"

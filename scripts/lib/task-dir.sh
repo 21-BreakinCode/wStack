@@ -22,3 +22,7 @@ task_dir_of() {  # <vault> <tasks_dir> <task_id>: print the folder (top level fi
     done
     exit 1 ) 2>/dev/null
 }
+
+work_dir_of() {  # <task_folder>: print <task_folder>/work, or the folder itself for an old task with no work/
+  if [ -d "$1/work" ]; then printf '%s\n' "$1/work"; else printf '%s\n' "$1"; fi
+}

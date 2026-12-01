@@ -27,8 +27,12 @@ mk_task _archive/2026-11-01-old delivered ""
 printf -- '---\ncontract_file: %s/Services/app/app.contract.yaml\n---\n' "$mark_vault" > "$mark_vault/Tasks/2026-11-10-long/contract-brief.md"
 mkdir -p "$mark_vault/Tasks/2026-11-20-cancelled"
 printf -- '---\ncontract_file: %s/Services/old/old.md\n---\n' "$mark_vault" > "$mark_vault/Tasks/2026-11-20-cancelled/contract-brief.md"
+mkdir -p "$mark_vault/Tasks/2026-11-12-newlayout/work"
+printf -- '---\ntask_id: 2026-11-12-newlayout\nstatus: delivered\n---\n' > "$mark_vault/Tasks/2026-11-12-newlayout/task.md"
+printf -- '---\ntask_id: 2026-11-12-newlayout\nstatus: delivered\nretro_read:\n---\n' > "$mark_vault/Tasks/2026-11-12-newlayout/work/spec.md"
 mark_out="$(bash "$script" --vault "$mark_vault" --tasks-dir Tasks --today 2026-11-30)"
 assert "finished task 20 days old is read" 'jq -e ".[] | select(.task_id==\"2026-11-10-long\") | .state==\"finished\"" <<<"$mark_out" >/dev/null'
+assert "a new-layout delivered task is counted as finished" 'jq -e ".[] | select(.task_id==\"2026-11-12-newlayout\") | .state==\"finished\" and .spec.status==\"delivered\"" <<<"$mark_out" >/dev/null'
 assert "task with retro_read is skipped" '! jq -e ".[] | select(.task_id==\"2026-11-28-read\")" <<<"$mark_out" >/dev/null'
 assert "open task carries state and age_days" 'jq -e ".[] | select(.task_id==\"2026-11-25-open\") | .state==\"open\" and .age_days==5" <<<"$mark_out" >/dev/null'
 assert "cancelled task is finished" 'jq -e ".[] | select(.task_id==\"2026-11-20-cancelled\") | .state==\"finished\"" <<<"$mark_out" >/dev/null'

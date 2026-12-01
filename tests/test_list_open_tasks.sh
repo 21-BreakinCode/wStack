@@ -23,4 +23,9 @@ assert "sorted, tsv" '[ "$(sed -n 1p <<<"$out")" = "$(printf "2026-11-18-b-two\t
 second_line="$(sed -n 2p <<<"$out")"
 assert "second line" '[ "${second_line%%$(printf "\t")*}" = 2026-11-18-c-three ]'
 assert "paused task is listed as open" '[ "$(sed -n 3p <<<"$out" | cut -f1,2)" = "$(printf "2026-11-18-d-four\tpaused")" ]'
+mkdir -p "$vault/T/2026-11-19-oldlayout"
+printf -- '---\ntask_id: 2026-11-19-oldlayout\nstatus: executing\n---\n' > "$vault/T/2026-11-19-oldlayout/spec.md"
+out2="$(bash "$script" --vault "$vault" --tasks-dir T)"
+assert "both are listed" 'grep -q "^2026-11-18-b-two" <<<"$out2" && grep -q "^2026-11-19-oldlayout" <<<"$out2"'
+assert "folder column is the task root, not work/" '[ "$(grep "^2026-11-18-b-two" <<<"$out2" | cut -f4)" = "$vault/T/2026-11-18-b-two" ] && [ "$(grep "^2026-11-19-oldlayout" <<<"$out2" | cut -f4)" = "$vault/T/2026-11-19-oldlayout" ]'
 finish

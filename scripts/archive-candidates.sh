@@ -5,6 +5,7 @@ set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 source "$script_dir/lib/frontmatter.sh"
+source "$script_dir/lib/task-dir.sh"
 
 vault="" tasks_dir=""
 while [ "$#" -gt 0 ]; do
@@ -20,8 +21,9 @@ done
 
 for folder in "$vault/$tasks_dir"/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-*/; do
   folder="${folder%/}"
-  [ -f "$folder/spec.md" ] || continue
-  case "$(fm_get "$folder/spec.md" status)" in delivered|cancelled) ;; *) continue ;; esac
-  [ -n "$(fm_get "$folder/spec.md" retro_read)" ] || continue
+  work_dir="$(work_dir_of "$folder")"
+  [ -f "$work_dir/spec.md" ] || continue
+  case "$(fm_get "$work_dir/spec.md" status)" in delivered|cancelled) ;; *) continue ;; esac
+  [ -n "$(fm_get "$work_dir/spec.md" retro_read)" ] || continue
   basename "$folder"
 done | sort

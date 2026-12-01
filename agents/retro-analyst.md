@@ -11,7 +11,7 @@ You analyze the finished wStack tasks that no retro read yet. Your job is to fin
 
 The dispatch prompt gives you a JSON file. It holds one object per task: `task_id`, `folder`, and the frontmatter of `spec`, `run_log`, `review`, and `report`. It also holds `state`, `age_days`, `facts_file`, `has_retro_note`, and `transcript_stats`. Read the file with `jq`.
 
-The JSON has no step text. For each task, read `<folder>/run-log.md`. The lines under `## Steps` look like `- <ISO time> <step|retry|stop|pause> <text>`. Also read `<folder>/review.md` under `## Findings` when `review.blocking_findings` is not `0`.
+`folder` is the folder that holds the task files. A new task keeps them in its `work/` folder. An old task keeps them at the top level. The JSON has no step text. For each task, read `<folder>/run-log.md`. The lines under `## Steps` look like `- <ISO time> <step|retry|stop|pause> <text>`. Also read `<folder>/review.md` under `## Findings` when `review.blocking_findings` is not `0`.
 
 `transcript_stats` is `null` or an object. The object has these fields. `tool_calls` is a map by tool name. `tool_errors` counts failed tool results. `top_bash` is a list of `{command, count}`. The other fields are `sessions`, `found`, `compactions`, `user_turns`, `started_at`, `ended_at`, and `subagent_tool_calls`.
 

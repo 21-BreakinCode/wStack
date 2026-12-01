@@ -66,4 +66,14 @@ cp "$fixture" "$work_dir/failcase/spec.md"
 rc=0; (PATH="$work_dir/failbin:$PATH"; fm_set "$work_dir/failcase/spec.md" status executing) 2>/dev/null || rc=$?
 assert "failed fm_set returns non-zero" '[ "$rc" != "0" ]'
 assert "failed fm_set leaves no temp file" '[ "$(ls "$work_dir/failcase")" = "spec.md" ]'
+# status mirror: a work/spec.md status also lands in the task.md next to work/
+mkdir -p "$work_dir/mirror/work" "$work_dir/old"
+cp "$fixture" "$work_dir/mirror/work/spec.md"; printf -- '---\ntask_id: m\nstatus: drafting\n---\n' > "$work_dir/mirror/task.md"
+bash "$repo_root/scripts/frontmatter-set.sh" "$work_dir/mirror/work/spec.md" status executing
+assert "status set on work/spec.md mirrors to task.md" '[ "$(fm_get "$work_dir/mirror/task.md" status)" = executing ]'
+cp "$fixture" "$work_dir/old/spec.md"
+bash "$repo_root/scripts/frontmatter-set.sh" "$work_dir/old/spec.md" status executing
+assert "status set on an old-layout spec.md does not create task.md" '[ ! -e "$work_dir/old/task.md" ] && [ ! -e "$work_dir/task.md" ]'
+rc=0; bash "$repo_root/scripts/frontmatter-set.sh" "$work_dir/old/spec.md" status in-review || rc=$?
+assert "in-review is a valid status" '[ "$rc" = 0 ]'
 finish

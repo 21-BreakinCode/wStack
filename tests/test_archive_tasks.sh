@@ -20,6 +20,14 @@ make_vault() {  # <name> <alwaysUpdateLinks>
   echo "$work_dir/$1"
 }
 
+vault_new="$(make_vault vnew true)"
+mkdir -p "$vault_new/Tasks/2026-11-20-n/work"
+printf -- '---\ntask_id: 2026-11-20-n\nstatus: delivered\n---\n' > "$vault_new/Tasks/2026-11-20-n/task.md"
+printf -- '---\ntask_id: 2026-11-20-n\nstatus: delivered\nretro_read: 2026-W48\n---\n' > "$vault_new/Tasks/2026-11-20-n/work/spec.md"
+assert "candidates: a new-layout delivered task is listed" '[ "$(bash "$repo/scripts/archive-candidates.sh" --vault "$vault_new" --tasks-dir Tasks)" = "2026-11-20-n" ]'
+out_new="$(FAKE_VAULT="$vault_new" python3 "$archive" --vault "$vault_new" --tasks-dir Tasks --week 2026-W48 2026-11-20-n 2>&1)"
+assert "a new-layout delivered task is archived" 'grep -q "^moved 2026-11-20-n -> " <<<"$out_new" && [ -f "$vault_new/Tasks/_archive/2026-W48/2026-11-20-n/work/spec.md" ] && [ -f "$vault_new/Tasks/_archive/2026-W48/2026-11-20-n/task.md" ] && [ ! -e "$vault_new/Tasks/2026-11-20-n" ]'
+
 vault="$(make_vault v1 true)"
 make_task "$vault" 2026-11-20-a delivered 2026-W48 review.html decisions.draft/0001-x.md
 make_task "$vault" 2026-11-20-b delivered 2026-W48 fail-me.md

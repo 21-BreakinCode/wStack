@@ -18,8 +18,12 @@ fi
 
 if [ "$key" = status ]; then
   case "$value" in
-    drafting|awaiting-approval|executing|waiting-user|verifying|awaiting-deliver-approval|awaiting-ship|delivered|cancelled|paused) ;;
+    drafting|awaiting-approval|executing|waiting-user|verifying|awaiting-deliver-approval|awaiting-ship|in-review|delivered|cancelled|paused) ;;
     *) echo "invalid status: $value" >&2; exit 1 ;;
   esac
 fi
 fm_set "$file" "$key" "$value"
+if [ "$key" = status ] && [ "$(basename "$file")" = spec.md ] && [ "$(basename "$(dirname "$file")")" = work ]; then
+  task_md="$(dirname "$file")/../task.md"
+  [ ! -f "$task_md" ] || fm_set "$task_md" status "$value"
+fi

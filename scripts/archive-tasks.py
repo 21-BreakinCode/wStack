@@ -123,9 +123,10 @@ def split_report(vault, task_id, reason, old_folder, dest_folder):
 def archive_task(vault, tasks_dir, week, task_id):
     """Return (message, stop). stop is True when the run must stop: the task can sit in two folders, or the moves were stopped."""
     task_folder = os.path.join(vault, tasks_dir, task_id)
-    spec_path = os.path.join(task_folder, "spec.md")
+    work_folder = os.path.join(task_folder, "work")
+    spec_path = os.path.join(work_folder if os.path.isdir(work_folder) else task_folder, "spec.md")  # old tasks have no work/
     if not os.path.isfile(spec_path):
-        return "not moved %s: no spec.md at the top level of %s" % (task_id, tasks_dir), False
+        return "not moved %s: no spec.md in %s or its work/" % (task_id, tasks_dir), False
     status = read_status(spec_path)
     if status not in FINISHED_STATUSES:
         return "not moved %s: status %s" % (task_id, status or "missing"), False

@@ -7,6 +7,7 @@ set -euo pipefail
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 source "$script_dir/lib/frontmatter.sh"
 source "$script_dir/lib/transcripts.sh"
+source "$script_dir/lib/task-dir.sh"
 fail() { echo "collect-week: $1" >&2; exit 1; }
 
 vault="" tasks_dir="" today="$(date +%Y-%m-%d)"
@@ -35,34 +36,35 @@ for folder in "$vault/$tasks_dir"/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-*/;
   [ -d "$folder" ] || continue
   folder="${folder%/}"
   task_id="$(basename "$folder")"
+  work_dir="$(work_dir_of "$folder")"
   task_date="${task_id:0:10}"
-  [ -z "$(fm_get "$folder/spec.md" retro_read 2>/dev/null)" ] || continue
+  [ -z "$(fm_get "$work_dir/spec.md" retro_read 2>/dev/null)" ] || continue
   state=open
-  case "$(fm_get "$folder/spec.md" status 2>/dev/null)" in delivered|cancelled) state=finished ;; esac
+  case "$(fm_get "$work_dir/spec.md" status 2>/dev/null)" in delivered|cancelled) state=finished ;; esac
   age_days="$(( (today_epoch - $(day_epoch "$task_date")) / 86400 ))"
   facts_file=null
-  contract_file="$(fm_get "$folder/contract-brief.md" contract_file 2>/dev/null || true)"
+  contract_file="$(fm_get "$work_dir/contract-brief.md" contract_file 2>/dev/null || true)"
   contract_stem="${contract_file%.contract.yaml}"
   contract_stem="${contract_stem%.md}"  # task folders from before the YAML contract name <app>.md
   [ -z "$contract_file" ] || facts_file="$(jq -n --arg file "$contract_stem.facts.md" '$file')"
   has_retro_note=false
-  [ -f "$folder/retro-note.md" ] && has_retro_note=true
+  [ -f "$work_dir/retro-note.md" ] && has_retro_note=true
   transcript_stats=null
   session_ids=()
   while IFS= read -r session_id; do
     session_id_ok "$session_id" && session_ids+=("$session_id")
-  done < <(frontmatter_or_empty "$folder/spec.md" | jq -r '.session_ids[]? // empty')
+  done < <(frontmatter_or_empty "$work_dir/spec.md" | jq -r '.session_ids[]? // empty')
   if [ "${#session_ids[@]}" -gt 0 ]; then
     transcript_stats="$(bash "$script_dir/transcript-stats.sh" "${session_ids[@]}")" || {
       echo "collect-week: transcript stats failed for $task_id" >&2
       transcript_stats=null
     }
   fi
-  jq -n --arg task_id "$task_id" --arg folder "$folder" --arg state "$state" --argjson age_days "$age_days" --argjson facts_file "$facts_file" \
-    --argjson spec "$(frontmatter_or_empty "$folder/spec.md")" \
-    --argjson run_log "$(frontmatter_or_empty "$folder/run-log.md")" \
-    --argjson review "$(frontmatter_or_empty "$folder/review.md")" \
-    --argjson report "$(frontmatter_or_empty "$folder/report.md")" \
+  jq -n --arg task_id "$task_id" --arg folder "$work_dir" --arg state "$state" --argjson age_days "$age_days" --argjson facts_file "$facts_file" \
+    --argjson spec "$(frontmatter_or_empty "$work_dir/spec.md")" \
+    --argjson run_log "$(frontmatter_or_empty "$work_dir/run-log.md")" \
+    --argjson review "$(frontmatter_or_empty "$work_dir/review.md")" \
+    --argjson report "$(frontmatter_or_empty "$work_dir/report.md")" \
     --argjson has_retro_note "$has_retro_note" \
     --argjson transcript_stats "$transcript_stats" \
     '{task_id: $task_id, folder: $folder, spec: $spec, run_log: $run_log, review: $review, report: $report,
