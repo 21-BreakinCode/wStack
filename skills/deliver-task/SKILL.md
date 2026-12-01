@@ -6,7 +6,7 @@ user-invocable: false
 
 # Deliver
 
-Goal: ship every target in the spec, write `report.md`, and close the task. Done when `status` is `delivered`, or when the task waits for the user's approval of a non-undoable target.
+Goal: ship every target in the spec, write `report.md`, and close the task. Done when `status` is `delivered` or `in-review`, or when the task waits for the user's approval of a non-undoable target.
 
 Set `$task_dir`, `$vault`, and `$scripts` as in the start-task skill. Change every frontmatter field with `frontmatter-set.sh`. Read the spec, `review.md`, and `run-log.md` first.
 
@@ -27,7 +27,6 @@ Read `## Deliver targets` in the spec. Match each line to a row of this table. T
 | Work type | Target | Who sees it | Undo | Approval |
 |---|---|---|---|---|
 | code | open a pull request | your team | yes | no |
-| code | merge | your team and the default branch | treated as no | ship ask |
 | code | deploy | users of the environment | no | yes |
 | thinking, ops | new Obsidian note | only you | yes | no |
 | blog | draft on the blog platform | only you | yes | no |
@@ -36,7 +35,7 @@ Read `## Deliver targets` in the spec. Match each line to a row of this table. T
 | video | rendered file in a folder | only you | yes | no |
 | video | upload to a platform | viewers | no | yes |
 
-A target with `yes` or `ship ask` in the Approval column needs approval. A target in the spec's `## Non-undoable steps` needs approval too. The user approved the spec, so the pull request target needs no new approval, and that covers the push of `<task branch>`.
+A target with `yes` in the Approval column needs approval. A target in the spec's `## Non-undoable steps` needs approval too. The user approved the spec, so the pull request target needs no new approval, and that covers the push of `<task branch>`.
 
 A remaining target is a target in the spec's `## Deliver targets`, by its Target name, that has no item with the same `target` value in the `targets` list of `report.md`. Ship only remaining targets. A stop item gives only the reason of a stop. It never decides which targets remain.
 
@@ -145,8 +144,8 @@ If no remaining target needs approval, go to "Finish".
 
 If `ship_approved_at` in `report.md` is set, the user picked Deliver on the ship ask of the review page. Then every target counts as approved. Skip steps 0 to 5, and run each remaining target as "Yes" in "After the user answers" says. Only the user's Deliver sets `ship_approved_at`. Without it, steps 0 to 5 run as below, also after a Deliver that Claude picked in sleep mode.
 
-0. If the mode shows `away: on`, dispatch the `wstack:risk-judge` agent for each of these targets. Give it the target's command, `workspace_cwd`, and the task id. For the merge target, give the judge every command of the target before the merge runs. The first command is the merge. If `r2_bucket` is set, the second command is the evidence delete of "Merge" step 3. If each command gets a `proceed` line, the merge target ships. Otherwise the whole target is a stop, and none of its commands runs. A `proceed` line stands in for the user's yes. Ship that target as "After the user answers" does for a yes, and name the judgment in the report. A `hold` or `stop` line is a stop for the user: go on with steps 1 to 5 for that target.
-1. Write the short report in your reply: each remaining target that needs approval, what it does, and how to undo it, or that it cannot be undone. For a merge, name the pull request and say that other people can see a merge before a revert. If `r2_bucket` is set and `bash "$scripts/repo-is-local-only.sh" "<repo>" "<local_evidence_only_repos>"` exits 1, also say that a yes to the merge deletes `evidence/<task_id>/` in `<r2_bucket>` after the merge.
+0. If the mode shows `away: on`, dispatch the `wstack:risk-judge` agent for each of these targets. Give it the target's command, `workspace_cwd`, and the task id. If it returns a `proceed` line, the target ships. A `proceed` line stands in for the user's yes. Ship that target as "After the user answers" does for a yes, and name the judgment in the report. A `hold` or `stop` line is a stop for the user: go on with steps 1 to 5 for that target.
+1. Write the short report in your reply: each remaining target that needs approval, what it does, and how to undo it, or that it cannot be undone.
 2. Run `bash "$scripts/frontmatter-set.sh" "$task_dir/report.md" approval_needed true`.
 3. Write a `stop` line in `run-log.md`. Append one stop item for each of these targets, with `"stage":"deliver"`, its `"target"`, and the reason `<target> needs approval`, as "Stop items" in the start-task skill says.
 4. Set `status` to `awaiting-deliver-approval` in `spec.md`.
@@ -158,13 +157,6 @@ This rule runs the same way in the same session and in a resumed task. If `statu
 
 - No: keep `status` as `awaiting-deliver-approval`. Ask what to change. If the user wants to drop the target, remove it from the spec's `## Deliver targets` first. A dropped target does not remain. Then go on as in "When no target remains". If the user wants a change to the work, write a `step` line in `run-log.md` with the change. Set `result` in `review.md` to empty and `status` to `executing`. Make the change as "An edit after the last review" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/verify.md` says. That rule clears `ship_approved_at`. Set `status` to `verifying` before you run the Order of Verify again, so the task stops at a new ship ask.
 - Yes: set `approved_at` in `report.md` to `date -u +%Y-%m-%dT%H:%M:%SZ`. Run the target.
-
-### Merge
-
-1. Find the pull request number with `gh pr list --head <task branch> --state open --json number,url`.
-2. Run `gh pr merge <number> --merge`. Always use `--merge`. Never squash.
-3. If the merge works and `r2_bucket` is not empty, delete the evidence in R2: `bash "$scripts/evidence-delete.sh" --task-id <task_id> --bucket "<r2_bucket>" --repo "<repo>" --local-only-repos "<local_evidence_only_repos>" --pr <number>`. The script skips a listed repository (exit 0, `skipped:` line). It refuses unless the pull request state is `MERGED` (exit 1). The merge question, or the reply of the ship stop, named this delete, so the yes to the merge covers it. The guard still asks before the merge and before the delete.
-4. Record the target: `{"target":"merge","url":"<pull request url>","undo":"gh pr revert <number>, other people can see the merge first"}`.
 
 ### Other targets
 
@@ -199,7 +191,7 @@ After each target, look for a remaining target. Ship a remaining target that nee
    - `## Tool and guard friction`: prompts, guard asks, failed commands, and waits.
    - `## Surprises`: anything else the next task needs to know.
    - `## Fact candidates`: a habit or rule of the user on this project that you learned in this task, with the reason. The weekly retro asks the user about each one.
-7. Set `status` to `delivered` in `spec.md`.
+7. Set `status` to `delivered` in `spec.md`, unless Deliver opened a pull request: the `targets` list of `report.md` holds an `open a pull request` item. Then set `pr` to its number and `shipped_head` to the output of `git -C "$workspace_cwd" rev-parse HEAD`, run after the push, in `$task_root/task.md`, and set `status` to `in-review` in `spec.md` instead. `$task_root` is the parent of `$task_dir`.
 8. Tell the user what shipped and how to undo it. Then give the parts of `## Where` in `report.md`: the file tree, the line for each repository that did not change, the open commands, and the reading order. If `sleep-decisions.md` in `$task_dir` has rows, list every row, high impact first, then medium, then low. Each row is an answer that Claude gave for the user. Ask nothing.
 9. If this session entered the task worktree with `EnterWorktree`, call `ExitWorktree` with `action: "keep"`. The worktree stays on disk.
 

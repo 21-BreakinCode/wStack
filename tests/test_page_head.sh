@@ -125,7 +125,7 @@ render_ok "review head with a blocking finding" blocked "$work_dir/blocked.md"
 ship="$(bash "$head_script" ship "$work_dir/base")"
 assert "ship panel header" '[[ "$ship" == *"## Ship"* ]] && [[ "$ship" == *"| Step | Who sees it | Undo |"* ]]'
 assert "ship row for the pull request" '[[ "$ship" == *"| open a pull request | your team | yes |"* ]]'
-assert "ship row for merge" '[[ "$ship" == *"| merge | your team and the default branch | no |"* ]]'
+assert "ship table has no merge row" '[[ "$ship" != *"| merge |"* ]]'
 assert "ship panel lists the non-undoable step that matched no target" '[[ "$ship" == *"- send the announcement mail"* ]] && [[ "$ship" != *"- Deploy to the demo environment"* ]]'
 assert "ship panel has the exact ask" '[[ "$ship" == *"Ship this task?"* ]] && [ "$(grep -cxF "* Deliver | run every target in the table" <<<"$ship")" -eq 1 ]'
 ship_question="$(bash "$head_script" question ship "$work_dir/base")"

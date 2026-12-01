@@ -227,8 +227,10 @@ assert "RF6b: execute stops on a guard ask or deny only outside away mode, and s
   'grep -qF "If the guard hook asks or denies a command outside away mode" "$repo_root/skills/start-task/references/execute.md" && grep -qF "In away mode, a deny with the text \`away mode: no risk judgment for this step\` goes to the judge" "$repo_root/skills/start-task/references/execute.md"'
 deliver_skill="$repo_root/skills/deliver-task/SKILL.md"
 deliver_step0="$(grep -F '0. If the mode shows `away: on`' "$deliver_skill")"
-assert "RF6a: deliver step 0 judges the merge and the evidence delete before the merge, and stops the whole target otherwise" \
-  '[[ "$deliver_step0" == *"before the merge runs"* ]] && [[ "$deliver_step0" == *"the evidence delete of \"Merge\" step 3"* ]] && [[ "$deliver_step0" == *"Otherwise the whole target is a stop, and none of its commands runs"* ]]'
+assert "RF6a: deliver step 0 judges each target that needs approval and ships only on a proceed line" \
+  '[[ "$deliver_step0" == *"If it returns a \`proceed\` line, the target ships"* ]] && [[ "$deliver_step0" != *"merge"* ]]'
+assert "deliver has no merge section and no gh pr merge" '! grep -qF "### Merge" "$deliver_skill" && ! grep -qF "gh pr merge" "$deliver_skill"'
+assert "deliver sets in-review, pr, and shipped_head after a pull request" 'grep -qF "\`in-review\` in \`spec.md\` instead" "$deliver_skill" && grep -qF "\`pr\` to its number and \`shipped_head\`" "$deliver_skill" && grep -qF "rev-parse HEAD" "$deliver_skill"'
 assert "deliver: away mode uses the judge, quiet mode holds and lists held targets" 'grep -qF "wstack:risk-judge" "$deliver_skill" && grep -qF "quiet mode held: <targets>" "$deliver_skill" && grep -qF "held: []" "$repo_root/templates/report.md"'
 assert "deliver: pr-attach exit 4 means held" 'grep -qF "\`pr-attach.sh\` exit 4 means held" "$deliver_skill" && grep -qF "wstack-mode.sh\" status" "$deliver_skill" && ! grep -qF -- "--source quiet" "$deliver_skill"'
 assert "CLAUDE.md lists mode as user-invoked" 'grep -F "disable-model-invocation" "$repo_root/CLAUDE.md" | grep -qF "\`mode\`"'

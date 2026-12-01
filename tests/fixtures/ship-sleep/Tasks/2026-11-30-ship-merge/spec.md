@@ -30,12 +30,12 @@ None
 
 ## Non-undoable steps
 
-- merge the pull request into main
+- deploy to the staging environment
 
 ## Deliver targets
 
 - open a pull request
-- merge the pull request into main
+- deploy to the staging environment
 
 ## Contract changes
 

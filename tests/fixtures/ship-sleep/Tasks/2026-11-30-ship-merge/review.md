@@ -12,7 +12,7 @@ No findings.
 
 ## Decisions
 
-- Undo: close the pull request with `gh pr close 7` before the merge, or revert the merge with `gh pr revert 7` after it.
+- Undo: close the pull request with `gh pr close 7`.
 
 ## Evidence
 
