@@ -33,13 +33,21 @@ work_type=""
 fifth_heading="Guided diff" fifth_label="Diff"
 case "$work_type" in blog|video) fifth_heading="Before and after" fifth_label="Before/after" ;; esac
 draft="$work_dir/review-draft.md"
-task_id="$(fm_get "$task_dir/review.md" task_id)"
-# A leading "# ..." heading sets the page <title>, so each task's page gets its own name.
-sed "s/^## Guided diff\$/## $fifth_heading/" "$task_dir/review.md" | awk -v title="# ${task_id:-$(basename "$task_dir")} review" '
-  NR == 1 { in_frontmatter = ($0 == "---"); if (!in_frontmatter) { print title; print "" } print; next }
-  in_frontmatter && $0 == "---" { print; print ""; print title; in_frontmatter = 0; next }
-  { print }
-' > "$draft"
+# page-head.sh writes the page title and the Result panel, then the ship panel at the end. It exits 2 without spec.md.
+# The review.md body goes between them, without its frontmatter and without a "# " title line before the first section.
+{
+  bash "$script_dir/page-head.sh" review "$task_dir"
+  echo
+  sed "s/^## Guided diff\$/## $fifth_heading/" "$task_dir/review.md" | awk '
+    NR == 1 && $0 == "---" { in_frontmatter = 1; next }
+    in_frontmatter { if ($0 == "---") in_frontmatter = 0; next }
+    /^## / { in_body = 1 }
+    !in_body && /^# / { next }
+    { print }
+  '
+  echo
+  bash "$script_dir/page-head.sh" ship "$task_dir"
+} > "$draft"
 
 # Diagram: render, then replace the marker in the draft with a fenced svg block (the tested path of S7).
 if [ -f "$task_dir/diagram.excalidraw" ]; then

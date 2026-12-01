@@ -6,7 +6,7 @@ user-invocable: false
 
 # Review page
 
-Build `review.html` in `$HOME/.wstack/pages/<task_id>/` from `review.md` and a diagram.
+Build `review.html` in `$HOME/.wstack/pages/<task_id>/` from `review.md` and a diagram. The build script puts the Result panel first and the ship ask "Ship this task?" last. `page-head.sh` writes both from `review.md` and `spec.md`, so never write them into `review.md`.
 
 Set `$task_dir` to the task folder and `$work_dir` to `/tmp/wstack-evidence/<task_id>/page/`. Run `mkdir -p "$work_dir"`. The evidence upload and the pull request take only the top-level files of the evidence folder, so the build files in `page/` stay out of both.
 

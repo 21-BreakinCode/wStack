@@ -25,5 +25,6 @@
 .wstack-nav a:hover { text-decoration: underline; }
 @media (max-width: 420px) { .wstack-nav a { font-size: 14px; padding: 0 4px; } }
 h2[id] { scroll-margin-top: 100px; }
-/* The toolbar (Theme, Mode, Reply) sits at top: 12px in the nav's corner. Move it below the nav so nothing covers Reply. */
-body .am-toolbar { top: 56px; }
+/* The toolbar starts at the top of the page, under the nav. Move it below the nav.
+   html[data-theme] outranks the Gate phone rule, which sets top: 0. Gate keeps Reply in its bottom bar on a phone. */
+html[data-theme] body .am-toolbar { top: 56px; }

@@ -54,6 +54,11 @@ assert "broken diagram writes no page" '[ ! -e "$(page_for broken)" ]'
 missing_page_exit=0
 bash "$build" --task-dir "$work_root/broken/vault task" --work-dir "$work_root/broken/work" >/dev/null 2>&1 || missing_page_exit=$?
 assert "missing --page exits 2" '[ "$missing_page_exit" -eq 2 ]'
+make_task nospec code no
+rm "$work_root/nospec/vault task/spec.md"
+nospec_exit=0
+bash "$build" --task-dir "$work_root/nospec/vault task" --work-dir "$work_root/nospec/work" --page "$(page_for nospec)" >/dev/null 2>&1 || nospec_exit=$?
+assert "missing spec.md exits 2, because the ship panel reads its targets" '[ "$nospec_exit" -eq 2 ] && [ ! -e "$(page_for nospec)" ]'
 
 amjs="${WSTACK_AMJS:-}"
 if [ -z "$amjs" ]; then
@@ -77,12 +82,12 @@ if curl -fs -m 20 -r 0-0 -o /dev/null "https://cdn.jsdelivr.net/npm/@excalidraw/
   assert "task folder has no review.html" '[ ! -e "$task/review.html" ]'
   order_ok=true
   previous=0
-  for heading in Findings Decisions Evidence Diagram "Guided diff"; do
-    current="$(line_of "$page" "<h2[^>]*>$heading")"
+  for heading in Result Findings Decisions Evidence Diagram "Guided diff" Ship; do
+    current="$(line_of "$page" "<h2[^>]*>$heading" || true)"
     if [ -z "$current" ] || [ "$current" -le "$previous" ]; then order_ok=false; fi
     previous="${current:-0}"
   done
-  assert "five sections appear in order" '$order_ok'
+  assert "Result, the five sections, and Ship appear in order" '$order_ok'
   assert "css has position: sticky for the navbar" 'grep -q "position: sticky" "$page"'
   assert "navbar links to the sections" 'grep -q "<nav class=\"wstack-nav\"" "$page" && grep -q "href=\"#guided-diff\"" "$page"'
   assert "diagram section holds an inline svg" '[ "$(line_of "$page" "<svg style=\"width:100%")" -gt "$(line_of "$page" "<h2[^>]*>Diagram")" ] && [ "$(line_of "$page" "<svg style=\"width:100%")" -lt "$(line_of "$page" "<h2[^>]*>Guided diff")" ]'
@@ -129,4 +134,10 @@ assert "offline diagram still builds with exit 0" '[ "$offline_exit" -eq 0 ] && 
 assert "offline diagram section says it was not rendered" 'grep -q "Diagram not rendered:" "$offline_page"'
 assert "offline diagram prints a warning" '[[ "$offline_output" == *"warning: diagram not rendered"* ]]'
 assert "page title names the task" 'grep -q "<title>2026-01-01-sample review</title>" "$offline_page"'
+assert "page has the ship ask" 'grep -qF "Ship this task?" "$offline_page"'
+assert "a passing review says Ready to deliver" 'grep -qF "Ready to deliver" "$offline_page"'
+nav_anchors="$(grep -o '<nav class="wstack-nav".*</nav>' "$offline_page" | grep -o 'href="#[^"]*"' | sed -e 's/^href="#//' -e 's/"$//')"
+nav_targets_missing=0
+for anchor in $nav_anchors; do grep -qF "id=\"$anchor\"" "$offline_page" || nav_targets_missing=$((nav_targets_missing + 1)); done
+assert "each of the five nav links reaches a heading id" '[ "$(wc -w <<<"$nav_anchors" | tr -d " ")" -eq 5 ] && [ "$nav_targets_missing" -eq 0 ]'
 finish
