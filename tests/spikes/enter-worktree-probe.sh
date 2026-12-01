@@ -16,13 +16,16 @@ make_repo "$B"
 git -C "$A" worktree add -q -b probe "$TMP/wt-a"
 git -C "$B" worktree add -q -b probe "$TMP/wt-b"
 
+# timeout is GNU coreutils: absent from stock macOS, so run without it there.
+with_timeout() { if command -v timeout >/dev/null 2>&1; then timeout 240 "$@"; else "$@"; fi; }
+
 LOAD="First call ToolSearch with query select:EnterWorktree,ExitWorktree. "
 run_case() {
   local n="$1" prompt="$2" out result
-  out="$( cd "$A" && env -u HERDR_ENV -u HERDR_WORKSPACE_ID -u HERDR_TAB_ID -u HERDR_PANE_ID \
-    timeout 240 claude -p --permission-mode bypassPermissions --output-format text "$LOAD$prompt" 2>&1 )" || true
+  out="$( cd "$A" && with_timeout env -u HERDR_ENV -u HERDR_WORKSPACE_ID -u HERDR_TAB_ID -u HERDR_PANE_ID \
+    claude -p --permission-mode bypassPermissions --output-format text "$LOAD$prompt" 2>&1 )" || true
   result="$(printf '%s\n' "$out" | grep 'RESULT:' | tail -1 || true)"
-  if [ -z "$result" ]; then result="RESULT: TIMEOUT or no RESULT line"; fi
+  if [ -z "$result" ]; then result="RESULT: no RESULT line"; fi
   printf 'case %s: %s\n' "$n" "$result"
 }
 
