@@ -5,7 +5,7 @@
 # for a contract task with a repository, the repository; else the current folder.
 # A code task worktree starts at a fresh fetch of origin/HEAD (the remote default branch), never at the checkout's
 # HEAD. Its branch is <email local part>/<ticket key>/<slug> when the Goal names a ticket key, else wstack/<slug>.
-# The branch name goes to task_branch in spec.md.
+# The branch name goes to task_branch in spec.md and to branch in task.md.
 # A repository must have wStack.yaml (from /wstack:init-service). device: mobile in it sets mobile in spec.md (the phone link).
 # Exit codes:
 #   1 bad input
@@ -79,6 +79,8 @@ if [ "$work_type" = code ] && [ -n "$repo_path" ]; then
     base_ref="$default_ref"
   fi
   fm_set "$task_dir/spec.md" task_branch "$task_branch"
+  task_md="$(task_root_of "$task_dir")/task.md"
+  [ ! -f "$task_md" ] || fm_set "$task_md" branch "$task_branch"
 fi
 session_cwd="$PWD"
 if [ -n "$repo_path" ] && { [ "$work_type" = code ] || [ "$work_type" = contract ]; }; then session_cwd="$repo_path"; fi

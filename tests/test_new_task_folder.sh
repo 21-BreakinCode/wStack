@@ -73,6 +73,10 @@ assert "newline becomes space" '[ "$(goal_line_after_blank "$multi_folder")" = "
 
 plain_folder="$(bash "$script" --vault "$vault" --tasks-dir Workflow/Tasks --slug idea-none --date 2026-11-18 | tail -n 1)"
 empty_folder="$(bash "$script" --vault "$vault" --tasks-dir Workflow/Tasks --slug idea-empty --date 2026-11-18 --idea '' | tail -n 1)"
+assert "task.md goal line is the idea" 'grep -qxF "Goal: 修 login 逾時!" "${idea_folder%/work}/task.md"'
+assert "task.md goal line keeps special chars literal" 'grep -qxF "Goal: $nasty_idea" "${nasty_folder%/work}/task.md"'
+assert "task.md goal line is the first idea line" 'grep -qxF "Goal: line one" "${multi_folder%/work}/task.md"'
+assert "no idea: task.md goal line points at spec.md" 'grep -qxF "Goal: see work/spec.md." "${plain_folder%/work}/task.md" && grep -qxF "Goal: see work/spec.md." "${empty_folder%/work}/task.md"'
 assert "no idea: Goal empty" '! grep -q "Rough idea" "$plain_folder/spec.md" && [ "$(sed -n "/^## Goal$/,/^## Scope$/p" "$plain_folder/spec.md" | wc -l | tr -d " ")" = "3" ]'
 assert "empty idea equals no idea" 'diff <(sed "/^created_at:/d;/^task_id:/d" "$plain_folder/spec.md") <(sed "/^created_at:/d;/^task_id:/d" "$empty_folder/spec.md") >/dev/null'
 

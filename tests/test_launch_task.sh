@@ -30,6 +30,7 @@ code_worktree="$work_dir/wt/real repo/wstack-fix-login"
 assert "code task: worktree made at the herdr root" '[ "$rc" = 0 ] && [ -e "$code_worktree/.git" ] && [ "$(fm_get "$code_dir/spec.md" workspace_cwd)" = "$code_worktree" ]'
 assert "code task: last line is workspace_cwd" '[ "$(tail -n 1 <<<"$out")" = "$code_worktree" ]'
 assert "code task: the worktree is on wstack/fix-login" '[ "$(git -C "$code_worktree" symbolic-ref --short HEAD)" = wstack/fix-login ]'
+assert "code task: task.md gets the branch" '[ "$(fm_get "${code_dir%/work}/task.md" branch)" = wstack/fix-login ]'
 assert "code task: the main checkout stays on main" '[ "$(git -C "$real_repo" symbolic-ref --short HEAD)" = main ]'
 rc=0; (cd "$outside_dir" && bash "$script" --task-dir "$code_dir" --repo-path "$real_repo" >/dev/null 2>&1) || rc=$?
 assert "code task: a second launch reuses the worktree" '[ "$rc" = 0 ] && [ "$(fm_get "$code_dir/spec.md" workspace_cwd)" = "$code_worktree" ]'
@@ -62,6 +63,7 @@ assert "single quotes and a trailing comment resolve" '[[ "$cwd_quoted" == "$wor
 ops_dir="$(new_task check-logs ops)"
 rc=0; out="$(cd "$outside_dir" && bash "$script" --task-dir "$ops_dir")" || rc=$?
 assert "ops task: workspace_cwd is the current folder" '[ "$rc" = 0 ] && [ "$(fm_get "$ops_dir/spec.md" workspace_cwd)" = "$outside_dir" ] && [ "$(tail -n 1 <<<"$out")" = "$outside_dir" ]'
+assert "ops task: task.md has no branch" '[ -z "$(fm_get "${ops_dir%/work}/task.md" branch)" ]'
 contract_dir="$(new_task set-contract contract)"
 rc=0; (cd "$outside_dir" && bash "$script" --task-dir "$contract_dir" --repo-path "$real_repo" >/dev/null) || rc=$?
 assert "contract task: workspace_cwd is the repository" '[ "$rc" = 0 ] && [ "$(fm_get "$contract_dir/spec.md" workspace_cwd)" = "$real_repo" ]'

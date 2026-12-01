@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Usage: new-task-folder.sh --vault <abs> --tasks-dir <rel> --slug <slug>
 #          [--date YYYY-MM-DD] [--work-type code|ops|thinking|blog|video|contract] [--repo owner/repo] [--mobile]
-#          [--idea <text>]   (written under ## Goal in spec.md as one line)
+#          [--idea <text>]   (written under ## Goal in spec.md as one line, and its first line as the Goal line of task.md)
 # Creates <task folder>/task.md and <task folder>/work/{spec,run-log,review,report}.md.
 # Prints the absolute work/ folder path as the last stdout line.
 set -euo pipefail
@@ -66,7 +66,8 @@ for name in spec run-log review report; do
       "$templates_dir/$name.md" >"$work_folder/$name.md"
 done
 sed -e "s|{{task_id}}|$task_id|g" -e "s|{{status}}|drafting|g" -e "s|{{work_type}}|$work_type|g" -e "s|{{repo}}|$repo|g" \
-    -e "s|{{page}}|$page|g" "$templates_dir/task.md" >"$folder/task.md"
+    -e "s|{{page}}|$page|g" "$templates_dir/task.md" \
+  | GOAL="${idea%%$'\n'*}" awk '/^Goal: / && ENVIRON["GOAL"] != "" { $0 = "Goal: " ENVIRON["GOAL"] } { print }' >"$folder/task.md"
 if [ -n "$idea" ]; then
   # ENVIRON keeps backslashes and & literal, unlike sed replacement or awk -v
   IDEA_TEXT="${idea//$'\n'/ }" awk '{ print } /^## Goal$/ && !done { print ""; print "Rough idea from launch: " ENVIRON["IDEA_TEXT"]; done = 1 }' \
