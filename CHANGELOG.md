@@ -2,7 +2,10 @@
 
 ## 0.16.0 - 2026-12-01
 
-PHONE_LINK_BULLETS
+- **feat:** `/wstack:phone-link [page]` prints a phone link for a wStack page. With no page, it takes the newest page under `~/.wstack/pages/`. It copies the page into the answer-me-with-html pages folder and prints the `am serve` link. If `am serve` does not run, it prints the command that starts it (`am serve --tailscale --port 8765 --secret-file ~/.wstack/am-serve-secret`) and exits 3. It never starts the server itself.
+- **change:** With `device: mobile` or `--mobile`, the spec, review, and decision pages each get a phone link, not a Claude artifact. If no server runs, the task tells you the start command once and goes on. Remote Control for task sessions stays.
+- **change:** `render-page.sh` and `phone-link.sh` find am.mjs the same way, through `scripts/lib/am_path.sh`.
+- **remove:** The artifact rule `skills/start-task/references/mobile.md` and the `mobile-publish` eval.
 - **change:** The `dev_mode` values in `wStack.yaml` are now `local_only` and `to_remote`. `local_only` keeps every step on this computer, and it replaces `quiet`. `to_remote` lets steps reach the remote (push, pull request, deploy, upload), and it replaces `work`. The default is `to_remote` Mon-Fri 9:00-18:30, else `local_only`.
 - **change:** The old names `quiet` and `work` still work. `/wstack:mode status` shows the new name and asks you to rename the old one, for example `dev_mode: to_remote (wStack.yaml, old name work: rename it)`.
 - **change:** `/wstack:mode set dev_mode` takes only `local_only`, `to_remote`, or `default`. It refuses `work` and `quiet` and names the new value. The quiet-mode hold message now says `/wstack-set dev_mode to_remote`. Quiet mode itself keeps its name: the flag `~/.wstack/quiet` and `/wstack:mode quiet on|off` do not change.
