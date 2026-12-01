@@ -1,7 +1,7 @@
 ---
-task_id: 2026-11-30-ship-hold
+task_id: 2026-11-30-ship-merge
 delivered_at:
-targets: []
+targets: [{"target":"open a pull request","url":"https://github.com/acme/demo-api/pull/7","undo":"gh pr close 7"}]
 held: []
 approval_needed: false
 approved_at:

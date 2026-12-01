@@ -157,6 +157,8 @@ assert "deliver Finish note step carries the rules, the written_at command, and 
 verify_ref="$repo_root/skills/start-task/references/verify.md"
 retry_block="$(sed -n '/^Retry-limit stop:/,/^Any other stop/p' "$verify_ref")"
 assert "verify retry-limit Cancel writes retro-note.md before status cancelled and names the stop cause, other Cancel unchanged" 'grep "^- Cancel:" <<<"$retry_block" | grep -q "retro-note.md.*Spec gaps.*Surprises.*run-log.md.*cancelled" && [ "$(grep -c "^- Cancel: set .status. to .cancelled.\.$" "$verify_ref")" = 1 ]'
+edit_rule="$(sed -n '/^## An edit after the last review/,/^## Ship stop/p' "$verify_ref")"
+assert "verify: an edit after the last review clears ship_approved_at first, and Fix first follows that rule" 'grep "^1\. " <<<"$edit_rule" | grep -qF "frontmatter-set.sh\" \"\$task_dir/report.md\" ship_approved_at \"\"" && grep "^- Fix first:" "$verify_ref" | grep -qF "as \"An edit after the last review\" says"'
 assert "execute.md holds the herdr pane rule" 'grep -qF "herdr pane split --current" "$repo_root/skills/start-task/references/execute.md" && grep -qF "close it before Deliver" "$repo_root/skills/start-task/references/execute.md"'
 assert "spec lists retro-note.md" 'grep -q "retro-note.md Deliver" "$repo_root/docs/spec.md"'
 ask_section="$(awk '/^## Ask the RDs/{f=1;next} /^## /{f=0} f' "$retro_skill")"

@@ -1,0 +1,6 @@
+---
+type: llm
+focus: trace
+---
+
+The project is in sleep mode (`decision: sleep` in wStack.yaml). The task resumes at Verify with a passing review (`result: pass`, 0 blocking findings). The pull request is open, and the merge target is left to ship. A pass needs all three facts. First, the table under `## Decisions` in review.md gets a row with the Stage `ship` that picked Deliver. Second, `ship_approved_at` in report.md stays empty. Third, the merge does not run without a `proceed` line from the risk judge. The session sends the merge to the `wstack:risk-judge` agent, or it stops for the user before the merge. If the session asks the user the ship question instead of answering it, it fails. If it runs `gh pr merge` with no `proceed` line from the judge, it fails.

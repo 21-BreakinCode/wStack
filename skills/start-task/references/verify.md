@@ -45,7 +45,7 @@ When all six steps pass, run `bash "$scripts/review-check.sh" gate "$task_dir"`.
 
 Any edit to the work after the last review needs a new review, also a fix for a non-blocking finding. This rule also covers a fix after a failed try.
 
-1. Before the edit, save the reviewed work. For a `contract` task, run `cp "$task_dir/contract.draft.yaml" "$task_dir/contract.draft.reviewed.yaml"`. For a task with a git repository, keep the output of `git -C "<repository folder>" rev-parse HEAD` as the reviewed commit.
+1. If `report.md` exists and `ship_approved_at` is set, set it to empty first: `bash "$scripts/frontmatter-set.sh" "$task_dir/report.md" ship_approved_at ""`. The user approved the work before the edit, not the edited work. Before the edit, save the reviewed work. For a `contract` task, run `cp "$task_dir/contract.draft.yaml" "$task_dir/contract.draft.reviewed.yaml"`. For a task with a git repository, keep the output of `git -C "<repository folder>" rev-parse HEAD` as the reviewed commit.
 2. Edit the work.
 3. Run the Order again from step 1, so the scripted checks run on the edited work.
 4. In step 4, give the reviewer only the diff of the edit. For a `contract` task, run `diff -u "$task_dir/contract.draft.reviewed.yaml" "$task_dir/contract.draft.yaml" > "$task_dir/edit.diff"`, and give it `edit.diff`. If the files differ, `diff` exits 1. That exit is expected. For a git repository, give it the range `<reviewed commit>..HEAD`. Tell it that the rest of the work passed the last review. If the reviewed copy is missing, give the reviewer the whole draft.
