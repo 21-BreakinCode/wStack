@@ -27,7 +27,7 @@ case "${1:-}" in
     echo "$1: $2"
     if [ "$1:$2" = quiet:off ] && quiet_on; then
       read -r value value_source <<<"$(project_setting_with_source dev_mode "$PWD")"
-      echo "quiet is still on: dev_mode $value ($value_source) in wStack.yaml. Run wstack-mode.sh set dev_mode work for this project, or /wstack-set dev_mode work."
+      echo "quiet is still on: dev_mode $value ($value_source) in wStack.yaml. Run wstack-mode.sh set dev_mode to_remote for this project, or /wstack-set dev_mode to_remote."
     fi ;;
   status)
     [ $# -eq 1 ] || usage
