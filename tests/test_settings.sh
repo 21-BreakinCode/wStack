@@ -146,7 +146,7 @@ impact_of() {  # <cwd> <command>: the last line of the ask reason
 }
 assert "impact: a merge cannot be undone" '[[ "$(impact_of "$plain_repo" "gh pr merge 7 --merge")" == "If you say yes: the step runs now and cannot be undone."* ]]'
 assert "impact: a mode change stays local" '[[ "$(impact_of "$plain_repo" "bash /p/scripts/wstack-mode.sh set dev_mode work")" == "If you say yes: wStack'"'"'s own settings or records on this computer change."* ]]'
-assert "impact: one line per prompt" '[ "$(jq -n --arg cmd "gh pr merge 7" --arg cwd "$plain_repo" "{tool_name:\"Bash\", tool_input:{command:\$cmd}, cwd:\$cwd}" | bash "$repo_root/scripts/guard.sh" | jq -r .hookSpecificOutput.permissionDecisionReason | grep -c "^If you say yes:")" = 1 ]'
+assert "impact: one line per prompt" '[ "$(guard_reason "$plain_repo" "gh pr merge 7" | grep -c "^If you say yes:")" = 1 ]'
 
 # ensure-exclude takes a pattern.
 exclude_repo="$work_dir/exclude repo"; git init -q "$exclude_repo"

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+set +B  # bash 3.2 brace-expands a quoted "{"a": 1, "b": 2}" inside "$(...)", which splits the JSON of check_job
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 runner_dir="$repo_root/scripts/stack/runner"

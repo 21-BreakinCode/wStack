@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.6 - 2026-12-01
+
+- **fix:** The test suite passes under `/bin/bash` 3.2. Bash 3.2 brace-expands a quoted JSON object such as `"{\"a\": 1, \"b\": 2}"` inside `"$(...)"`. Because of that, 10 cases in three test files sent split JSON and failed. Some `refused` cases passed only because the split JSON was refused too. The runner and gate tests now turn brace expansion off, and the settings test reuses its `guard_reason` helper. The shipped scripts had no such failure under bash 3.2.
+
 ## 0.14.5 - 2026-12-01
 
 - **feat:** The env var `WSTACK_TIMEZONE` sets the zone of the default times in `wStack.yaml`, for example `Asia/Tokyo`. Set it in the `env` block of `~/.claude/settings.json` for every project, or of a project's `.claude/settings.local.json` for one project. Without it, the times stay UTC+8. An unknown zone name prints a warning and keeps UTC+8, because `date` reads an unknown zone as UTC without an error.
