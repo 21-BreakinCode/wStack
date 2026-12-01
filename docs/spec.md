@@ -130,7 +130,7 @@ wstack/
 ├── hooks/
 │   └── hooks.json                 guard, and the contract drift hook
 ├── themes/
-│   └── notion.json                Notion-style theme of the board page
+│   └── gate.json                  Gate theme of every wStack page
 ├── templates/
 │   ├── retro-note.md              exit note of a task session (RD)
 │   ├── facts.md                   project facts file next to the contract
@@ -701,7 +701,7 @@ The name is `retro`, not `review`, because "review" already means the final revi
   5. paused: status `paused`.
   6. finished: a delivered or cancelled task whose slug is the label of a workspace that is still open.
   7. other: any row that matched no group.
-- The skill prints one table per group and `herdr workspace focus <id>` for each row. It also renders `<vault_path>/<tasks_dir>/../Board/board.html` with `themes/notion.json`. A failed render is reported and the board goes on.
+- The skill prints one table per group and `herdr workspace focus <id>` for each row. It also renders `<vault_path>/<tasks_dir>/../Board/board.html` with the Gate theme. A failed render is reported and the board goes on.
 - It asks once which finished workspaces to close. A workspace with a worktree closes with `herdr worktree remove --workspace <id>`. If `git status --porcelain` in the worktree prints anything, the skill skips the task. Other workspaces close with `herdr workspace close <id>`.
 - Each row also has `last_tool` (`{tool, hint, at}` or `null`) and `subagents` (a list of `{type, description, idle_seconds, last_tool}`). They come from the last 200 lines of the newest transcript in `session_ids`, found with `scripts/lib/transcripts.sh`. The hint is the first set of: `description`, the base name of `file_path`, `pattern` cut to 40 characters. It has 60 characters at most. A Bash call shows only its description, never its command text, because a command can hold a secret. A Bash call with no description has an empty hint. If the `.meta.json` of a subagent has no `finished: true` and its file changed in the last `WSTACK_BOARD_ACTIVE_MINUTES` minutes (default 15), the list holds it. A task with no session or no transcript has `last_tool: null` and `subagents: []`.
 - `/wstack:board --watch` opens the live monitor. Inside herdr, it runs `herdr pane split --current --direction down --no-focus` and `herdr pane run <pane id> "bash scripts/board-watch.sh ..."`, then prints the pane id and `herdr pane close <pane id>`. Outside herdr, it prints the command to run in another terminal. `board-watch.sh --vault <abs> --tasks-dir <rel> [--interval <seconds>] [--once]` clears the screen and prints one frame every `--interval` seconds (default 3). A frame has one header line (with `changes:`), one tool line, and one line per running subagent for each RD. A stalled RD adds `idle <n>m` to its header line. `--once` prints one frame without clearing and exits.

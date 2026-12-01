@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: render-page.sh <draft.md> <out.html> [--theme-file <theme.json>]
-# Renders a draft with answer-me-with-html (template doc), then checks the page at 375 px.
+# Renders a draft with answer-me-with-html (template doc) in the Gate theme unless --theme-file is given, then checks the page at 375 px.
 # Exit 0 rendered and fits, 1 too wide (width on stdout), 2 am.mjs not found, render failed, a missing draft or theme file, or an unknown third argument.
 # WSTACK_AMJS (or EVAL_WSTACK_AMJS, the only name an eval case can set) overrides the am.mjs path.
 set -euo pipefail
@@ -9,7 +9,7 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 install_hint="install: claude plugin marketplace add QingYunA/answer-me-with-html && claude plugin install answer-me-with-html@answer-me-with-html"
 fail() { echo "render-page: $1" >&2; exit 2; }
 
-draft="${1:-}" out_html="${2:-}" theme_file=""
+draft="${1:-}" out_html="${2:-}" theme_file="$script_dir/../themes/gate.json"
 [ -f "$draft" ] && [ -n "$out_html" ] || fail "usage: render-page.sh <draft.md> <out.html> [--theme-file <theme.json>]"
 if [ "${3:-}" = "--theme-file" ]; then
   theme_file="${4:-}"

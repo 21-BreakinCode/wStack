@@ -64,8 +64,11 @@ WSTACK_AMJS="$work_dir/fail.mjs" bash "$render" "$work_dir/draft.md" "$work_dir/
 assert "unknown third argument exits 2" '[ "$unknown_arg_exit" -eq 2 ]'
 if [ -f "$real_amjs" ]; then
   theme_exit=0
-  WSTACK_AMJS="$real_amjs" bash "$render" "$work_dir/draft.md" "$work_dir/themed.html" --theme-file "$repo_root/themes/notion.json" >/dev/null 2>&1 || theme_exit=$?
-  assert "render with --theme-file carries the theme name" '[ "$theme_exit" -le 1 ] && [ -s "$work_dir/themed.html" ] && grep -qi "notion" "$work_dir/themed.html"'
-  assert "render with --theme-file leaves the caller AM_HOME without the theme" '[ ! -e "$AM_HOME/themes/notion.json" ]'
+  WSTACK_AMJS="$real_amjs" bash "$render" "$work_dir/draft.md" "$work_dir/themed.html" --theme-file "$repo_root/themes/gate.json" >/dev/null 2>&1 || theme_exit=$?
+  assert "render with --theme-file carries the theme name" '[ "$theme_exit" -le 1 ] && [ -s "$work_dir/themed.html" ] && grep -qi "gate" "$work_dir/themed.html"'
+  printf '# Pick\n\n## Choice\n\n```ask\nWhich one?\n* Alpha\n- Beta\n```\n' > "$work_dir/ask.md"
+  WSTACK_AMJS="$real_amjs" bash "$render" "$work_dir/ask.md" "$work_dir/default.html" >/dev/null 2>&1 || true
+  assert "a render with no theme file uses Gate" 'grep -q "Needs your answer" "$work_dir/default.html"'
+  assert "render with --theme-file leaves the caller AM_HOME without the theme" '[ ! -e "$AM_HOME/themes/gate.json" ]'
 fi
 finish
