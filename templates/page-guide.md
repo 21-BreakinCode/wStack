@@ -1,0 +1,29 @@
+# wStack page guide: write for a human reader
+
+A human keeps little context in memory and understands pictures faster than text. Each page must answer one question in the first screen, and show the proof below it. The theme is `gate.json` (label Gate).
+
+## Rules for every page
+
+1. The first panel holds the answer. Write a `callout` (ok, warn, or err) with the verdict or the question in one sentence. Then write a `kv` block with at most 5 facts: task, repo, branch, PR, result.
+2. One panel holds one idea. The panel `meta` says why the panel matters, for example `{meta="blocks the hook code"}`.
+3. Draw a structure instead of describing it. Use a `flow` with `+` and `-` change markers for before and after. Use a `tree` for branches and files, a `sequence` for service calls, and a `state` for a lifecycle.
+4. Put checks, evidence, and scope in tables. Write `ok`, `no`, or `warn` in the result cell, so the reader scans colors instead of words. If a table has more than 6 rows, add `{table sort filter}`.
+5. Give every risky step one row in a table with the columns Step, Who sees it, and Undo.
+6. Write a numbered list for findings and decisions, one claim per item. The item starts with its ID and severity.
+7. Keep a long path out of a table cell. Write it repo-relative, or put it in a code block under the table.
+8. When the page needs an answer, write an `ask` block in the panel that the answer changes. Gate marks that panel "Needs your answer" until the reader picks an option. The Reply button collects all answers.
+9. Set `lang: en` in the am frontmatter of every draft.
+
+## Page shapes
+
+| Page | First screen (10 seconds) | Panels below | Answer |
+|---|---|---|---|
+| spec.html | warn callout with the goal, kv facts. The first panel holds the approval `ask`: a single choice (Approve, Change, Stop) with `*` on Approve, because am needs exactly one `*`. An untouched ask comes back as "(not answered; suggested: Approve)", which is never an approval | Scope table (in or out), request path `flow`, verification plan table, non-undoable steps table, decisions list | ask, then Reply |
+| decision-n.html | one sentence: how many questions block the task | one panel for each question: context line, `ask` with a `flow` or `tree` preview for each option | ask, then Reply |
+| review.html | ok or err callout "Ready to deliver" with counts, kv facts | findings list, evidence table with ok or no cells, change `flow` with markers, guided diff, undo table. The page ends with the ship `ask` (Deliver, Fix first, Hold) | every task stops at the ship ask, then Reply. With `decision: sleep`, Claude answers the ask and records the answer in the Decisions table |
+| stack run report.html | callout "N of M scenarios pass" | the 7 fixed headings of spec section 12. The callout and the ok or no status cells live inside them. A failed scenario is a bullet under the callout with its log path, not its own panel | none |
+| board.html | callout with the task that waits for you first | one table for each group, with stage as an ok, warn, or no cell | none |
+| retro page | callout with the number of proposals | one panel for each proposal: evidence list, then one `ask multi` to accept proposals | ask, then Reply |
+| notes pages | callout with the conclusion | the panels the content needs, built with the rules above | optional ask |
+
+Contract pages use their own renderer (`contract_render.py`), so this guide does not cover them.

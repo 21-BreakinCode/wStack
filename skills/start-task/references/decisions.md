@@ -25,7 +25,7 @@ Do not ask. Answer the question yourself:
 
 Questions go on a local decision page. The user answers on the page, presses Reply, and pastes the reply into the chat. Nothing runs while the task waits. Set `$pages` to `$HOME/.wstack/pages/<task_id>`. `<n>` is 1 for the first page of the task, then 2, 3, and so on.
 
-1. Write a draft to `$pages/decision-<n>.md` in the answer-me-with-html draft format. Use the title `<slug>: <topic>`. `<slug>` is the task id without its date prefix. When several pages are open, this title tells the tasks apart.
+1. Write a draft to `$pages/decision-<n>.md` in the answer-me-with-html draft format. Use the title `<slug>: <topic>`. `<slug>` is the task id without its date prefix. When several pages are open, this title tells the tasks apart. Follow `${CLAUDE_PLUGIN_ROOT}/templates/page-guide.md` for the draft (rules 2, 3, 8, and 9, and the decision row of its page shapes).
 2. Put each question that is open now on this one page, in its own `## <short topic>` section with one `ask` block under the heading. The renderer refuses an `ask` block outside a `##` section. Write 2 to 6 options. Mark the option you recommend with `*` and each other option with `-`:
 
    ````

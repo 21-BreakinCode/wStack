@@ -50,7 +50,7 @@ Write one entry per `### Q<n> <task id>` to `$answers`, in the shape of `## RD a
 
 ## Save the retro file
 
-5. Write `$retro_dir/$retro_name.md` with this shape. Paste `$proposals` under `## Proposals` as it is. If `$answers` has entries, paste them under `## RD answers`. With no entry, leave out `## RD answers`. Quote the whole reply with `>` on every line, so that a `##` heading in a reply cannot split the file.
+5. Write `$retro_dir/$retro_name.md` with this shape. Paste `$proposals` under `## Proposals` as it is. If `$answers` has entries, paste them under `## RD answers`. With no entry, leave out `## RD answers`. Quote the whole reply with `>` on every line, so that a `##` heading in a reply cannot split the file. Follow `${CLAUDE_PLUGIN_ROOT}/templates/page-guide.md` for the draft (rules 1, 2, 6, 8, and 9, and the retro row of its page shapes).
 
 ```
 # Retro <week>

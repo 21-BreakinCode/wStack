@@ -12,7 +12,7 @@ Set `$task_dir` to the task folder and `$work_dir` to `/tmp/wstack-evidence/<tas
 
 ## Steps
 
-1. Check that `review.md` has these five headings in this order: `## Findings`, `## Decisions`, `## Evidence`, `## Diagram`, `## Guided diff`. For a blog or video task, the fifth heading is `## Before and after`. Keep the line `<!-- wstack:diagram -->` under `## Diagram`.
+1. Check that `review.md` has these five headings in this order: `## Findings`, `## Decisions`, `## Evidence`, `## Diagram`, `## Guided diff`. For a blog or video task, the fifth heading is `## Before and after`. Keep the line `<!-- wstack:diagram -->` under `## Diagram`. Follow `${CLAUDE_PLUGIN_ROOT}/templates/page-guide.md` for the draft (rules 1 to 9, and the review row of its page shapes).
 2. Write `diagram.excalidraw` into `$task_dir`. The file is Excalidraw JSON with an `elements` array. Pick the diagram by what changed.
    - Structure changed: draw an architecture delta. Show the parts before and after the change.
    - Logic changed and structure did not: draw a sequence or a flowchart.

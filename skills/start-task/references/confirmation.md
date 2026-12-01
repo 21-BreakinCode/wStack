@@ -49,7 +49,7 @@ Status stays `drafting` until the page exists.
 
 ## Show the spec
 
-5. Copy the body of `spec.md` without its frontmatter into a draft file, under a first heading that names the task. The heading sets the page title.
+5. Copy the body of `spec.md` without its frontmatter into a draft file, under a first heading that names the task. The heading sets the page title. Follow `${CLAUDE_PLUGIN_ROOT}/templates/page-guide.md` for the draft (all rules, and the spec row of its page shapes).
    `{ printf '# %s spec\n\n' "<task_id>"; awk 'NR==1&&$0=="---"{f=1;next} f&&$0=="---"{f=0;next} !f' "$task_dir/spec.md"; } > "$draft"`, where `$draft` comes from `mktemp "${TMPDIR:-/tmp}/spec-draft.XXXXXX"`.
    If `contract.gate-patch.yaml` exists, put its text in the draft right after the title line, under the heading `# Contract changes from the gate`, inside a `yaml` code fence.
 6. Run `mkdir -p "$HOME/.wstack/pages/<task_id>"`. Then run `bash "$scripts/render-page.sh" "$draft" "$HOME/.wstack/pages/<task_id>/spec.html"`. The pages stay outside the vault.
