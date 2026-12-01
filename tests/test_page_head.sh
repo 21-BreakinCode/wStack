@@ -98,6 +98,41 @@ assert "None gives the none row" '[[ "$none_ship" == *"| none | - | - |"* ]]'
 printf -- '---\ntitle: demo-task review\nlang: en\n---\n\n%s\n' "$none_ship" > "$work_dir/none-page.md"
 render_ok "ship panel with no targets" none-page "$work_dir/none-page.md"
 
+# retro proposal ask
+make_retro() {  # <name> <proposal count>: a retro note with that many "### P<n>" proposals
+  local retro_file="$work_dir/$1.retro.md" number
+  printf '# Retro 2026-W49\n\nTasks read: 3 finished, 0 open, on 2026-12-01.\n\n## Proposals\n\n' > "$retro_file"
+  if [ "$2" -eq 0 ]; then echo "No proposals." >> "$retro_file"; fi
+  for ((number = 1; number <= $2; number++)); do printf '### P%s Fix thing %s\n- Evidence: task a\n- Change: edit x\n\n' "$number" "$number" >> "$retro_file"; done
+  printf '## Applied\n\nNone yet.\n' >> "$retro_file"
+}
+retro_draft() {  # <name>: the retro note, then the ask panel; render when possible
+  cat "$work_dir/$1.retro.md" > "$work_dir/$1.draft.md"
+  printf '\n%s\n' "$(bash "$head_script" retro "$work_dir/$1.retro.md")" >> "$work_dir/$1.draft.md"
+}
+for count in 0 1 3 8; do
+  make_retro "retro$count" "$count"
+  retro_out="$(bash "$head_script" retro "$work_dir/retro$count.retro.md")"
+  asks="$(grep -c '^```ask' <<<"$retro_out" || true)"
+  case "$count" in 0) want=0 ;; 1) want=1 ;; 3) want=1 ;; 8) want=2 ;; esac
+  assert "retro with $count proposals gives $want asks" '[ "$asks" -eq "$want" ]'
+  if [ "$count" -ge 1 ]; then
+    assert "retro $count has the panel heading" '[[ "$retro_out" == *"## Apply proposals"* ]]'
+    retro_draft "retro$count"
+    render_ok "retro page with $count proposals" "retro$count" "$work_dir/retro$count.draft.md"
+  else
+    assert "retro 0 prints nothing" '[ -z "$retro_out" ]'
+  fi
+done
+retro_one="$(bash "$head_script" retro "$work_dir/retro1.retro.md")"
+assert "one proposal asks Apply P1? with Apply and Skip" '[[ "$retro_one" == *"Apply P1?"* ]] && grep -q "^\* Apply" <<<"$retro_one" && grep -q "^- Skip" <<<"$retro_one"'
+retro_three="$(bash "$head_script" retro "$work_dir/retro3.retro.md")"
+assert "three proposals give one ask multi with the exact question" '[[ "$retro_three" == *"ask multi"* ]] && [ "$(grep -cxF "Which proposals do I apply?" <<<"$retro_three")" -eq 1 ] && [[ "$retro_three" == *"- P3 Fix thing 3"* ]]'
+retro_eight="$(bash "$head_script" retro "$work_dir/retro8.retro.md")"
+assert "eight proposals split into 4 and 4" '[ "$(grep -c "^- P" <<<"$retro_eight")" -eq 8 ] && [ "$(grep -cxF "Which proposals do I apply? (P1 to P4)" <<<"$retro_eight")" -eq 1 ] && [ "$(grep -cxF "Which proposals do I apply? (P5 to P8)" <<<"$retro_eight")" -eq 1 ]'
+bad_exit=0; bash "$head_script" retro "$work_dir/missing.md" >/dev/null 2>&1 || bad_exit=$?
+assert "missing retro note exits 2" '[ "$bad_exit" -eq 2 ]'
+
 # bad calls
 bad_exit=0; bash "$head_script" >/dev/null 2>&1 || bad_exit=$?
 assert "no argument exits 2" '[ "$bad_exit" -eq 2 ]'

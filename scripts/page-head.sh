@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Usage: page-head.sh spec|review|ship <task_dir>
+# Usage: page-head.sh spec|review|ship <task_dir> | page-head.sh retro <retro_md>
 # Prints the first panel (spec, review) or the ship panel (ship) of a wStack page as am Markdown.
 # spec and review start with an am frontmatter. ship does not, so it can end the review page.
 # The titles and the ask questions are the strings that reply-pick.sh reads. Do not reword them.
+# retro prints the "## Apply proposals" panel for the "### P<n> <title>" headings of the retro note, and nothing for 0 proposals.
 # Exit 0 with the Markdown on stdout. Exit 2 on a bad call or a missing spec.md or review.md.
 set -euo pipefail
 
@@ -11,8 +12,9 @@ source "$script_dir/lib/frontmatter.sh"
 target_table="$script_dir/../skills/deliver-task/SKILL.md"
 fail() { echo "page-head: $1" >&2; exit 2; }
 
-[ "$#" -eq 2 ] || fail "usage: page-head.sh spec|review|ship <task_dir>"
+[ "$#" -eq 2 ] || fail "usage: page-head.sh spec|review|ship <task_dir> or page-head.sh retro <retro_md>"
 subcommand="$1" task_dir="$2"
+retro_file="$2"
 spec_file="$task_dir/spec.md" review_file="$task_dir/review.md"
 
 section_lines() {  # <file> <heading>: the lines of a "## <heading>" section without blanks, comments, or list markers
@@ -172,9 +174,35 @@ Ship this task?
 EOF
 }
 
+retro_panel() {
+  [ -f "$retro_file" ] || fail "no retro note: $retro_file"
+  local proposals count group_count group_size start end
+  # One line per proposal: "P<n> <title>". A " | " in a title would split the option label.
+  proposals="$(sed -n 's/^### \(P[0-9][0-9]*\) /\1 /p' "$retro_file" | sed 's/ | / - /g')"
+  count="$(grep -c . <<<"$proposals" || true)"
+  [ "$count" -gt 0 ] || return 0
+  echo "## Apply proposals"
+  if [ "$count" -eq 1 ]; then
+    printf '\n```ask\nApply %s?\n* Apply | make the change of this proposal\n- Skip | leave it for a later retro\n```\n' "${proposals%% *}"
+    return 0
+  fi
+  # Groups of equal size keep every ask at 2 to 6 options. The range in the question keeps each question unique for reply-pick.sh.
+  group_count=$(( (count + 5) / 6 ))
+  group_size=$(( (count + group_count - 1) / group_count ))
+  for ((start = 1; start <= count; start += group_size)); do
+    end=$(( start + group_size - 1 )); [ "$end" -le "$count" ] || end="$count"
+    printf '\n```ask multi\nWhich proposals do I apply?'
+    [ "$group_count" -eq 1 ] || printf ' (%s to %s)' "$(sed -n "${start}p" <<<"$proposals" | cut -d' ' -f1)" "$(sed -n "${end}p" <<<"$proposals" | cut -d' ' -f1)"
+    printf '\n'
+    sed -n "${start},${end}p" <<<"$proposals" | sed 's/^/- /'
+    printf '```\n'
+  done
+}
+
 case "$subcommand" in
   spec) spec_head ;;
   review) review_head ;;
   ship) ship_panel ;;
-  *) fail "unknown subcommand: $subcommand. Use spec, review, or ship." ;;
+  retro) retro_panel ;;
+  *) fail "unknown subcommand: $subcommand. Use spec, review, ship, or retro." ;;
 esac

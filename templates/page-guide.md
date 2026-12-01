@@ -23,7 +23,7 @@ A human keeps little context in memory and understands pictures faster than text
 | review.html | ok or err callout "Ready to deliver" with counts, kv facts | findings list, evidence table with ok or no cells, change `flow` with markers, guided diff, undo table. The page ends with the ship `ask` (Deliver, Fix first, Hold) | every task stops at the ship ask, then Reply. With `decision: sleep`, Claude answers the ask and records the answer in the Decisions table |
 | stack run report.html | callout "N of M scenarios pass" | the 7 fixed headings of spec section 12. The callout and the ok or no status cells live inside them. A failed scenario is a bullet under the callout with its log path, not its own panel | none |
 | board.html | callout with the task that waits for you first | one table for each group, with stage as an ok, warn, or no cell | none |
-| retro page | callout with the number of proposals | one panel for each proposal: evidence list, then one `ask multi` to accept proposals | ask, then Reply |
+| retro page | callout with the number of proposals | the proposals as they are in the note, then one `## Apply proposals` panel that `page-head.sh retro` prints: one `ask multi` for each group of up to 6 proposals, one `Apply` or `Skip` ask for 1, and none for 0 | ask, then Reply |
 | notes pages | callout with the conclusion | the panels the content needs, built with the rules above | optional ask |
 
 Contract pages use their own renderer (`contract_render.py`), so this guide does not cover them.
