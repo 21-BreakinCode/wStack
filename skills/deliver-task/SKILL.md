@@ -24,17 +24,17 @@ Two things start Deliver. Verify starts it with `status` as `verifying` and `res
 
 Read `## Deliver targets` in the spec. Match each line to a row of this table. The Target column is the one name of a target. Use that name, never the raw spec text, in every stop item, in every `targets` item of `report.md`, and in every check below.
 
-| Work type | Target | Undo | Approval |
-|---|---|---|---|
-| code | open a pull request | yes | no |
-| code | merge | treated as no | always |
-| code | deploy | no | yes |
-| thinking, ops | new Obsidian note | yes | no |
-| blog | draft on the blog platform | yes | no |
-| blog | publish | no | yes |
-| contract | write the contract files | yes | no |
-| video | rendered file in a folder | yes | no |
-| video | upload to a platform | no | yes |
+| Work type | Target | Who sees it | Undo | Approval |
+|---|---|---|---|---|
+| code | open a pull request | your team | yes | no |
+| code | merge | your team and the default branch | treated as no | always |
+| code | deploy | users of the environment | no | yes |
+| thinking, ops | new Obsidian note | only you | yes | no |
+| blog | draft on the blog platform | only you | yes | no |
+| blog | publish | readers | no | yes |
+| contract | write the contract files | only you | yes | no |
+| video | rendered file in a folder | only you | yes | no |
+| video | upload to a platform | viewers | no | yes |
 
 A target in the spec's `## Non-undoable steps` needs approval too. The user approved the spec, so the pull request target needs no new approval, and that covers the push of `<task branch>`.
 

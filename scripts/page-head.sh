@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+# Usage: page-head.sh spec|review|ship <task_dir>
+# Prints the first panel (spec, review) or the ship panel (ship) of a wStack page as am Markdown.
+# spec and review start with an am frontmatter. ship does not, so it can end the review page.
+# The titles and the ask questions are the strings that reply-pick.sh reads. Do not reword them.
+# Exit 0 with the Markdown on stdout. Exit 2 on a bad call or a missing spec.md or review.md.
+set -euo pipefail
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+source "$script_dir/lib/frontmatter.sh"
+target_table="$script_dir/../skills/deliver-task/SKILL.md"
+fail() { echo "page-head: $1" >&2; exit 2; }
+
+[ "$#" -eq 2 ] || fail "usage: page-head.sh spec|review|ship <task_dir>"
+subcommand="$1" task_dir="$2"
+spec_file="$task_dir/spec.md" review_file="$task_dir/review.md"
+
+section_lines() {  # <file> <heading>: the lines of a "## <heading>" section without blanks, comments, or list markers
+  awk -v heading="## $2" '
+    { sub(/\r$/, "") }
+    $0 == heading { inside = 1; next }
+    /^## / { inside = 0 }
+    inside && !/^[ \t]*$/ && !/^<!--/ { sub(/^[-*] /, ""); print }
+  ' "$1"
+}
+
+real_lines() {  # <file> <heading>: section_lines without a lone "None"
+  section_lines "$1" "$2" | awk 'tolower($0) != "none"'
+}
+
+spec_head() {
+  [ -f "$spec_file" ] || fail "no spec.md in task dir: $task_dir"
+  local task_id goal
+  task_id="$(fm_get "$spec_file" task_id)"
+  # shortcut: the first sentence ends at the first ". " or the line end, so "e.g." cuts early. Upgrade if a real spec shows it.
+  goal="$(section_lines "$spec_file" Goal | head -n 1 | sed 's/\. .*/./')"
+  [ -n "$goal" ] || goal="No goal written yet"
+  cat <<EOF
+---
+title: $task_id spec
+lang: en
+---
+
+## Approve the spec
+
+\`\`\`callout warn
+$goal
+\`\`\`
+
+\`\`\`kv
+task: $task_id
+repo: $(fm_get "$spec_file" repo)
+work type: $(fm_get "$spec_file" work_type)
+branch: $(fm_get "$spec_file" task_branch)
+non-undoable steps: $(real_lines "$spec_file" "Non-undoable steps" | wc -l | tr -d ' ')
+\`\`\`
+
+\`\`\`ask
+Approve this spec?
+* Approve | start the work
+- Change | say what in a panel comment
+- Stop | cancel the task
+\`\`\`
+EOF
+}
+
+review_head() {
+  [ -f "$review_file" ] || fail "no review.md in task dir: $task_dir"
+  local task_id result blocking other checks_all checks_pass callout branch=""
+  task_id="$(fm_get "$review_file" task_id)"
+  result="$(fm_get "$review_file" result)"
+  blocking="$(fm_get "$review_file" blocking_findings)"
+  other="$(fm_get "$review_file" non_blocking_findings)"
+  [ ! -f "$spec_file" ] || branch="$(fm_get "$spec_file" task_branch)"
+  checks_all="$(section_lines "$review_file" Evidence | grep -c ' → ' || true)"
+  checks_pass="$(section_lines "$review_file" Evidence | awk -F' → ' '$3 == "pass"' | wc -l | tr -d ' ')"
+  if [ -z "$result" ]; then
+    callout=$'callout warn Review gate not run yet\nThe review gate has no result for this task.'
+  elif [ "$result" = "pass" ] && [ "${blocking:-0}" = "0" ]; then
+    callout=$'callout ok Ready to deliver\nThe review gate passed with no blocking finding.'
+  else
+    callout="callout err Not ready to deliver"$'\n'"Result: $result. ${blocking:-0} blocking findings."
+  fi
+  cat <<EOF
+---
+title: $task_id review
+lang: en
+---
+
+## Result
+
+\`\`\`$callout
+\`\`\`
+
+\`\`\`kv
+task: $task_id
+branch: $branch
+checks passed: $checks_pass/$checks_all
+findings: ${blocking:-0} blocking, ${other:-0} other
+\`\`\`
+EOF
+}
+
+ship_panel() {
+  [ -f "$spec_file" ] || fail "no spec.md in task dir: $task_dir"
+  local work_type repo targets
+  work_type="$(fm_get "$spec_file" work_type)"
+  repo="$(basename "$(fm_get "$spec_file" repo)")"
+  # One line per target of the work type: name<TAB>who sees it<TAB>undo, read by header name from the deliver-task table.
+  targets="$(awk -F'|' -v work_type="$work_type" '
+    function trim(s) { gsub(/^ +| +$/, "", s); return s }
+    /^\| Work type \| Target \|/ { for (i = 2; i < NF; i++) col[trim($i)] = i; table = 1; next }
+    table && !/^\|/ { exit }
+    table && /^\|-/ { next }
+    table {
+      n = split(trim($(col["Work type"])), types, /, */)
+      for (i = 1; i <= n; i++) if (types[i] == work_type) {
+        undo = trim($(col["Undo"])); if (undo != "yes") undo = "no"
+        print trim($(col["Target"])) "\t" trim($(col["Who sees it"])) "\t" undo
+      }
+    }
+  ' "$target_table")"
+  [ -n "$targets" ] || fail "no targets for work type '$work_type' in $target_table"
+
+  local rows full_text unmatched_steps
+  # Per deliver line: the target name, who sees it, undo. A line that matches no target keeps its own text.
+  rows="$(real_lines "$spec_file" "Deliver targets" | TARGETS="$targets" REPO="$repo" awk '
+    BEGIN { n = split(ENVIRON["TARGETS"], target_lines, "\n"); repo = ENVIRON["REPO"] }
+    function cell(s) { gsub(/\|/, "\\|", s); return s }
+    {
+      line = $0
+      lowered = tolower(line)
+      for (i = 1; i <= n; i++) {
+        split(target_lines[i], f, "\t")
+        if (index(lowered, tolower(f[1]))) { print cell(f[1]) "\t" f[2] "\t" f[3] "\t"; next }
+      }
+      m = split(line, words, " "); text = ""
+      for (w = 1; w <= m; w++) {
+        word = words[w]
+        if (repo != "" && substr(word, 1, 1) == "/" && (at = index(word, "/" repo "/"))) word = substr(word, at + length(repo) + 2)
+        text = text (w > 1 ? " " : "") word
+      }
+      shown = length(text) > 60 ? substr(text, 1, 57) "..." : text
+      print cell(shown) "\tunknown\tno\t" (shown == text ? "" : text)
+    }
+  ')"
+  [ -n "$rows" ] || rows="none	-	-	"
+  full_text="$(awk -F'\t' '$4 != "" { print "- " $4 }' <<<"$rows")"
+  unmatched_steps="$(real_lines "$spec_file" "Non-undoable steps" | TARGETS="$targets" awk '
+    BEGIN { n = split(ENVIRON["TARGETS"], target_lines, "\n") }
+    {
+      for (i = 1; i <= n; i++) { split(target_lines[i], f, "\t"); if (index(tolower($0), tolower(f[1]))) next }
+      print "- " $0
+    }
+  ')"
+
+  echo "## Ship"
+  echo
+  echo "| Step | Who sees it | Undo |"
+  echo "|---|---|---|"
+  awk -F'\t' '{ print "| " $1 " | " $2 " | " $3 " |" }' <<<"$rows"
+  [ -z "$full_text" ] || printf '\nFull text of a cut step:\n\n%s\n' "$full_text"
+  [ -z "$unmatched_steps" ] || printf '\nNon-undoable steps that are not a target:\n\n%s\n' "$unmatched_steps"
+  cat <<'EOF'
+
+```ask
+Ship this task?
+* Deliver | run every target in the table
+- Fix first | back to Execute with your comments
+- Hold | the task waits for you
+```
+EOF
+}
+
+case "$subcommand" in
+  spec) spec_head ;;
+  review) review_head ;;
+  ship) ship_panel ;;
+  *) fail "unknown subcommand: $subcommand. Use spec, review, or ship." ;;
+esac
