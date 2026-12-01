@@ -49,8 +49,11 @@ body_of() {  # <file> [new name of its "## Decisions" heading]: the file without
 }
 without_ask() { awk '/^```ask/ { skip = 1 } !skip { print } skip && /^```$/ { skip = 0 }'; }
 ask_panel() { [ -z "$ask_file" ] || { echo; cat "$ask_file"; }; }
+# <marker>: renames the first "## " heading of stdin to "## <marker>", so the marker heading carries content and is no empty card.
+# Content with no "## " heading gets the marker line on top.
+as_section() { awk -v marker="## $1" '!done && /^## / { $0 = marker; done = 1 } { lines[NR] = $0 } END { if (!done) print marker; for (i = 1; i <= NR; i++) print lines[i] }'; }
 
-# The marker headings must be unique in the page, so body_of renames a "## Decisions" heading of spec.md and review.md.
+# The marker headings must be unique in the page, so body_of renames a "## Decisions" heading of spec.md, review.md, and audit.md.
 sections=(Design)
 develop_shown=false
 if [ "$active" = develop ]; then
@@ -85,22 +88,21 @@ draft="$work_dir/task-draft.md"
 # page-head.sh writes the title, the status callout, and the spec, Result, and ship panels. It exits 2 on a missing file.
 {
   bash "$script_dir/page-head.sh" task "$task_dir"
-  printf '\n## Design\n\n'
-  if [ "$active" = design ]; then bash "$script_dir/page-head.sh" spec "$task_dir"; else bash "$script_dir/page-head.sh" spec "$task_dir" | without_ask; fi
+  echo
+  if [ "$active" = design ]; then bash "$script_dir/page-head.sh" spec "$task_dir"; else bash "$script_dir/page-head.sh" spec "$task_dir" | without_ask; fi | as_section Design
   echo
   body_of "$task_dir/spec.md" "Spec choices"
   [ "$active" != design ] || ask_panel
   if $develop_shown; then
-    printf '\n## Develop details\n\n'
-    bash "$script_dir/page-head.sh" review "$task_dir"
+    echo
+    bash "$script_dir/page-head.sh" review "$task_dir" | as_section "Develop details"
     echo
     body_of "$review_file" "Choices and undo" | sed "s/^## Guided diff\$/## $fifth_heading/"
     if [ "$active" = develop ]; then echo; bash "$script_dir/page-head.sh" ship "$task_dir"; ask_panel; fi
   fi
   if $review_shown; then
-    printf '\n## Review points\n\n'
-    [ ! -f "$audit_file" ] || body_of "$audit_file"
-    [ "$active" != review ] || ask_panel
+    echo
+    { [ ! -f "$audit_file" ] || body_of "$audit_file" "Audit decisions"; [ "$active" != review ] || ask_panel; } | as_section "Review points"
   fi
   [ -z "$decision_rows" ] || printf '\n## Decisions\n\n| Topic | Decision | Options with pros and cons | Impact scope |\n|---|---|---|---|\n%s\n' "$decision_rows"
 } > "$draft"

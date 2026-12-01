@@ -117,6 +117,13 @@ for case_name in design develop review; do
   done
 done
 assert "each nav link has a matching heading id" '[ "$missing_anchors" -eq 0 ]'
+empty_markers=0
+for case_name in design develop review; do
+  # the next non-blank line after a marker heading is another "## " heading: an empty card
+  empty_markers=$((empty_markers + $(awk '/^## (Design|Develop details|Review points|Decisions)$/ { marker = 1; next } marker && /^[ \t]*$/ { next } marker { if (/^## /) n++; marker = 0 } END { print n + 0 }' "$work_root/$case_name/tmp/task-draft.md")))
+done
+assert "no empty marker card" '[ "$empty_markers" -eq 0 ]'
+assert "inactive design section has no Approve the spec heading" '! grep -q "Approve the spec" "$(page_for develop)" && ! grep -q "Approve the spec" "$(page_for review)"'
 assert "css has position: sticky for the navbar" 'grep -q "position: sticky" "$page"'
 
 # real am.mjs: the heading ids of the installed am version, the diagram, and the layout at 375 and 1280 px
