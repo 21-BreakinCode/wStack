@@ -68,10 +68,20 @@ secret="$(printf 'b%.0s' $(seq 64))"
 printf '{"pid":%s,"port":45678,"secret":"%s","startedAt":%s}\n' "$$" "$secret" "$now_ms" >"$AM_HOME/serve.json"
 run_link
 token_pattern='[A-Za-z0-9_-]{22}'
-assert "a live server exits 0 and prints the 127.0.0.1 link" '[ "$rc" -eq 0 ] && [[ "$out" =~ ^link:\ http://127\.0\.0\.1:45678/p/${token_pattern}/wstack-2026-12-01-new-task-review\.html$ ]]'
+assert "a live server without --tailscale exits 3, since a phone cannot open 127.0.0.1" '[ "$rc" -eq 3 ] && [[ "$out" == *"runs without --tailscale"* ]] && [[ "$out" == *"serve --tailscale"* ]] && [[ "$out" != *"link:"* ]]'
 printf '{"pid":%s,"port":45678,"secret":"%s","startedAt":%s,"baseUrl":"http://100.64.0.1:45678"}\n' "$$" "$secret" "$now_ms" >"$AM_HOME/serve.json"
 run_link
 assert "a live server with baseUrl links on that origin" '[ "$rc" -eq 0 ] && [[ "$out" =~ ^link:\ http://100\.64\.0\.1:45678/p/${token_pattern}/wstack-2026-12-01-new-task-review\.html$ ]]'
+printf '{"theme":"gate","pages_dir":"served"}\n' >"$AM_HOME/config.json"
+run_link
+assert "a relative am pages_dir gets the copy under AM_HOME" '[ "$rc" -eq 0 ] && [ -f "$AM_HOME/served/wstack-2026-12-01-new-task-review.html" ]'
+printf '{"pages_dir":"~/phone-pages"}\n' >"$AM_HOME/config.json"
+run_link
+assert "a ~ am pages_dir gets the copy under HOME" '[ "$rc" -eq 0 ] && [ -f "$HOME/phone-pages/wstack-2026-12-01-new-task-review.html" ]'
+rm -f "$AM_HOME/config.json"
+printf '{"pid":%s,"port":45678,"secret":"\\ud800","startedAt":%s}\n' "$$" "$now_ms" >"$AM_HOME/serve.json"
+run_link
+assert "an odd serve.json secret exits 2, not the no-server 3" '[ "$rc" -eq 2 ]'
 printf '{"pid":%s,"port":45678,"secret":"%s","startedAt":1000}\n' "$$" "$secret" >"$AM_HOME/serve.json"
 run_link
 assert "a serve.json from before the boot exits 3" '[ "$rc" -eq 3 ]'

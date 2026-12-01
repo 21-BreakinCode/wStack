@@ -2,17 +2,17 @@
 
 ## 0.16.0 - 2026-12-01
 
-- **feat:** `/wstack:phone-link [page]` prints a phone link for a wStack page. With no page, it takes the newest page under `~/.wstack/pages/`. It copies the page into the answer-me-with-html pages folder and prints the `am serve` link. If `am serve` does not run, it prints the command that starts it (`am serve --tailscale --port 8765 --secret-file ~/.wstack/am-serve-secret`) and exits 3. It never starts the server itself.
-- **change:** With `device: mobile` or `--mobile`, the spec, review, and decision pages each get a phone link, not a Claude artifact. If no server runs, the task tells you the start command once and goes on. Remote Control for task sessions stays.
+- **feat:** `/wstack:phone-link [page]` prints a phone link for a wStack page. With no page, it takes the newest page under `~/.wstack/pages/`. It copies the page into the answer-me-with-html pages folder and prints the `am serve` link. If `am serve` does not run, it prints the command that starts it (`am serve --tailscale --port 8765 --secret-file ~/.wstack/am-serve-secret`) and exits 3. A server without `--tailscale` also gives exit 3, because a phone cannot open a `127.0.0.1` link. It never starts the server itself. If you set the am `pages_dir` setting, the copy goes there.
+- **change:** With `device: mobile` or `--mobile`, the spec, review, and decision pages each get a phone link, not a Claude artifact. If no server runs, the task tells you the start command and goes on. Remote Control for task sessions stays.
 - **change:** `render-page.sh` and `phone-link.sh` find am.mjs the same way, through `scripts/lib/am_path.sh`.
-- **remove:** The artifact rule `skills/start-task/references/mobile.md` and the `mobile-publish` eval.
+- **change:** The artifact rule `skills/start-task/references/mobile.md` and the `mobile-publish` eval are gone.
 - **change:** The `dev_mode` values in `wStack.yaml` are now `local_only` and `to_remote`. `local_only` keeps every step on this computer, and it replaces `quiet`. `to_remote` lets steps reach the remote (push, pull request, deploy, upload), and it replaces `work`. The default is `to_remote` Mon-Fri 9:00-18:30, else `local_only`.
 - **change:** The old names `quiet` and `work` still work. `/wstack:mode status` shows the new name and asks you to rename the old one, for example `dev_mode: to_remote (wStack.yaml, old name work: rename it)`.
 - **change:** `/wstack:mode set dev_mode` takes only `local_only`, `to_remote`, or `default`. It refuses `work` and `quiet` and names the new value. The quiet-mode hold message now says `/wstack-set dev_mode to_remote`. Quiet mode itself keeps its name: the flag `~/.wstack/quiet` and `/wstack:mode quiet on|off` do not change.
-- **fix:** The spec tag also covers the spec frontmatter and the contract gate patch. The keys that the flow writes while the page is open (`status`, `approved_at`, `session_ids`, `paused_from`) stay out. The ship tag also covers the spec body and the commit of the task repository.
+- **fix:** The spec tag also covers the spec frontmatter and the contract gate patch. The keys that the flow writes while the page is open (`status`, `approved_at`, `session_ids`, `paused_from`) stay out. The ship tag also covers the spec body and, for a `code` task, the commit of the task worktree. A task that waits at an ask during the update gets "no answer" for its next Reply once. Type the answer, or answer on the new page.
 - **fix:** A failed hash tool makes `page-head.sh` exit 2. Before, it printed a question with an empty tag.
 - **fix:** The goal on the spec page ends at the first sentence again, also before a lowercase word.
-- **fix:** Approve and Deliver ask back only the comments that no earlier Reply of the task holds. answer-me-with-html restores old comments from the browser, and those are not asked again. `scripts/reply-comments.sh` finds the new comments.
+- **fix:** Approve and Deliver ask back only the comments that no earlier Reply of the task holds. answer-me-with-html restores old comments from the browser, and those are not asked again. `scripts/reply-comments.sh` finds the new comments. Change and Fix first also take only the new comments. If none is left, Claude asks what to change.
 - **feat:** A typed `cancel` at the ship stop writes the retro note and cancels the task, like Cancel at the retry limit.
 - **fix:** A failing loop in `tests/test_skills.sh` no longer ends the whole test file.
 

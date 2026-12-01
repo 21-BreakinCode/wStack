@@ -87,10 +87,14 @@ def main(argv):
     if not file_name.endswith(".html") or re.search(r"[/\\\0]", file_name) or ".." in file_name:
         print("serve_link: not a page file name: %s" % file_name, file=sys.stderr)
         return 2
-    server = live_server(argv[1])
-    if server is None:
-        return 1
-    print(page_link(server, file_name))
+    try:
+        server = live_server(argv[1])
+        if server is None:
+            return 1
+        print(page_link(server, file_name))
+    except Exception as error:  # exit 1 means "no server", so an odd serve.json must not crash with exit 1
+        print("serve_link: %s" % error, file=sys.stderr)
+        return 2
     return 0
 
 

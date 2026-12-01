@@ -141,6 +141,10 @@ bash "$repo_root/scripts/frontmatter-set.sh" "$work_dir/with_repo/spec.md" works
 repo_ship_question="$(bash "$head_script" question ship "$work_dir/with_repo")"
 git -C "$work_dir/with_repo/repo" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -q --allow-empty -m two
 assert "a new commit in workspace_cwd gives a new ship tag" '[ "$repo_ship_question" != "$ship_question" ] && [ "$(bash "$head_script" question ship "$work_dir/with_repo")" != "$repo_ship_question" ]'
+bash "$repo_root/scripts/frontmatter-set.sh" "$work_dir/with_repo/spec.md" work_type ops
+ops_ship_question="$(bash "$head_script" question ship "$work_dir/with_repo")"
+git -C "$work_dir/with_repo/repo" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -q --allow-empty -m three
+assert "a commit in the workspace_cwd of a non-code task keeps the ship tag" '[ "$(bash "$head_script" question ship "$work_dir/with_repo")" = "$ops_ship_question" ]'
 printf -- '---\ntitle: demo-task review\nlang: en\n---\n\n%s\n' "$ship" > "$work_dir/ship-page.md"
 render_ok "ship panel" ship-page "$work_dir/ship-page.md"
 

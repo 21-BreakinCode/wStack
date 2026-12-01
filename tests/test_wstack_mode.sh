@@ -171,7 +171,7 @@ assert "status prints the held count" 'printf "%s\n" "$status_out" | grep -qx "h
 assert "away off removes the flag" '[ ! -e "$HOME/.wstack/away" ]'
 "$BASH" "$mode" quiet on >/dev/null 2>&1 || true
 assert "quiet on creates the flag" '[ -f "$HOME/.wstack/quiet" ]'
-assert "status after the switches" '[ "$("$BASH" "$mode" status 2>&1 | head -n 2 | tr "\n" " ")" = "away: off quiet: on " ]'
+assert "status after the switches" '[ "$(cd "$HOME" && "$BASH" "$mode" status 2>&1 | head -n 2 | tr "\n" " ")" = "away: off quiet: on " ]'
 "$BASH" "$mode" quiet off >/dev/null 2>&1 || true
 assert "quiet off removes the flag" '[ ! -e "$HOME/.wstack/quiet" ]'
 

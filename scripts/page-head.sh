@@ -61,7 +61,8 @@ version_tag() {  # spec|ship: "v" and the first 6 hex characters of the SHA-256 
     else
       body_of "$review_file"
       body_of "$spec_file"
-      workspace="$(fm_get "$spec_file" workspace_cwd)"
+      workspace=""  # only a code task owns its worktree, so a commit there means new work
+      [ "$(fm_get "$spec_file" work_type)" != code ] || workspace="$(fm_get "$spec_file" workspace_cwd)"
       [ -z "$workspace" ] || git -C "$workspace" rev-parse HEAD 2>/dev/null || true
     fi | { sha256sum 2>/dev/null || shasum -a 256; }
   )" || fail "cannot hash the $1 files: sha256sum or shasum is needed"
