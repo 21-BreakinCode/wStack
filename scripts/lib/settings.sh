@@ -4,10 +4,18 @@
 # It prints nothing when the project has no wStack.yaml, so a caller keeps its behavior from before the file.
 set -euo pipefail
 
-# shortcut: the default windows are fixed to UTC+8, add a timezone key when a user outside UTC+8 asks.
-settings_clock() {  # prints "<weekday 1-7> <hour 0-23>" in UTC+8. WSTACK_CLOCK overrides it for tests.
+# settings_clock prints "<weekday 1-7> <hour 0-23> <minute 0-59>" in the zone of WSTACK_TIMEZONE, else in UTC+8.
+# WSTACK_CLOCK overrides it for tests, and a WSTACK_CLOCK without minutes means minute 0.
+settings_clock() {
   if [ -n "${WSTACK_CLOCK:-}" ]; then printf '%s\n' "$WSTACK_CLOCK"; return 0; fi
-  TZ=UTC-8 date '+%u %H' | awk '{ print $1, $2 + 0 }'
+  local zone="${WSTACK_TIMEZONE:-}" zone_file="/usr/share/zoneinfo/${WSTACK_TIMEZONE:-}"
+  case "$zone" in /*|*..*) zone_file="" ;; esac  # a path, not a zone name
+  # date reads an unknown zone as UTC without an error, so only a file of the zone database counts.
+  if [ -n "$zone" ] && [ ! -f "$zone_file" ]; then
+    echo "wStack: WSTACK_TIMEZONE=$zone is not a zone name such as Asia/Taipei. wStack uses UTC+8." >&2
+    zone=""
+  fi
+  TZ="${zone:-UTC-8}" date '+%u %H %M' | awk '{ print $1, $2 + 0, $3 + 0 }'
 }
 
 main_worktree() {  # <dir>: the folder of the main worktree of the repository of dir. Fails outside a repository.
@@ -47,11 +55,12 @@ settings_raw_value() {  # <file> <key>: the value after "<key>:", without quotes
 }
 
 settings_default() {  # <key>: the value for a key that wStack.yaml leaves unset
-  local weekday hour
-  read -r weekday hour <<<"$(settings_clock)"
+  local weekday hour minute day_minute work_start_minute=$((9 * 60)) work_end_minute=$((18 * 60 + 30))
+  read -r weekday hour minute <<<"$(settings_clock)"
+  day_minute=$((hour * 60 + ${minute:-0}))
   case "$1" in
     device) echo laptop ;;
-    dev_mode) if [ "$weekday" -le 5 ] && [ "$hour" -ge 9 ] && [ "$hour" -lt 18 ]; then echo work; else echo quiet; fi ;;
+    dev_mode) if [ "$weekday" -le 5 ] && [ "$day_minute" -ge "$work_start_minute" ] && [ "$day_minute" -lt "$work_end_minute" ]; then echo work; else echo quiet; fi ;;
     decision) if [ "$hour" -ge 23 ] || [ "$hour" -lt 9 ]; then echo sleep; else echo interact; fi ;;
   esac
 }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.5 - 2026-12-01
+
+- **feat:** The env var `WSTACK_TIMEZONE` sets the zone of the default times in `wStack.yaml`, for example `Asia/Tokyo`. Set it in the `env` block of `~/.claude/settings.json` for every project, or of a project's `.claude/settings.local.json` for one project. Without it, the times stay UTC+8. An unknown zone name prints a warning and keeps UTC+8, because `date` reads an unknown zone as UTC without an error.
+- **change:** The default `dev_mode` is `work` until 18:30 on Mon-Fri, not 18:00. The clock now reads minutes too.
+
 ## 0.14.4 - 2026-11-30
 
 - **feat:** `wstack-mode.sh set <key> <value>` changes one setting of the current project's `wStack.yaml`. The value `default` comments the key out, so the time default applies again. The guard asks you before Claude runs it.

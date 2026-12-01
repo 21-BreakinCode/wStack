@@ -21,7 +21,8 @@ assert "no file: quiet off" '! mode_on quiet_on && ! mode_on away_on'
 
 cp "$repo_root/templates/wStack.yaml" "$repo/wStack.yaml"
 assert "template: Monday 10:00" '[ "$(setting device)" = laptop ] && [ "$(setting dev_mode)" = work ] && [ "$(setting decision)" = interact ]'
-assert "template: Monday 18:00 is quiet" '[ "$(WSTACK_CLOCK="1 18" setting dev_mode)" = quiet ]'
+assert "template: work ends at 18:30" '[ "$(WSTACK_CLOCK="1 18 29" setting dev_mode)" = work ] && [ "$(WSTACK_CLOCK="1 18 30" setting dev_mode)" = quiet ]'
+assert "template: a clock without minutes reads :00" '[ "$(WSTACK_CLOCK="1 18" setting dev_mode)" = work ] && [ "$(WSTACK_CLOCK="1 8" setting dev_mode)" = quiet ]'
 assert "template: Saturday 10:00 is quiet" '[ "$(WSTACK_CLOCK="6 10" setting dev_mode)" = quiet ]'
 assert "template: 23:00 is sleep" '[ "$(WSTACK_CLOCK="2 23" setting decision)" = sleep ]'
 assert "template: 8:00 is sleep" '[ "$(WSTACK_CLOCK="2 8" setting decision)" = sleep ] && [ "$(WSTACK_CLOCK="2 9" setting decision)" = interact ]'
@@ -37,6 +38,13 @@ rm "$HOME/.wstack/quiet"
 
 printf 'device: tablet\ndev_mode: party\ndecision: maybe\n' >"$repo/wStack.yaml"
 assert "invalid values count as the safe ones" '[ "$(setting device)" = laptop ] && [ "$(setting dev_mode)" = quiet ] && [ "$(setting decision)" = interact ]'
+
+clock_in() { (unset WSTACK_CLOCK; export WSTACK_TIMEZONE="$1"; source "$repo_root/scripts/lib/settings.sh"; settings_clock); }
+date_in() { TZ="$1" date '+%u %H %M' | awk '{ print $1, $2 + 0, $3 + 0 }'; }
+assert "no WSTACK_TIMEZONE: the clock is UTC+8" '[ "$(clock_in "")" = "$(date_in UTC-8)" ]'
+assert "WSTACK_TIMEZONE moves the clock" '[ "$(clock_in Asia/Kolkata)" = "$(date_in Asia/Kolkata)" ] && [ "$(clock_in Asia/Kolkata)" != "$(date_in UTC-8)" ]'
+assert "an unknown zone warns and uses UTC+8" '[ "$(clock_in Nowhere/Fake 2>/dev/null)" = "$(date_in UTC-8)" ] && clock_in Nowhere/Fake 2>&1 >/dev/null | grep -q "WSTACK_TIMEZONE=Nowhere/Fake"'
+assert "a path is not a zone" '[ "$(clock_in ../../../etc/passwd 2>/dev/null)" = "$(date_in UTC-8)" ]'
 
 printf 'dev_mode: quiet\n' >"$repo/wStack.yaml"
 worktree="$work_dir/a worktree"
