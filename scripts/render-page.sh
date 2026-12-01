@@ -6,7 +6,6 @@
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
-install_hint="install: claude plugin marketplace add QingYunA/answer-me-with-html && claude plugin install answer-me-with-html@answer-me-with-html"
 fail() { echo "render-page: $1" >&2; exit 2; }
 
 draft="${1:-}" out_html="${2:-}" theme_file="$script_dir/../themes/gate.json"
@@ -18,14 +17,8 @@ elif [ "$#" -gt 2 ]; then
 fi
 [ -f "$theme_file" ] || fail "theme file not found: $theme_file"
 
-amjs="${WSTACK_AMJS:-${EVAL_WSTACK_AMJS:-}}"
-if [ -z "$amjs" ]; then
-  plugin_list="$(claude plugin list --json 2>/dev/null)" || fail "claude plugin list failed. $install_hint"
-  install_path="$(jq -r '[.[] | select(.id == "answer-me-with-html@answer-me-with-html" and .enabled == true)] | first | .installPath // empty' <<<"$plugin_list")" || fail "unreadable plugin list"
-  [ -n "$install_path" ] || fail "answer-me-with-html is not installed and enabled. $install_hint"
-  amjs="$install_path/answer-me-with-html/scripts/am.mjs"
-fi
-[ -f "$amjs" ] || fail "am.mjs not found: $amjs. $install_hint"
+source "$script_dir/lib/am_path.sh"
+find_amjs
 
 theme_args=()
 if [ -n "$theme_file" ]; then
@@ -38,7 +31,7 @@ if [ -n "$theme_file" ]; then
   export AM_HOME="$theme_home"
 fi
 
-node "$amjs" render "$draft" -o "$out_html" --no-open --template doc ${theme_args[@]+"${theme_args[@]}"} >&2 || fail "render failed: fix the draft errors above. With no draft error, reinstall: $install_hint"
+node "$amjs" render "$draft" -o "$out_html" --no-open --template doc ${theme_args[@]+"${theme_args[@]}"} >&2 || fail "render failed: fix the draft errors above. With no draft error, reinstall: $am_install_hint"
 [ -s "$out_html" ] || fail "render produced no page: $out_html"
 
 bash "$script_dir/check-page-width.sh" "$out_html" 375
