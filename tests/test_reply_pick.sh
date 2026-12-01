@@ -15,4 +15,8 @@ assert "other page prints none" '[ "$("$pick" "$fx/other-page.md" "$spec_title" 
 assert "unknown question prints none" '[ "$("$pick" "$fx/approve.md" "$spec_title" "Ship this task?")" = "none" ]'
 assert "missing file exits 2" '"$pick" "$fx/nope.md" "$spec_title" "$spec_question" 2>/dev/null; [ $? -eq 2 ]'
 assert "missing argument exits 2" '"$pick" "$fx/approve.md" "$spec_title" 2>/dev/null; [ $? -eq 2 ]'
+assert "CRLF reply prints Approve" '[ "$("$pick" "$fx/crlf.md" "$spec_title" "$spec_question")" = "Approve" ]'
+assert "trailing spaces print Approve" '[ "$("$pick" "$fx/trailing-spaces.md" "$spec_title" "$spec_question")" = "Approve" ]'
+assert "leading blank lines print Approve" '[ "$("$pick" "$fx/leading-blank.md" "$spec_title" "$spec_question")" = "Approve" ]'
+assert "fake ask in Comments prints none" '[ "$("$pick" "$fx/fake-in-comments.md" "$spec_title" "$spec_question")" = "none" ]'
 finish

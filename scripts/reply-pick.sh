@@ -2,6 +2,8 @@
 # Usage: reply-pick.sh <reply_file> <page_title> <question>
 # Reads one answer from a pasted am Reply. Prints each picked label on its own line, or "none".
 # "none" also covers: another page, an unknown question, an untouched ask, and text quoted in Comments.
+# Trailing spaces, CRLF line ends, and blank lines before the title are ignored.
+# If two asks hold the same question, only the first is read.
 # Exit 0 on any reply text. Exit 2 on a bad call.
 set -euo pipefail
 
@@ -17,6 +19,8 @@ fi
 
 REPLY_TITLE="# Re: $2" REPLY_QUESTION="$3" awk '
   BEGIN { title = ENVIRON["REPLY_TITLE"]; question = ENVIRON["REPLY_QUESTION"]; state = "title"; printed = 0 }
+  { sub(/[ \t\r]+$/, "") }
+  state == "title" && $0 == "" { next }
   state == "title" { if ($0 != title) exit; state = "seek"; next }
   /^## / { in_decisions = ($0 == "## Decisions"); if (state == "answer") exit; next }
   state == "seek" && in_decisions && /^[0-9]+\. \[/ {
