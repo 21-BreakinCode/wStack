@@ -76,4 +76,7 @@ bash "$repo_root/scripts/frontmatter-set.sh" "$work_dir/old/spec.md" status exec
 assert "status set on an old-layout spec.md does not create task.md" '[ ! -e "$work_dir/old/task.md" ] && [ ! -e "$work_dir/task.md" ]'
 rc=0; bash "$repo_root/scripts/frontmatter-set.sh" "$work_dir/old/spec.md" status in-review || rc=$?
 assert "in-review is a valid status" '[ "$rc" = 0 ]'
+printf -- '---\ntask_id: o\nstatus: in-review\n---\n' > "$work_dir/old/task.md"  # Deliver writes task.md into an old task folder
+bash "$repo_root/scripts/frontmatter-set.sh" "$work_dir/old/spec.md" status delivered
+assert "status set on an old-layout spec.md mirrors to the task.md beside it" '[ "$(fm_get "$work_dir/old/task.md" status)" = delivered ]'
 finish

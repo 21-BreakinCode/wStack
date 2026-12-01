@@ -191,7 +191,10 @@ After each target, look for a remaining target. Ship a remaining target that nee
    - `## Tool and guard friction`: prompts, guard asks, failed commands, and waits.
    - `## Surprises`: anything else the next task needs to know.
    - `## Fact candidates`: a habit or rule of the user on this project that you learned in this task, with the reason. The weekly retro asks the user about each one.
-7. Set `status` to `delivered` in `spec.md`, unless Deliver opened a pull request: the `targets` list of `report.md` holds an `open a pull request` item. Then set `pr` to its number and `shipped_head` to the output of `git -C "$workspace_cwd" rev-parse HEAD`, run after the push, in `$task_root/task.md`, and set `status` to `in-review` in `spec.md` instead. `$task_root` is the parent of `$task_dir`.
+7. Set `status` to `delivered` in `spec.md`, unless Deliver opened a pull request: the `targets` list of `report.md` holds an `open a pull request` item. Then do these steps instead. `$task_root` is `$(source "$scripts/lib/task-dir.sh" && task_root_of "$task_dir")`.
+   1. If `$task_root/task.md` does not exist, the task is an old one with no `work/`. Copy `${CLAUDE_PLUGIN_ROOT}/templates/task.md` to `$task_root/task.md`. Replace `{{task_id}}`, `{{status}}`, `{{work_type}}`, and `{{repo}}` with the values in `spec.md`. Replace `{{page}}` with `$HOME/.wstack/pages/<task_id>/task.html`.
+   2. In `$task_root/task.md`, set `pr` to the pull request number. Set `shipped_head` to the output of `git -C "$workspace_cwd" rev-parse HEAD`, run after the push.
+   3. Set `status` to `in-review` in `spec.md`.
 8. Tell the user what shipped and how to undo it. Then give the parts of `## Where` in `report.md`: the file tree, the line for each repository that did not change, the open commands, and the reading order. If `sleep-decisions.md` in `$task_dir` has rows, list every row, high impact first, then medium, then low. Each row is an answer that Claude gave for the user. Ask nothing.
 9. If this session entered the task worktree with `EnterWorktree`, call `ExitWorktree` with `action: "keep"`. The worktree stays on disk.
 

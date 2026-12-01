@@ -45,7 +45,7 @@ If a value is a relative path, make it absolute with `cd <value> && pwd`.
 
 In this file `$vault` is the vault path, `$tasks_dir` is the tasks folder, and `$scripts` is `${CLAUDE_PLUGIN_ROOT}/scripts`.
 
-`$task_dir` is the `work/` folder of the task. `$task_root` is its parent and holds `task.md`. The task id is the name of `$task_root`.
+`$task_dir` is the `work/` folder of the task. `$task_root` is `$(source "$scripts/lib/task-dir.sh" && task_root_of "$task_dir")` and holds `task.md`. For a new task, it is the parent of `$task_dir`. An old task has no `work/`, so both are the same folder. The task id is the name of `$task_root`. In every wStack skill and agent, "task folder" and `<task folder>` mean `$task_dir`, the `work/` folder. Besides `work/`, the task root holds only `task.md`.
 
 ## Launch mode
 

@@ -230,7 +230,10 @@ deliver_step0="$(grep -F '0. If the mode shows `away: on`' "$deliver_skill")"
 assert "RF6a: deliver step 0 judges each target that needs approval and ships only on a proceed line" \
   '[[ "$deliver_step0" == *"If it returns a \`proceed\` line, the target ships"* ]] && [[ "$deliver_step0" != *"merge"* ]]'
 assert "deliver has no merge section and no gh pr merge" '! grep -qF "### Merge" "$deliver_skill" && ! grep -qF "gh pr merge" "$deliver_skill"'
-assert "deliver sets in-review, pr, and shipped_head after a pull request" 'grep -qF "\`in-review\` in \`spec.md\` instead" "$deliver_skill" && grep -qF "\`pr\` to its number and \`shipped_head\`" "$deliver_skill" && grep -qF "rev-parse HEAD" "$deliver_skill"'
+assert "deliver sets in-review, pr, and shipped_head after a pull request" 'grep -qF "3. Set \`status\` to \`in-review\` in \`spec.md\`." "$deliver_skill" && grep -qF "set \`pr\` to the pull request number. Set \`shipped_head\`" "$deliver_skill" && grep -qF "rev-parse HEAD" "$deliver_skill"'
+assert "deliver finds task.md with task_root_of and makes it for an old task" 'grep -qF "task_root_of \"\$task_dir\"" "$deliver_skill" && grep -qF "If \`\$task_root/task.md\` does not exist, the task is an old one with no \`work/\`. Copy \`\${CLAUDE_PLUGIN_ROOT}/templates/task.md\`" "$deliver_skill"'
+assert "start-task defines task_root with task_root_of and the words task folder" 'grep -qF "task_root_of \"\$task_dir\"" "$start_skill" && grep -qF "\"task folder\" and \`<task folder>\` mean \`\$task_dir\`" "$start_skill"'
+assert "continue-work reads the task id from spec.md" 'grep -qF "The task id is \`task_id\` in \`\$task_dir/spec.md\`." "$resume_skill" && ! grep -qF "The task id is the name of that folder." "$resume_skill"'
 assert "deliver: away mode uses the judge, quiet mode holds and lists held targets" 'grep -qF "wstack:risk-judge" "$deliver_skill" && grep -qF "quiet mode held: <targets>" "$deliver_skill" && grep -qF "held: []" "$repo_root/templates/report.md"'
 assert "deliver: pr-attach exit 4 means held" 'grep -qF "\`pr-attach.sh\` exit 4 means held" "$deliver_skill" && grep -qF "wstack-mode.sh\" status" "$deliver_skill" && ! grep -qF -- "--source quiet" "$deliver_skill"'
 assert "CLAUDE.md lists mode as user-invoked" 'grep -F "disable-model-invocation" "$repo_root/CLAUDE.md" | grep -qF "\`mode\`"'

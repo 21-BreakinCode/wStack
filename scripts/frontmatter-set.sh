@@ -3,6 +3,7 @@
 #        frontmatter-set.sh --append <file> <key> <json-object>
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/frontmatter.sh"
+source "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/task-dir.sh"
 
 mode=set
 if [ "${1:-}" = "--append" ]; then mode=append; shift; fi
@@ -23,7 +24,7 @@ if [ "$key" = status ]; then
   esac
 fi
 fm_set "$file" "$key" "$value"
-if [ "$key" = status ] && [ "$(basename "$file")" = spec.md ] && [ "$(basename "$(dirname "$file")")" = work ]; then
-  task_md="$(dirname "$file")/../task.md"
+if [ "$key" = status ] && [ "$(basename "$file")" = spec.md ]; then
+  task_md="$(task_root_of "$(dirname "$file")")/task.md"  # an old task holds task.md next to spec.md, once Deliver writes it
   [ ! -f "$task_md" ] || fm_set "$task_md" status "$value"
 fi
