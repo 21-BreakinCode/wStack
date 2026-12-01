@@ -59,7 +59,7 @@ Status stays `drafting` until the page exists.
    - Exit 1: the page is too wide. Shorten wide tables and long lines in the draft, and run it again. Stop after 3 tries and tell the user the width.
    - Exit 2: print the stderr of the script as it is. It names the cause and the fix. Write a `stop` line in `run-log.md`. Append a stop item with `"stage":"confirmation"` and the reason `spec page not rendered: <first stderr line>`, as "Stop items" in `SKILL.md` says. Set `status` to `waiting-user` and stop.
 7. If `mobile` is `true` in the frontmatter, publish the spec page as a Claude artifact. Follow `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/mobile.md` with `$page` set to `$HOME/.wstack/pages/<task_id>/spec.html`.
-8. Set `status` to `awaiting-approval`. Tell the user the path `$HOME/.wstack/pages/<task_id>/spec.html`, and ask for approval. End the reply with one line: answer on the page and paste the Reply here, or type `approve`. End the reply. Wait.
+8. Set `status` to `awaiting-approval`. Then run `touch "$HOME/.wstack/pages/<task_id>/spec.html"`, so the page is newer than `spec.md`. Tell the user the path `$HOME/.wstack/pages/<task_id>/spec.html`, and ask for approval. End the reply with one line: answer on the page and paste the Reply here, or type `approve`. End the reply. Wait.
 
 ## The answer
 
