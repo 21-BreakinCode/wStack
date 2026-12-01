@@ -226,4 +226,9 @@ assert "continue-work starts from a handover note: a live job link, else TL;DR, 
 assert "continue-work marks the linked note as continued" 'grep -qF "pause_link.py\" continue" "$resume_skill" && grep -qF -- "- handover:" "$resume_skill"'
 assert "wrap-up-handovers reports the linked job of each note" 'grep -qF "pause_link.py\" state" "$handover_wrap_skill" && grep -qF "paused, continued, or missing" "$handover_wrap_skill"'
 assert "create-handover writes the branch frontmatter" 'grep -qxF "branch: \$BRANCH" "$handover_create_skill" && grep -qF "git rev-parse --abbrev-ref HEAD" "$handover_create_skill"'
+# Task folder layout: task.md at the root, task files in work/
+start_skill="$repo_root/skills/start-task/SKILL.md"
+assert "start-task defines task_dir as the work folder" 'grep -qF "\`\$task_dir\` is the \`work/\` folder of the task." "$start_skill" && grep -qF "The task id is the name of \`\$task_root\`." "$start_skill"'
+assert "work mode resolves the folder with work_dir_of" 'grep -qF "work_dir_of \"\$vault/\$tasks_dir/<task_id>\"" "$start_skill"'
+assert "no skill derives the task id from basename of task_dir" '! grep -rqF "basename \"\$task_dir\"" "$repo_root/skills" "$repo_root/agents"'
 finish

@@ -18,7 +18,7 @@ Read the shell variables with `echo "${WSTACK_VAULT_PATH:-}" "${EVAL_WSTACK_VAUL
 
 If the vault path is relative, make it absolute with `cd <value> && pwd`.
 
-In this file `$vault` is the vault path, `$tasks_dir` is the tasks folder, `$today` is today, and `$scripts` is `${CLAUDE_PLUGIN_ROOT}/scripts`.
+In this file `$vault` is the vault path, `$tasks_dir` is the tasks folder, `$today` is today, and `$scripts` is `${CLAUDE_PLUGIN_ROOT}/scripts`. The `folder` of a task in `$data` holds its task files: in `work/` for a new task, at the top level for an old one.
 
 ## Collect the week
 

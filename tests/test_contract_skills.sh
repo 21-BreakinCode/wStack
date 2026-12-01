@@ -114,7 +114,7 @@ done
 assert "write-back: None patch still writes decisions" 'has "$writeback_part" "Decisions do not depend on the patch"'
 assert "write-back: decision files are written under the lock" 'has "$writeback_part" "next-decision-id \"\$decisions_dir\""'
 assert "write-back: the reuse glob needs a 4-digit id before the slug" 'has "$writeback_part" "\"\$decisions_dir\"/[0-9][0-9][0-9][0-9]-\"\$(basename \"\$draft\")\""'
-assert "write-back: a retry reuses the decision file of the same slug and task" 'has "$writeback_part" "grep -qF \"/\$(basename \"\$task_dir\")/spec]]\"" && has "$writeback_part" "so a retry makes no second copy"'
+assert "write-back: a retry reuses the decision file of the same slug and task" 'has "$writeback_part" "grep -qF \"/\$(basename \"\$(dirname \"\$task_dir\")\")/spec]]\"" && has "$writeback_part" "so a retry makes no second copy"'
 assert "decision template links the tasks folder" 'grep -qF "task: \"[[{{tasks_dir}}/{{task_id}}/spec]]\"" "$decision_template"'
 
 # Deliver: Pending items

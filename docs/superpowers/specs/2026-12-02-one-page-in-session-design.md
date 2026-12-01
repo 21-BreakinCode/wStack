@@ -59,7 +59,7 @@ If the table has no rows, the Decisions tab is hidden.
 - In interact mode, a question that today goes on `decision-<n>.html` goes into the active section instead.
 - The phone link (`phone-link.sh`) points at `task.html`.
 
-Navbar approach (picked by the user): render the page with answer-me-with-html as today (`render-page.sh`, `doc` template), then a wStack step adds a sticky top bar. The bar shows one section at a time. It hooks the top-level section headings of the am output. If the hook finds no sections, the page stays a plain long page and the step prints a warning. A test pins the hook against the installed am version.
+Navbar approach (picked by the user): render the page with answer-me-with-html as today (`render-page.sh`, `doc` template). Then a wStack step adds a sticky top bar of anchor links, one per section. All sections stay on one page. The link that the user gets opens the page at the active section. There is no script, because am pages set a Content-Security-Policy that blocks injected scripts. A test pins the heading ids against the installed am version.
 
 Approaches considered:
 

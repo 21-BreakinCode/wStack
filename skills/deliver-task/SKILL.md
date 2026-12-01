@@ -122,7 +122,7 @@ Read the values in the same Bash call as the commands that use them: `source "$s
      decision_file=""
      for existing in "$decisions_dir"/[0-9][0-9][0-9][0-9]-"$(basename "$draft")"; do
        [ -e "$existing" ] || continue
-       if grep -s '^task: ' "$existing" | grep -qF "/$(basename "$task_dir")/spec]]"; then decision_file="$existing"; fi
+       if grep -s '^task: ' "$existing" | grep -qF "/$(basename "$(dirname "$task_dir")")/spec]]"; then decision_file="$existing"; fi
      done
      if [ -z "$decision_file" ]; then
        id="$(bash "$scripts/contract-edit.sh" next-decision-id "$decisions_dir")"
@@ -214,7 +214,7 @@ Use this stop when a target fails. Never retry the target before the user says y
 
 The contract gate runs this (step G4 of Confirmation). At G4 the brief does not exist yet. `$contract_file` comes from `contract-path.sh`, and `<base_branch>` from `yq '.base_branch' "$contract_file"`. Read `pending` with `yq -o json -I0 '.pending' "$contract_file"`. It is a list of `{"pr":<n>,"task":"<id>"}` items. If it is empty, do nothing.
 
-For each item, run `gh pr view <pr> --json state -q .state` in the repository folder. The task folder of the item is the output of `(source "$scripts/lib/task-dir.sh" && task_dir_of "$vault" "$tasks_dir" <task>)`. It finds the task in the archive too. If it prints nothing, the folder does not exist.
+For each item, run `gh pr view <pr> --json state -q .state` in the repository folder. The task root of the item is the output of `(source "$scripts/lib/task-dir.sh" && task_dir_of "$vault" "$tasks_dir" <task>)`. It finds the task in the archive too. If it prints nothing, the folder does not exist. The task folder of the item is `work_dir_of` of that root, from the same file, because `contract.patch.yaml` and `contract.writeback.before.yaml` are in `work/`.
 
 - `OPEN`: keep the item.
 - `gh` fails or prints another value: keep the item.

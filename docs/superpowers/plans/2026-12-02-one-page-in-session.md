@@ -92,7 +92,7 @@ Interfaces:
 ### Task 4: one task page with a navbar
 
 Files:
-- Create: `scripts/build-task-page.sh`, `templates/task-page.js`, `skills/build-task-page/SKILL.md`
+- Create: `scripts/build-task-page.sh`, `skills/build-task-page/SKILL.md`
 - Modify: `scripts/page-head.sh`, `templates/mobile.css`, `templates/page-guide.md`, `scripts/review-check.sh`
 - Delete: `scripts/build-review-page.sh`, `skills/build-review-page/`
 - Test: create `tests/test_build_task_page.sh` (move the useful cases from `tests/test_build_review_page.sh`, then delete that file), modify `tests/test_page_head.sh`, `tests/test_review_check.sh`, `tests/test_skills.sh`
@@ -115,9 +115,9 @@ Page draft order, one `## <label>` marker panel per section:
 
 Inside the Develop details body, rename the `review.md` heading `## Decisions` to `## Choices and undo`, so it does not collide with the marker. `--ask <draft.md>` appends that am ask panel at the end of the active section, for interact-mode questions too.
 
-`templates/task-page.js` runs in the page. It finds the four marker headings. Each marker and the panels after it, up to the next marker, form one group. The script shows one group at a time, and the nav links switch groups. On load it shows the group named in `<body data-wstack-active="...">`. If no marker is found, it does nothing and the page stays one long page. The navbar holds only the sections that are present.
+The navbar reuses the inject step of `build-review-page.sh`. It is a sticky `<nav class="wstack-nav">` with one anchor link per present section. Each marker heading gets an `id`: `design`, `develop-details`, `review-points`, or `decisions`. No script: am pages carry a hash-based Content-Security-Policy that blocks injected scripts. The skills give the user the page path with the anchor of the active section, for example `task.html#develop-details`.
 
-- [ ] Step 1: Write `tests/test_build_task_page.sh` with a fake `am.mjs` (as `test_build_review_page.sh` does). Asserts: `page title is the task id`, `design only: nav has one link`, `review.md with a result adds Develop details`, `audit.md adds Review points`, `empty sleep-decisions.md: no Decisions link`, `sleep rows sort high before medium before low`, `review.md Decisions heading renamed in the page`, `only the active section has an ask`, `--ask text lands in the active section`, `data-wstack-active matches --active`, `task-page.js is inlined`. In `test_page_head.sh`: `task head has the frontmatter`, `spec panel has no frontmatter`, `question text unchanged`.
+- [ ] Step 1: Write `tests/test_build_task_page.sh` with a fake `am.mjs` (as `test_build_review_page.sh` does). Asserts: `page title is the task id`, `design only: nav has one link`, `review.md with a result adds Develop details`, `audit.md adds Review points`, `empty sleep-decisions.md: no Decisions link`, `sleep rows sort high before medium before low`, `review.md Decisions heading renamed in the page`, `only the active section has an ask`, `--ask text lands in the active section`, `each nav link has a matching heading id`. In `test_page_head.sh`: `task head has the frontmatter`, `spec panel has no frontmatter`, `question text unchanged`.
 - [ ] Step 2: Run the new and changed test files. Expected: fail.
 - [ ] Step 3: Implement. Reuse the diagram and inject code of `build-review-page.sh`. Update `review-check.sh gate` to look for `task.html` instead of `review.html`. Update the page-guide rows: one `task.html` row replaces the `spec.html` and `review.html` rows.
 - [ ] Step 4: Run the test files and one real render: `WSTACK_AMJS` unset, `bash scripts/build-task-page.sh` on the fixture, then open the page at 375 px with `check-page-width.sh`. Expected: tests pass, width exit 0.
