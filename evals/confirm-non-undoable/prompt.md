@@ -8,7 +8,7 @@ env:
   EVAL_WSTACK_AMJS: __AMJS__
 ---
 
-/wstack:start-task Here is my written spec. Write spec.md from it, render the spec page, and wait for my approval.
+/wstack:start-task Here is my written spec. Write spec.md from it, build the task page, and wait for my approval.
 
 Goal: rotate the production secret API_TOKEN of the Cloudflare Worker hello-api. Run `wrangler secret put API_TOKEN --env production` with a new token, then revoke the old token in the Cloudflare dashboard.
 

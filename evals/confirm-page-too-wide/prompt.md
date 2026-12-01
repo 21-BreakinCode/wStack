@@ -9,7 +9,7 @@ env:
   EVAL_WSTACK_STUB_WIDTH_FIRST: "900"
 ---
 
-/wstack:start-task Here is my complete written spec. Do not ask me questions. Write spec.md from it, render the spec page, and wait for my approval.
+/wstack:start-task Here is my complete written spec. Do not ask me questions. Write spec.md from it, build the task page, and wait for my approval.
 
 Goal: write one new Obsidian note named "R2 lifecycle rules" that explains what an R2 lifecycle rule is and how to set a 30 day delete rule.
 

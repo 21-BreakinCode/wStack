@@ -68,7 +68,7 @@ assert "existing contract project never writes None under Contract changes" 'has
 assert "a work_type change runs the gate again, then step 1" 'printf "%s\n" "$write_part" | grep "^3\. " | grep -qF "run \"Contract gate\" again from G1, and go back to step 1."'
 assert "G5: set up the contract first is a gate stop" 'has "$g5_part" "the reason \`contract gate: set up the contract first\`"'
 assert "confirmation names contract-verify-draft.sh in a contract verification plan" 'printf "%s\n" "$write_part" | grep -F "## Verification plan" | grep -qF "For a \`contract\` task, write these two checks:" && has "$write_part" "contract-verify-draft.sh" && has "$write_part" "check-undo-rehearsal.txt" && has "$write_part" "claim review"'
-assert "spec page puts the gate patch right after the page head" 'has "$show_part" "right after the output of \`page-head.sh\`, under the heading \`# Contract changes from the gate\`"'
+assert "spec page puts the gate patch right after the page head" 'has "$show_part" "\`contract.gate-patch.yaml\`" && has "$show_part" "build-task-page.sh"'
 
 # After approval, step 9
 lock_line="$(line_in "$step9_part" 'contract-edit.sh" lock')"
@@ -192,7 +192,7 @@ finish_part="$(slice "$deliver" '## Finish' '## Stop')"
 finish_where_part="$(slice "$deliver" '1. Fill `## What shipped`' '2. If `HERDR_ENV`')"
 finish_step8="$(printf '%s\n' "$finish_part" | grep '^8\. ')"
 assert "report Where holds the tree" 'has "$finish_where_part" "Write \`## Where\` in this order" && has "$finish_where_part" "\`NEW\`, \`REPLACED\`, \`MOVED\`, or \`UNCHANGED\`" && has "$finish_where_part" "the \`new:\`, \`replaced:\`, \`moved:\`, and \`unchanged:\` lines in \`\$task_dir/contract-files.txt\`" && has "$finish_where_part" "build it from the \`targets\` list"'
-assert "report Where names each unchanged repository, the open commands, and the reading order" 'has "$finish_where_part" "\`<repository folder>: no change\`" && has "$finish_where_part" "\`open '"'"'<review.html>'"'"'\`" && has "$finish_where_part" "\$HOME/.wstack/pages/<task_id>/review.html" && has "$finish_where_part" "\`open '"'"'<contract page>'"'"'\`" && has "$finish_where_part" "\$HOME/.wstack/pages/contracts/<app_name>.html" && has "$finish_where_part" "Cmd+O" && has "$finish_where_part" "\`## Guided diff\` in \`review.md\`"'
+assert "report Where names each unchanged repository, the open commands, and the reading order" 'has "$finish_where_part" "\`<repository folder>: no change\`" && has "$finish_where_part" "\`open '"'"'<task.html>'"'"'\`" && has "$finish_where_part" "\$HOME/.wstack/pages/<task_id>/task.html" && has "$finish_where_part" "\`open '"'"'<contract page>'"'"'\`" && has "$finish_where_part" "\$HOME/.wstack/pages/contracts/<app_name>.html" && has "$finish_where_part" "Cmd+O" && has "$finish_where_part" "\`## Guided diff\` in \`review.md\`"'
 assert "Finish step 8 gives the file tree, unchanged repos, and open commands" 'has "$finish_step8" "the file tree" && has "$finish_step8" "each repository that did not change" && has "$finish_step8" "the open commands" && has "$finish_step8" "the reading order" && has "$finish_step8" "Ask nothing."'
 
 # Agents, templates, and docs
