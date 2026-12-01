@@ -143,8 +143,6 @@ For a task pause, replace step 1 of "How to continue" with these two steps. Then
 
 List every background agent and background shell this session started. Use your own context. If the ListAgents tool is available, use it to find the subagents. A compaction can remove the task ids from your context. Then tell the user to open `/tasks`. It lists everything running in the background. The user stops what they pick there.
 
-Do not stop a herdr task worker that this session launched. It goes under "Still running" with its pane name.
-
 ### Stop agents at a clean spot
 
 1. If no background agent runs, go to "Stop shells and traced processes". Give each running agent a short name of letters, digits, and `-`. Its checkpoint file is `<abs job folder>/agents/<name>.md`.
@@ -207,7 +205,7 @@ Under "Source agent context (optional)", list your own private paths as absolute
 1. Read the git state again with `git -C "<path>" status --porcelain` and `rev-parse HEAD` for each path, and replace the `git state` field, because stopped work can change the files.
 2. Under "Stopped agents", write for each agent its name and what it was doing. Add `agents/<name>-brief.md`. If the checkpoint exists, also add `agents/<name>.md`.
 3. Under "Stopped shells", write for each shell the command, its folder, and why it stopped.
-4. Under "Still running", write each process and session that is still running, with its pid. A herdr task worker goes here with its pane name. If nothing runs, write `none`.
+4. Under "Still running", write each process and session that is still running, with its pid. If nothing runs, write `none`.
 5. Replace each `pending` that is left with `none`.
 6. Redact the job, for a task job and a session job alike. A task job sits in the vault, and a sync service can copy it. The block runs `redact-log.sh` over `job.md` and every file under `agents/`. It redacts each file into a temp file and moves the temp file into place only on success. Run it in one Bash call:
 

@@ -170,35 +170,30 @@ assert "exclude: added" '[ "$(bash "$repo_root/scripts/handover/ensure-exclude.s
 assert "exclude: second run" '[ "$(bash "$repo_root/scripts/handover/ensure-exclude.sh" "$exclude_repo" /wStack.yaml)" = "already present" ]'
 assert "exclude: git ignores it" 'touch "$exclude_repo/wStack.yaml" && git -C "$exclude_repo" check-ignore -q wStack.yaml'
 
-# launch-task writes the file, and device decides Remote Control and mobile.
+# launch-task needs the file, and device decides mobile (the phone link).
 export HERDR_CONFIG_PATH="$work_dir/herdr config.toml"
 printf '[worktrees]\ndirectory = "%s/wt"\n' "$work_dir" >"$HERDR_CONFIG_PATH"
-export PATH="$repo_root/tests/fixtures/bin:$PATH"
-export FAKE_LOG="$work_dir/log" HERDR_ENV=1 WSTACK_HERDR_SESSION=wstack-test WSTACK_TRUST_TIMEOUT=2
 vault="$work_dir/my vault"; mkdir -p "$vault"
 new_task() { bash "$repo_root/scripts/new-task-folder.sh" --vault "$vault" --tasks-dir T --slug "$1" --date 2026-11-30 --work-type code | tail -n 1; }
-has_call() { grep -qxF -- "$(printf '%q ' --session wstack-test "$@")" "$FAKE_LOG"; }
 launch_repo="$work_dir/launch repo"
 git init -q -b main "$launch_repo"
 git -C "$launch_repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 
-task_dir="$(new_task no-file)"; : >"$FAKE_LOG"
-rc=0; launch_err="$(FAKE_AGENT_NAME=no-file-2 bash "$repo_root/scripts/launch-task.sh" --task-dir "$task_dir" --repo-path "$launch_repo" 2>&1 >/dev/null)" || rc=$?
+task_dir="$(new_task no-file)"
+rc=0; launch_err="$(bash "$repo_root/scripts/launch-task.sh" --task-dir "$task_dir" --repo-path "$launch_repo" 2>&1 >/dev/null)" || rc=$?
 assert "launch: no file stops with exit 7" '[ "$rc" = 7 ] && [[ "$launch_err" == *"run /wstack:init-service"* ]]'
-assert "launch: no file starts nothing" '[ ! -s "$FAKE_LOG" ] && [ "$(fm_get "$task_dir/spec.md" status)" = cancelled ]'
+assert "launch: no file cancels the task" '[ "$(fm_get "$task_dir/spec.md" status)" = cancelled ] && [ -z "$(fm_get "$task_dir/spec.md" workspace_cwd)" ]'
 assert "launch: no file writes no file" '[ ! -e "$launch_repo/wStack.yaml" ]'
 
 (cd "$launch_repo" && bash "$repo_root/scripts/wstack-mode.sh" init >/dev/null)
-task_dir="$(new_task first-run)"; : >"$FAKE_LOG"
-FAKE_AGENT_NAME=first-run-2 bash "$repo_root/scripts/launch-task.sh" --task-dir "$task_dir" --repo-path "$launch_repo" >/dev/null
-assert "launch: laptop has no Remote Control" 'has_call agent start first-run --kind claude --pane w2:p1 -- --name first-run --permission-mode bypassPermissions'
+task_dir="$(new_task first-run)"
+bash "$repo_root/scripts/launch-task.sh" --task-dir "$task_dir" --repo-path "$launch_repo" >/dev/null
 assert "launch: laptop is not mobile" '[ "$(fm_get "$task_dir/spec.md" mobile)" = false ]'
 
 printf 'device: mobile\n' >"$launch_repo/wStack.yaml"
-task_dir="$(new_task phone-run)"; : >"$FAKE_LOG"
-FAKE_AGENT_NAME=phone-run-2 bash "$repo_root/scripts/launch-task.sh" --task-dir "$task_dir" --repo-path "$launch_repo" >/dev/null
+task_dir="$(new_task phone-run)"
+bash "$repo_root/scripts/launch-task.sh" --task-dir "$task_dir" --repo-path "$launch_repo" >/dev/null
 assert "launch: keeps a user file" 'grep -qx "device: mobile" "$launch_repo/wStack.yaml"'
-assert "launch: mobile has Remote Control" 'has_call agent start phone-run --kind claude --pane w2:p1 -- --remote-control phone-run --name phone-run --permission-mode bypassPermissions'
-assert "launch: mobile sets the spec" '[ "$(fm_get "$task_dir/spec.md" mobile)" = true ] && has_call agent prompt phone-run "/wstack:start-task --task 2026-11-30-phone-run --mobile"'
+assert "launch: mobile sets the spec" '[ "$(fm_get "$task_dir/spec.md" mobile)" = true ]'
 
 finish

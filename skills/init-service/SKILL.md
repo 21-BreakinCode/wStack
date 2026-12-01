@@ -175,16 +175,12 @@ On "Launch a contract task", resolve the tasks folder as start-task does. Take t
 printf '%s\n' "TASKS_DIR WSTACK=${WSTACK_TASKS_DIR:-} EVAL=${EVAL_WSTACK_TASKS_DIR:-}"
 ```
 
-Then read "Launch mode" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/SKILL.md` (a user-invoked skill, so read the file and follow it). Set `$tasks_dir` to the tasks folder and `$scripts` to `${CLAUDE_PLUGIN_ROOT}/scripts`. Run its steps with the idea `set up the contract`, the work type `contract`, and the repository `$REPO_ROOT`. Run the `gh repo view` command from `$REPO_ROOT`.
-
-Never run work mode in this session. Set the `Contract:` line from the result of Launch mode:
+Then read "Launch mode" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/SKILL.md` (a user-invoked skill, so read the file and follow it). Set `$tasks_dir` to the tasks folder and `$scripts` to `${CLAUDE_PLUGIN_ROOT}/scripts`. Run its steps 1 to 7 with the idea `set up the contract`, the work type `contract`, and the repository `$REPO_ROOT`. Run the `gh repo view` command from `$REPO_ROOT`. Do not run work mode yet. Set the `Contract:` line from the result:
 
 | Result | `Contract:` line |
 |---|---|
-| `launch-task.sh` exit 0 | `task <task_id> launched` |
-| `launch-task.sh` exit 3 (not inside herdr) | `task <task_id> created, not launched (not inside herdr)`. Print `cd "$REPO_ROOT" && claude "/wstack:start-task --task <task_id>"`. |
-| `launch-task.sh` exit 5 | The first stderr line. Print the cleanup hint from stderr. |
-| `launch-task.sh` exit 1, 4, or 6, or a failed preflight | The first stderr line (or output line for the preflight). |
+| `launch-task.sh` exit 0 | `task <task_id> started` |
+| `launch-task.sh` exit 1, 6, or 7, or a failed preflight | The first stderr line (or output line for the preflight). |
 
 In every case go to Phase 9.
 
@@ -200,7 +196,7 @@ Print one block for each target, in the order given. For a target that stopped e
     Symlink:        $REPO_ROOT/handover -> (above)
     Local exclude:  /handover (added | already present)
     Settings:       $REPO_ROOT/wStack.yaml
-    Contract:       present (<status>) | task <task_id> launched | not set up | <error>
+    Contract:       present (<status>) | task <task_id> started | not set up | <error>
 
 ✗ $REPO_ROOT: skipped by user | <the error that stopped it>
 
@@ -211,6 +207,8 @@ Next: /wstack:create-handover <topic>
 ```
 
 If no target was dropped, leave out the `Skipped:` part.
+
+Phase 8 can start contract tasks. If it started one or more, run work mode of start-task in this session for the first one after the report: follow "Work mode" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/SKILL.md` with `--task <task_id>`. For each other started task, print `/wstack:start-task --task <task_id>`.
 
 ## Check mode
 

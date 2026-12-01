@@ -201,6 +201,7 @@ After each target, look for a remaining target. Ship a remaining target that nee
    - `## Fact candidates`: a habit or rule of the user on this project that you learned in this task, with the reason. The weekly retro asks the user about each one.
 7. Set `status` to `delivered` in `spec.md`.
 8. Tell the user what shipped and how to undo it. Then give the parts of `## Where` in `report.md`: the file tree, the line for each repository that did not change, the open commands, and the reading order. If `sleep-decisions.md` in `$task_dir` has rows, list every row, high impact first, then medium, then low. Each row is an answer that Claude gave for the user. Ask nothing.
+9. If this session entered the task worktree with `EnterWorktree`, call `ExitWorktree` with `action: "keep"`. The worktree stays on disk.
 
 ## Stop
 

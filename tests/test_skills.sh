@@ -63,9 +63,18 @@ assert "init-service check mode runs the read-only script and offers the init fl
 assert "init-service uses the exclude script" 'grep -q "scripts/handover/ensure-exclude.sh" "$repo_root/skills/init-service/SKILL.md"'
 # A3-8: a later Verify round replaces the evidence lines
 assert "verify clears old evidence lines first" 'grep -q "First delete every line under .## Evidence." "$repo_root/skills/start-task/references/verify.md"'
-# Controller ruling: outside herdr a code task is handed to the user, not run in the main checkout session
-assert "start-task exit 3 hands a code task to a new session in the worktree" 'grep -q "cd \"<workspace_cwd>\" && claude \"/wstack:start-task --task <task_id>\"" "$repo_root/skills/start-task/SKILL.md" && grep -q "do not run work mode in this session" "$repo_root/skills/start-task/SKILL.md"'
-assert "start-task resume mode hands a code task to a new session in the worktree outside herdr" 'awk "/^## Resume mode/ {on=1} on" "$repo_root/skills/start-task/SKILL.md" | grep -q "For a \`code\` task, tell the user to run \`cd \"<workspace_cwd>\" && claude \"/wstack:start-task --task <task_id>\"\`, and stop"'
+# Tasks run in the current session: launch and resume enter the task worktree, a refusal hands off with a cd line
+launch_section="$(awk '/^## Launch mode/ {on=1; next} /^## / {on=0} on' "$repo_root/skills/start-task/SKILL.md")"
+resume_section="$(awk '/^## Resume mode/ {on=1; next} /^## / {on=0} on' "$repo_root/skills/start-task/SKILL.md")"
+refused_cd_line='If the tool refuses, print `cd "<repo path>" && claude "/wstack:start-task --task <task_id>"` and stop.'
+assert "launch calls EnterWorktree" 'grep -qF "call the \`EnterWorktree\` tool with \`path\` set to \`workspace_cwd\`" <<<"$launch_section" && grep -qF "run work mode in this session" <<<"$launch_section"'
+assert "refused EnterWorktree prints the cd line" 'grep -qF "$refused_cd_line" <<<"$launch_section" && grep -qF "$refused_cd_line" <<<"$resume_section"'
+assert "router sends in-review to audit-review" 'grep -F "| \`in-review\` |" "$repo_root/skills/start-task/SKILL.md" | grep -qF "/wstack:audit-review <task_id>"'
+assert "no skill names resume-task.sh" '! grep -rqF "resume-task.sh" "$repo_root/skills" "$repo_root/agents" "$repo_root/scripts" "$repo_root/hooks" && [ ! -e "$repo_root/scripts/resume-task.sh" ]'
+assert "resume mode leaves a worktree with keep, then enters the task worktree" 'grep -qF "call \`ExitWorktree\` with \`action: \"keep\"\`" <<<"$resume_section" && grep -qF "\`EnterWorktree\`" <<<"$resume_section"'
+assert "resume mode in sleep picks the oldest stop item and logs the pick" 'grep -qF "wstack-mode.sh\" status" <<<"$resume_section" && grep -qF "oldest" <<<"$resume_section" && grep -qF "resume pick:" <<<"$resume_section"'
+assert "deliver ends by leaving the worktree with keep" 'awk "/^## Finish/ {on=1; next} /^## / {on=0} on" "$repo_root/skills/deliver-task/SKILL.md" | grep -qF "call \`ExitWorktree\` with \`action: \"keep\"\`"'
+assert "no skill names the herdr launch or a Remote Control name" '! grep -rqiE "Remote Control name|not inside herdr|workspace label" "$repo_root/skills/start-task/SKILL.md" "$repo_root/skills/init-service/SKILL.md" "$repo_root/skills/mode/SKILL.md"'
 pause_skill="$repo_root/skills/pause-work/SKILL.md"
 resume_skill="$repo_root/skills/continue-work/SKILL.md"
 start_skill="$repo_root/skills/start-task/SKILL.md"
@@ -78,7 +87,7 @@ assert "pause-work writes a full brief for every stopped agent, from the transcr
 assert "pause-work copies outside files with job-copy.sh" 'grep -qF "job-copy.sh" "$pause_skill"'
 assert "pause-work lists source agent context" 'grep -qF "transcripts.sh" "$pause_skill" && grep -qF "\${CLAUDE_SESSION_ID}" "$pause_skill"'
 assert "pause-work prunes stale jobs, asks about stale ones, and goes on if the prune fails" 'grep -qF "prune-jobs.sh" "$pause_skill" && grep -qF "stale <path>" "$pause_skill" && grep -qF "If \`prune-jobs.sh\` fails, report its error and go on" "$pause_skill"'
-assert "pause-work pauses only its own session and lists a herdr worker with its pane name" 'grep -qF "only the subagents, shells, and processes of this session" "$pause_skill" && grep -qF "pane name" "$pause_skill"'
+assert "pause-work pauses only its own session" 'grep -qF "only the subagents, shells, and processes of this session" "$pause_skill" && ! grep -qF "herdr task worker" "$pause_skill"'
 assert "task job.md restores the status after the rename" 'grep -qF "set \`status\` to the \`paused_from\` value and clear \`paused_from\`" "$pause_skill"'
 assert "task job.md says start-task does the rename and restore, and an outside agent does both by hand" 'grep -qF "\`/wstack:start-task --task <task_id>\` does this rename and the status step" "$pause_skill" && grep -qF "An agent outside wStack does both by hand." "$pause_skill"'
 assert "continue-work skips the rename of a job that was taken before" 'grep -qF "already holds \`.continued-\`" "$resume_skill" && grep -qF "taken before" "$resume_skill"'
@@ -122,7 +131,6 @@ assert "start-task reads pause/job.md only in the paused row" '[ "$(grep -c "pau
 assert "pause-work copies each outside path that a checkpoint or a brief names, and lists the copies under Read first" 'grep -qF "each absolute path that a checkpoint or a brief names outside the repository and outside the job folder" "$pause_skill" && grep -qF "Add each \`files/<name>\` under \"Read first\"." "$pause_skill"'
 assert "pause-work goes on as a session pause after a refusal and keeps the task status" 'grep -qF "Go on as a session pause: start at" "$pause_skill" && ! grep -qF "After a refusal, there is no job folder." "$pause_skill" && ! grep -qF "skip Step 1 and Steps 3 to 6" "$pause_skill"'
 assert "pause-work redacts job.md and agents/ before it finishes, for both kinds of job" 'grep -qF "redact-log.sh\" \"\$redact_target\" \"\$redacted_temp\"" "$pause_skill" && grep -qF "for a task job and a session job alike" "$pause_skill" && grep -qF "redaction failed" "$pause_skill"'
-assert "start-task resume mode tells the user to run work mode for a paused task" 'grep -qF "For a \`paused\` task, also tell the user to run \`/wstack:start-task --task <task_id>\` in that session." "$start_skill"'
 assert "continue-work asks about a missing path" 'grep -qF "does not exist" "$resume_skill"'
 assert "run-log line types include pause" 'grep -qF "<step|retry|stop|pause>" "$repo_root/skills/start-task/references/execute.md" && grep -qF "<step|retry|stop|pause>" "$repo_root/agents/retro-analyst.md"'
 # Polish round
@@ -136,7 +144,7 @@ assert "run-retro: plan items are one more choice, and D5 lists them" 'grep -qF 
 assert "run-retro: D6 drops remove_planned unless the user chose plan items" 'grep -qF "[ \"\$remove_plan_items\" = yes ] || yq -i -p yaml -o yaml '"'"'del(.remove_planned)'"'"' \"\$chosen_patch\"" "$retro_skill"'
 assert "continue-work derives task_dir from the note path and reuses the caller config" 'grep -qF "set \`\$task_dir\` to the folder of \`pause.md\`" "$resume_skill" && grep -qF "Reuse the \`\$vault\` and \`\$scripts\` that the calling skill resolved" "$resume_skill"'
 assert "continue-work asks for the status before the restore block when paused_from is empty" '[ "$(grep -n "ask the user for the status now, before the block below runs" "$resume_skill" | head -1 | cut -d: -f1)" -lt "$(grep -n "old_status=" "$resume_skill" | head -1 | cut -d: -f1)" ] && grep -qF "user_status:-" "$resume_skill"'
-assert "start-task exit 3 row says init-service hands a contract task off" 'grep -qF "hands a \`contract\` task off in the same way" "$repo_root/skills/start-task/SKILL.md"'
+assert "init-service runs launch steps 1 to 7, then work mode in this session" 'grep -qF "Run its steps 1 to 7" "$repo_root/skills/init-service/SKILL.md" && grep -qF "run work mode of start-task in this session" "$repo_root/skills/init-service/SKILL.md" && ! grep -qF "exit 3 (not inside herdr)" "$repo_root/skills/init-service/SKILL.md"'
 assert "init-service Phase 8 intro does not name LIFEOS_ROOT" '! grep -qF "Set \`vault\`, \`LIFEOS_ROOT\`" "$repo_root/skills/init-service/SKILL.md" && grep -qF "Set \`vault\` and \`REPO_ROOT\` again" "$repo_root/skills/init-service/SKILL.md"'
 assert "no new-section check is left, because the section keys are fixed" '! grep -qF "trailing space and a trailing carriage return" "$repo_root/skills/start-task/references/confirmation.md" "$repo_root/skills/deliver-task/SKILL.md"'
 assert "run-evals fills __PLUGIN_ROOT__ and the contract evals use it for plugin scripts" 'grep -qF "s|__PLUGIN_ROOT__|" "$repo_root/tests/run-evals.sh" && (for e in confirm-stale-contract gate-applies-merged-patch; do grep -qF "__PLUGIN_ROOT__/scripts/new-task-folder.sh" "$repo_root/evals/$e/prompt.md" && grep -qF "__PLUGIN_ROOT__/scripts/frontmatter-set.sh" "$repo_root/evals/$e/prompt.md" || exit 1; done)'

@@ -56,20 +56,17 @@ The argument is a rough idea. Run these steps in order.
 3. Pick the slug. Write 2 to 4 English words from the idea, lowercase, joined by hyphens. It starts with a letter, holds only `a-z`, `0-9`, and `-`, and has 32 characters at most. For an idea in another language, use English words for its meaning.
 4. After step 3, pick the repository for a `code` or `contract` task. Use the git repository of the current directory, or a repository that the idea names. Take the path from `git rev-parse --show-toplevel` and `owner/repo` from `gh repo view --json nameWithOwner -q .nameWithOwner`. If the task is `code` or `contract` and no repository exists, ask the user one question and stop until they answer.
 5. Set mobile when the arguments contain `--mobile` or the word "mobile". Remove `--mobile` from the idea text.
-6. Run `bash "$scripts/new-task-folder.sh" --vault "$vault" --tasks-dir "$tasks_dir" --slug <slug> --work-type <type> [--repo owner/repo] [--mobile] --idea '<idea text>'`. The idea text is the arguments without `--mobile`. Put it in single quotes, and write each `'` in it as `'\''`. If a task folder or a herdr agent already has the slug, the script adds `-2`, `-3`, and so on. The last output line is `$task_dir`, the work folder. The task id is the name of its parent folder.
-7. Run `bash "$scripts/launch-task.sh" --task-dir "$task_dir" [--repo-path <path>] [--mobile]`. Add `--repo-path` only for a `code` or `contract` task with a repository. Act on the exit code:
+6. Run `bash "$scripts/new-task-folder.sh" --vault "$vault" --tasks-dir "$tasks_dir" --slug <slug> --work-type <type> [--repo owner/repo] [--mobile] --idea '<idea text>'`. The idea text is the arguments without `--mobile`. Put it in single quotes, and write each `'` in it as `'\''`. If a task folder already has the slug, the script adds `-2`, `-3`, and so on. The last output line is `$task_dir`, the work folder. The task id is the name of its parent folder.
+7. Run `bash "$scripts/launch-task.sh" --task-dir "$task_dir" [--repo-path <path>]`. Add `--repo-path` only for a `code` or `contract` task with a repository. Act on the exit code:
 
 | Exit | Meaning | Action |
 |---|---|---|
-| 0 | launched | Print the task id, the workspace label, and the Remote Control name (both are the slug). Stop. The new session runs the work mode. |
-| 3 | not inside herdr | For a `code` task, read `workspace_cwd` from `$task_dir/spec.md`. It is a new worktree. Tell the user to run `cd "<workspace_cwd>" && claude "/wstack:start-task --task <task_id>"`. Stop, and do not run work mode in this session. For any other work type, run work mode in this session for `$task_dir`. `/wstack:init-service` hands a `contract` task off in the same way: it reads this Launch mode by file and handles exit 3 itself, so it never runs work mode. |
-| 4 | agent name taken (a race) | Tell the user that the name is taken. Stop. |
-| 5 | the agent did not start after the workspace was made | Print the workspace id and the cleanup commands from the script's stderr. Offer to resume with `bash "$scripts/resume-task.sh" --task-dir "$task_dir"`. Stop. |
-| 6 | herdr or git could not create the workspace or worktree | Print the error from stderr. Stop. |
+| 0 | ready | The last output line is `workspace_cwd`. For a `code` task, call the `EnterWorktree` tool with `path` set to `workspace_cwd`. If the tool refuses, print `cd "<repo path>" && claude "/wstack:start-task --task <task_id>"` and stop. `<repo path>` is the `--repo-path` value. Then run work mode in this session for the task. |
+| 6 | git failed to create the worktree | Print the error from stderr. Stop. |
 | 7 | the repository has no `wStack.yaml` | Tell the user to run `/wstack:init-service` in the repository, then start the task again. The script cancelled the task. Stop. |
 | 1 | bad input | Print stderr. Stop. |
 
-`new-task-folder.sh` writes the idea text under `## Goal` in `spec.md`. After exit 0 and after exit 3, work mode reads the idea there.
+`new-task-folder.sh` writes the idea text under `## Goal` in `spec.md`. Work mode reads the idea there.
 
 ## Work mode
 
@@ -88,6 +85,7 @@ The argument is `--task <task_id>`. The task root is `$vault/$tasks_dir/<task_id
 | `verifying` | Verify. Read `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/verify.md` and follow it. |
 | `awaiting-deliver-approval` | Deliver. Run the `deliver-task` skill and follow its "After the user answers" section. |
 | `awaiting-ship` | Ship. Read `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/verify.md` and follow its "After the ship answer" section. |
+| `in-review` | Tell the user to run `/wstack:audit-review <task_id>`. Stop. |
 | `delivered`, `cancelled` | Tell the user the task is closed. Stop. |
 
 Change `status` only with `bash "$scripts/frontmatter-set.sh" "$task_dir/spec.md" status <value>`.
@@ -122,8 +120,8 @@ No arguments.
 
 1. Run `bash "$scripts/list-open-tasks.sh" --vault "$vault" --tasks-dir "$tasks_dir"`. Each line is `task_id`, `status`, `workspace_cwd`, and `folder`, split by tabs.
 2. If there are no lines, tell the user there is no open task. Stop.
-3. Ask the user which task to resume. Show the task id and the status of each.
-4. Read `echo "${HERDR_ENV:-}"`. If it is not `1`, skip the steps below. For a `code` task, tell the user to run `cd "<workspace_cwd>" && claude "/wstack:start-task --task <task_id>"`, and stop. For any other work type, run work mode for the chosen task in this session.
-5. Run `bash "$scripts/resume-task.sh" --task-dir "<folder>"`. It prints `focused` or `restarted`. Tell the user which one. For a `paused` task, also tell the user to run `/wstack:start-task --task <task_id>` in that session. `restarted` runs `claude --resume <last id>` with no prompt. If `session_ids` has no ids, it runs `claude --continue` with no prompt. `focused` only focuses the pane. Neither result runs `/wstack:start-task`.
-6. If it exits 1, tell the user that the working directory of the task is gone, and print the stderr.
-7. If it exits 5 or 6, print the stderr. Stop.
+3. Pick the task. Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh" status` and read its `decision:` line. With `decision: sleep` or `away: on`, read `stopped_for_user` in `run-log.md` of `work_dir_of` of each `folder`, from `$scripts/lib/task-dir.sh`. Pick the task with the oldest `at` time. A task with no item comes last. Write the `step` line `resume pick: <task_id>, oldest stop item` in its `run-log.md`. In every other setting, ask the user which task to resume. Show the task id and the status of each.
+4. If `workspace_cwd` of the task does not exist, tell the user that the working folder of the task is gone. Stop.
+5. If this session entered a worktree with `EnterWorktree`, call `ExitWorktree` with `action: "keep"`.
+6. For a `code` task (`work_type` in its `spec.md`), call `EnterWorktree` with `path` set to `workspace_cwd`. If the tool refuses, print `cd "<repo path>" && claude "/wstack:start-task --task <task_id>"` and stop. `<repo path>` is the path on the first `worktree` line of `git -C "<workspace_cwd>" worktree list --porcelain`.
+7. Run work mode for the task in this session.
