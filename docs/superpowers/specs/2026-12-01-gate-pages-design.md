@@ -59,7 +59,7 @@ Release 0.16.0 has its own design. It removes the Claude artifact path. `device:
 
 - `templates/page-guide.md` holds the 8 rules and the page shapes of the preview guide, with today's decisions: Approve carries `*`, and the review page ends with the ship ask. Contract pages stay out.
 - Each draft step names the guide and the rules that apply to it. The steps are `confirmation.md` steps 4 and 5, `decisions.md` step 1, the `build-review-page` skill, `run-retro` steps 5 and 6, and `board` step 4. The guide is the one source. A step never copies a rule.
-- `scripts/stack/stack_report.py` writes the stack run report in the guide shape. The report starts with a callout `N of M scenarios pass`. A scenario table with `ok` or `no` cells follows. Each failed scenario gets one panel with its log path in a code block. The redact step and the scan stay as they are.
+- `scripts/stack/stack_report.py` writes the stack run report in the guide shape. The report starts with a callout `N of M scenarios pass`. A scenario table with `ok` or `no` cells follows. Each failed scenario gets one bullet with its log line under the callout. It gets no panel of its own, because spec section 12 fixes the 7 headings of the report (Claude's call while planning). The redact step and the scan stay as they are.
 
 ### First panel and asks: `scripts/page-head.sh`
 
