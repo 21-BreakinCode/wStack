@@ -419,7 +419,7 @@ Done when: every check has a pass result with evidence, the undo steps exist, an
 
 - After the user's Deliver at the ship ask, the agent delivers every target without a second ask, a merge included.
 - Without the user's Deliver (`decision: sleep` or `away: on`), each target that needs approval goes to the risk judge. A merge always needs approval.
-- Every task stops at the ship ask "Ship this task?" on `review.html` (Deliver, Fix first, Hold). The status is `awaiting-ship`, and the stop stage is `ship`. A typed `deliver`, `fix first`, or `hold` also answers it.
+- Every task stops at the ship ask "Ship this task?" on `review.html` (Deliver, Fix first, Hold). The status is `awaiting-ship`, and the stop stage is `ship`. A typed `deliver`, `fix first`, or `hold` also answers it. A typed `cancel` writes `retro-note.md` and cancels the task.
 - The user's Deliver sets `ship_approved_at` in `report.md` and approves every target, a merge included. Claude never sets it.
 - With `decision: sleep` or `away: on`, Claude picks Deliver (the result is `pass` and no finding blocks) or Hold. It records a `ship` row in the Decisions table. The risk judge still judges each target that needs approval. The final reply lists every Decisions row.
 - The agent writes `report.md`: what shipped, where, the URLs, and how to undo each target.
