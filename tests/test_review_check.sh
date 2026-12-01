@@ -19,7 +19,7 @@ make_review() {
     printf '## Findings\n%s\n\n## Decisions\n%s\n\n## Evidence\n%s\n\n## Diagram\n' "$1" "$2" "$3"
   } > "$review"
 }
-make_page() { mkdir -p "$HOME/.wstack/pages/$task_id"; : > "$HOME/.wstack/pages/$task_id/review.html"; }
+make_page() { mkdir -p "$HOME/.wstack/pages/$task_id"; : > "$HOME/.wstack/pages/$task_id/task.html"; }
 good_decisions='- Undo: git revert the commit.'
 good_evidence=$'- check one → check-1.log → pass\n- check two → check-2.webp → pass → https://ev.example.com/evidence/x/check-2.webp'
 no_findings='No findings.'
@@ -80,8 +80,8 @@ make_review "$mixed_findings" "$good_decisions" "$good_evidence"; make_page
 gate_fails "blocking findings" "blocking"
 make_review "$no_findings" "" "$good_evidence"; make_page
 gate_fails "no undo steps" "Decisions"
-make_review "$no_findings" "$good_decisions" "$good_evidence"; rm -f "$HOME/.wstack/pages/$task_id/review.html"
-gate_fails "no review.html" "review.html"
+make_review "$no_findings" "$good_decisions" "$good_evidence"; rm -f "$HOME/.wstack/pages/$task_id/task.html"
+gate_fails "no task.html" "task.html"
 make_review $'### F1 design blocking:yes\n- Where: a.sh:1' "$good_decisions" "$good_evidence"; make_page
 gate_fails "a blocking value that disagrees with the kind" "F1"
 

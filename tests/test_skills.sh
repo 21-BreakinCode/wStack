@@ -3,7 +3,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 
-expected_skills="board build-review-page build-stack capture-evidence continue-work create-handover deliver-task draw-contract init-org init-service mode open-contract pause-work phone-link run-retro run-stack start-task wrap-up-handovers"
+expected_skills="board build-stack build-task-page capture-evidence continue-work create-handover deliver-task draw-contract init-org init-service mode open-contract pause-work phone-link run-retro run-stack start-task wrap-up-handovers"
 actual_skills="$(ls "$repo_root/skills" | sort | tr '\n' ' ' | sed 's/ $//')"
 assert "skill folders" '[ "$actual_skills" = "$expected_skills" ]'
 
@@ -27,7 +27,7 @@ assert "no old skill names in current files" '[ -z "$old_hits" ]'
 for skill in board build-stack create-handover init-org init-service mode pause-work phone-link continue-work run-retro run-stack start-task wrap-up-handovers; do
   assert "$skill is user-invoked" 'grep -qx "disable-model-invocation: true" "$repo_root/skills/$skill/SKILL.md"'
 done
-for skill in build-review-page capture-evidence deliver-task; do
+for skill in build-task-page capture-evidence deliver-task; do
   assert "$skill is a helper" 'grep -qx "user-invocable: false" "$repo_root/skills/$skill/SKILL.md"'
 done
 assert "open-contract stays model-invocable" '! grep -q "disable-model-invocation" "$repo_root/skills/open-contract/SKILL.md" && grep -qF "contract-open.sh" "$repo_root/skills/open-contract/SKILL.md"'
@@ -196,10 +196,10 @@ assert "README says the retro reads every finished task with no retro read" '! g
 assert "run-retro A2 passes fact text and evidence through temp files written with the Write tool" 'grep -qF "mktemp \"\${TMPDIR:-/tmp}/fact-text.XXXXXX\"" "$retro_skill" && grep -qF "mktemp \"\${TMPDIR:-/tmp}/fact-evidence.XXXXXX\"" "$retro_skill" && grep -qF "write into it with the Write tool" "$retro_skill" && grep -qF "\"\$(cat \"\$evidence_file\")\" \"\$(cat \"\$text_file\")\"" "$retro_skill"'
 assert "run-retro A3 checks the task id pattern and quotes each id" 'grep -qF "^[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9-]+\$" "$retro_skill" && grep -qF "each id in its own double quotes" "$retro_skill"'
 assert "confirmation.md renders the spec page outside the vault" 'grep -qF "\$HOME/.wstack/pages/<task_id>/spec.html" "$repo_root/skills/start-task/references/confirmation.md" && ! grep -qF "\$task_dir/spec.html" "$repo_root/skills/start-task/references/confirmation.md"'
-assert "build-review-page skill passes --page under ~/.wstack/pages" 'grep -qF -- "--page \"\$HOME/.wstack/pages/<task_id>/review.html\"" "$repo_root/skills/build-review-page/SKILL.md" && ! grep -qF "\$task_dir/review.html" "$repo_root/skills/build-review-page/SKILL.md"'
+assert "build-task-page skill passes --page under ~/.wstack/pages" 'grep -qF -- "--page \"\$HOME/.wstack/pages/<task_id>/task.html\"" "$repo_root/skills/build-task-page/SKILL.md" && ! grep -qF "\$task_dir/task.html" "$repo_root/skills/build-task-page/SKILL.md"'
 assert "verify.md names both guard scripts" 'grep -qF "find-test-skips.sh" "$repo_root/skills/start-task/references/verify.md" && grep -qF "find-stale-refs.sh" "$repo_root/skills/start-task/references/verify.md"'
 assert "confirmation.md fills Moves and renames" 'grep -qF "## Moves and renames" "$repo_root/skills/start-task/references/confirmation.md"'
-for phone_caller in skills/start-task/references/confirmation.md skills/build-review-page/SKILL.md skills/start-task/references/decisions.md; do
+for phone_caller in skills/start-task/references/confirmation.md skills/build-task-page/SKILL.md skills/start-task/references/decisions.md; do
   assert "$phone_caller gives a phone link and never stops on it" 'grep -qF "phone-link.sh" "$repo_root/$phone_caller" && grep -qF "The task never stops because of the phone link." "$repo_root/$phone_caller" && ! grep -qF "mobile.md" "$repo_root/$phone_caller"'
 done
 assert "phone-link skill runs phone-link.sh" 'grep -qF "scripts/phone-link.sh" "$repo_root/skills/phone-link/SKILL.md"'

@@ -26,7 +26,10 @@ render_ok() {  # <label> <name> <markdown file>: the page renders and fits at 37
 
 new_task base
 spec_head="$(bash "$head_script" spec "$work_dir/base")"
-assert "spec head title" '[[ "$spec_head" == *"title: demo-task spec"* ]] && [[ "$spec_head" == *"lang: en"* ]]'
+assert "spec panel has no frontmatter" '[ "$(head -n 1 <<<"$spec_head")" = "## Approve the spec" ] && [[ "$spec_head" != *"title:"* ]]'
+task_head="$(bash "$head_script" task "$work_dir/base")"
+assert "task head has the frontmatter" '[ "$(sed -n 1,5p <<<"$task_head")" = "$(printf -- "---\ntitle: demo-task\ntemplate: doc\nlang: en\n---")" ]'
+assert "task head has the status callout" '[[ "$task_head" == *"callout info Status: drafting"* ]]'
 assert "spec head has the panel" '[[ "$spec_head" == *"## Approve the spec"* ]]'
 assert "spec head has the first goal sentence only" '[[ "$spec_head" == *"Add a health endpoint to the worker."* ]] && [[ "$spec_head" != *"queue is up"* ]]'
 assert "spec head counts non-undoable steps" '[[ "$spec_head" == *"non-undoable steps: 2"* ]]'
@@ -39,6 +42,7 @@ render_ok "spec head" spec-head "$work_dir/spec-head.md"
 # version tag of the approval question
 approve_question="$(bash "$head_script" question spec "$work_dir/base")"
 assert "question spec prints the approval question with a 6 hex tag" 'grep -Eqx "Approve this spec\? \(v[0-9a-f]{6}\)" <<<"$approve_question"'
+assert "question text unchanged" 'grep -Eqx "Ship this task\? \(v[0-9a-f]{6}\)" <<<"$(bash "$head_script" question ship "$work_dir/base")"'
 assert "spec head holds the exact current question once" '[ "$(grep -cxF "$approve_question" <<<"$spec_head")" -eq 1 ]'
 bash "$repo_root/scripts/frontmatter-set.sh" "$work_dir/base/spec.md" status awaiting-approval
 assert "a status write keeps the spec tag" '[ "$(bash "$head_script" question spec "$work_dir/base")" = "$approve_question" ]'
@@ -97,7 +101,7 @@ fi
 
 # review head
 review_head="$(bash "$head_script" review "$work_dir/base")"
-assert "review head title" '[[ "$review_head" == *"title: demo-task review"* ]]'
+assert "review panel has no frontmatter" '[ "$(head -n 1 <<<"$review_head")" = "## Result" ] && [[ "$review_head" != *"title:"* ]]'
 assert "review head ok callout for pass and 0 blocking" '[[ "$review_head" == *"callout ok Ready to deliver"* ]]'
 assert "review head counts checks and findings" '[[ "$review_head" == *"checks passed: 2/3"* ]] && [[ "$review_head" == *"findings: 0 blocking, 2 other"* ]]'
 printf '%s\n' "$review_head" > "$work_dir/review-head.md"

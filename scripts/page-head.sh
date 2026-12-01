@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Usage: page-head.sh spec|review|ship <task_dir> | page-head.sh question spec|ship <task_dir> | page-head.sh retro <retro_md>
-# Prints the first panel (spec, review) or the ship panel (ship) of a wStack page as am Markdown.
-# spec and review start with an am frontmatter. ship does not, so it can end the review page.
-# The titles and the ask questions are the strings that reply-pick.sh reads. Do not reword them.
+# Usage: page-head.sh task|spec|review|ship <task_dir> | page-head.sh question spec|ship <task_dir> | page-head.sh retro <retro_md>
+# Prints a part of the task page as am Markdown: task prints the am frontmatter (title <task_id>) and a status callout.
+# spec, review, and ship print one panel each, without a frontmatter, for build-task-page.sh.
+# The title and the ask questions are the strings that reply-pick.sh reads. Do not reword them.
 # The approval and ship questions end with a version tag "(v<6 hex>)" from the files that the ask approves (see version_tag).
 # am restores a pick by page path and question text, so a new tag keeps a rebuilt page from showing the last round's pick.
 # question prints the current question for reply-pick.sh. A Reply to an older version of the page then gives none.
@@ -15,7 +15,7 @@ source "$script_dir/lib/frontmatter.sh"
 target_table="$script_dir/../skills/deliver-task/SKILL.md"
 fail() { echo "page-head: $1" >&2; exit 2; }
 
-usage="usage: page-head.sh spec|review|ship <task_dir>, page-head.sh question spec|ship <task_dir>, or page-head.sh retro <retro_md>"
+usage="usage: page-head.sh task|spec|review|ship <task_dir>, page-head.sh question spec|ship <task_dir>, or page-head.sh retro <retro_md>"
 if [ "$#" -eq 3 ] && [ "$1" = question ]; then
   subcommand="question $2" task_dir="$3"
 elif [ "$#" -eq 2 ]; then
@@ -86,6 +86,23 @@ ship_question() {
   echo "Ship this task? ($tag)"
 }
 
+task_head() {
+  [ -f "$spec_file" ] || fail "no spec.md in task dir: $task_dir"
+  local task_id
+  task_id="$(fm_get "$spec_file" task_id)"
+  cat <<EOF
+---
+title: $task_id
+template: doc
+lang: en
+---
+
+\`\`\`callout info Status: $(fm_get "$spec_file" status)
+This page holds every step of the task. Only the current step asks you a question.
+\`\`\`
+EOF
+}
+
 spec_head() {
   [ -f "$spec_file" ] || fail "no spec.md in task dir: $task_dir"
   local task_id goal branch question
@@ -103,11 +120,6 @@ spec_head() {
   }')"
   [ -n "$goal" ] || goal="No goal written yet"
   cat <<EOF
----
-title: $task_id spec
-lang: en
----
-
 ## Approve the spec
 
 \`\`\`callout warn
@@ -149,11 +161,6 @@ review_head() {
     callout="callout err Not ready to deliver"$'\n'"Result: $result. ${blocking:-0} blocking findings."
   fi
   cat <<EOF
----
-title: $task_id review
-lang: en
----
-
 ## Result
 
 \`\`\`$callout
@@ -269,6 +276,7 @@ retro_panel() {
 }
 
 case "$subcommand" in
+  task) task_head ;;
   spec) spec_head ;;
   review) review_head ;;
   ship) ship_panel ;;

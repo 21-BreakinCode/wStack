@@ -53,7 +53,7 @@ User commands:
 - `/wstack:create-handover`: create a handover document from the current conversation.
 - `/wstack:wrap-up-handovers`: wrap up all active handovers in the vault.
 
-Helper skills (the agent uses them, you do not): `build-review-page`, `capture-evidence`, `deliver-task`.
+Helper skills (the agent uses them, you do not): `build-task-page`, `capture-evidence`, `deliver-task`.
 
 ## Handover
 

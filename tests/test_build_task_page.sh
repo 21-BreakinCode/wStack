@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$repo_root/tests/_assert.sh"
+work_root="$(mktemp -d)"
+trap 'rm -rf "$work_root"' EXIT
+build="$repo_root/scripts/build-task-page.sh"
+export AM_HOME="$work_root/am-home"
+real_amjs="${WSTACK_AMJS:-}"
+page_home="$work_root/home"  # HOME for page builds. The plugin lookup below needs the real HOME.
+page_for() { echo "$page_home/.wstack/pages/$1/task.html"; }  # <case name>
+
+make_task() {  # <name> <work type> <review.md: yes|template|no> <with diagram: yes|no>: prints the work/ folder
+  local work="$work_root/$1/task/work"
+  mkdir -p "$work"
+  sed -e 's/^task_id: demo-task/task_id: 2026-01-01-sample/' -e "s/^work_type: code/work_type: $2/" "$repo_root/tests/fixtures/page-head/spec.md" > "$work/spec.md"
+  case "$3" in
+    yes) cp "$repo_root/tests/fixtures/review/review.md" "$work/review.md" ;;
+    template) sed 's/{{task_id}}/2026-01-01-sample/' "$repo_root/templates/review.md" > "$work/review.md" ;;
+  esac
+  [ "$4" = no ] || cp "$repo_root/tests/fixtures/review/diagram.excalidraw" "$work/"
+  echo "$work"
+}
+line_of() { grep -n "$2" "$1" | head -n 1 | cut -d: -f1; }
+nav_anchors_of() { grep -o '<nav class="wstack-nav".*</nav>' "$1" | grep -o 'href="#[^"]*"' | sed -e 's/^href="#//' -e 's/"$//'; }
+ask_count() { grep -c '```ask' "$1" || true; }
+in_section() {  # <page> <line> <anchor> <next anchor or "">: the line sits between the two marker headings
+  local start end
+  start="$(line_of "$1" "<h2 id=\"$3\"")"
+  end="$(line_of "$1" "<h2 id=\"$4\"" || true)"
+  [ -n "$start" ] && [ "$2" -gt "$start" ] && { [ -z "$4" ] || [ "$2" -lt "$end" ]; }
+}
+
+# fake am.mjs: one <h2> per "## " line and one <p> per other line, so the page keeps the draft order
+fake_amjs="$work_root/fake-am.mjs"
+cat > "$fake_amjs" <<'JS'
+import { readFileSync, writeFileSync } from "node:fs";
+const draft = readFileSync(process.argv[3], "utf8");
+const out = process.argv[process.argv.indexOf("-o") + 1];
+const escape = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+const title = (draft.match(/^title: (.*)$/m) || [null, ""])[1];
+const body = draft.split("\n").filter((line) => line.trim()).map((line) => line.startsWith("## ") ? `<h2>${escape(line.slice(3))}</h2>` : `<p>${escape(line)}</p>`).join("\n");
+writeFileSync(out, `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${escape(title)}</title>\n</head>\n<body>\n${body}\n</body></html>\n`);
+JS
+fake_build() {  # <case name> <work dir> <build args...>: build with the fake am.mjs; sets build_exit
+  local name="$1" work="$2"
+  shift 2
+  build_exit=0
+  HOME="$page_home" WSTACK_AMJS="$fake_amjs" bash "$build" --task-dir "$work" --work-dir "$work_root/$name/tmp" --page "$(page_for "$name")" "$@" >/dev/null 2>&1 || build_exit=$?
+}
+
+# bad calls and a broken diagram need no page
+broken="$(make_task broken code yes yes)"
+echo '{}' > "$broken/diagram.excalidraw"
+fake_build broken "$broken" --active develop
+assert "broken diagram exits 1" '[ "$build_exit" -eq 1 ]'
+assert "broken diagram writes no page" '[ ! -e "$(page_for broken)" ]'
+missing_page_exit=0
+bash "$build" --task-dir "$broken" --work-dir "$work_root/broken/tmp" --active design >/dev/null 2>&1 || missing_page_exit=$?
+assert "missing --page exits 2" '[ "$missing_page_exit" -eq 2 ]'
+fake_build badactive "$broken" --active ship
+assert "unknown --active exits 2" '[ "$build_exit" -eq 2 ] && [ ! -e "$(page_for badactive)" ]'
+nospec="$(make_task nospec code yes no)"
+rm "$nospec/spec.md"
+fake_build nospec "$nospec" --active design
+assert "missing spec.md exits 2" '[ "$build_exit" -eq 2 ] && [ ! -e "$(page_for nospec)" ]'
+
+# design only
+design="$(make_task design code no no)"
+printf '\n## Decisions\n\n- Keep the old route.\n' >> "$design/spec.md"
+fake_build design "$design" --active design
+page="$(page_for design)"
+assert "page title is the task id" 'grep -q "<title>2026-01-01-sample</title>" "$page"'
+assert "design only: nav has one link" '[ "$(nav_anchors_of "$page")" = "design" ]'
+assert "design page holds the current approve question" 'grep -qF "$(bash "$repo_root/scripts/page-head.sh" question spec "$design")" "$page"'
+assert "spec.md Decisions heading renamed in the page" 'grep -q "<h2>Spec choices</h2>" "$page" && ! grep -q "<h2[^>]*>Decisions</h2>" "$page"'
+template="$(make_task template code template no)"
+fake_build template "$template" --active design
+assert "review.md with no result and no finding: no Develop details" '[ "$(nav_anchors_of "$(page_for template)")" = "design" ]'
+
+# develop: review.md with a result, a diagram that cannot load, sleep rows
+develop="$(make_task develop code yes yes)"
+cat > "$develop/sleep-decisions.md" <<'EOF'
+| Topic | Decision | Options with pros and cons | Impact scope |
+|---|---|---|---|
+| Log level | info | info: quiet. debug: noisy | low: logs only, undo by config |
+| Retry limit | 5 | 3: old code. 5: contract | high: every client call, undo by config |
+| Cache time | 60 s | 30 s: fresh. 60 s: cheap | medium: one endpoint, undo by config |
+| Timeout | 10 s | 5 s: fast fail. 10 s: fewer errors | high: every call, undo by config |
+EOF
+develop_output="$(HOME="$page_home" WSTACK_AMJS="$fake_amjs" WSTACK_EXCALIDRAW_BUNDLE_URL="http://127.0.0.1:1/none.js" bash "$build" --task-dir "$develop" --work-dir "$work_root/develop/tmp" --page "$(page_for develop)" --active develop 2>&1)" || true
+page="$(page_for develop)"
+assert "review.md with a result adds Develop details" '[ "$(nav_anchors_of "$page" | tr "\n" " ")" = "design develop-details decisions " ]'
+assert "review.md Decisions heading renamed in the page" 'grep -q "<h2>Choices and undo</h2>" "$page" && [ "$(grep -c "<h2[^>]*>Decisions</h2>" "$page")" -eq 1 ]'
+assert "sleep rows sort high before medium before low" '[ "$(line_of "$page" "| Retry limit")" -lt "$(line_of "$page" "| Timeout")" ] && [ "$(line_of "$page" "| Timeout")" -lt "$(line_of "$page" "| Cache time")" ] && [ "$(line_of "$page" "| Cache time")" -lt "$(line_of "$page" "| Log level")" ]'
+ship_question="$(bash "$repo_root/scripts/page-head.sh" question ship "$develop")"
+assert "only the active section has an ask" '[ "$(ask_count "$page")" -eq 1 ] && in_section "$page" "$(line_of "$page" "$ship_question")" develop-details decisions'
+assert "page has the current tagged ship question and the Result panel" 'grep -qF "$ship_question" "$page" && grep -qF "Ready to deliver" "$page"'
+assert "offline diagram says it was not rendered and warns" 'grep -q "Diagram not rendered:" "$page" && [[ "$develop_output" == *"warning: diagram not rendered"* ]]'
+assert "vault folder has no svg" '[ -z "$(find "$develop" -name "*.svg")" ]'
+
+# review points: audit.md, --ask, a head-only sleep file
+review="$(make_task review code yes no)"
+printf -- '---\ntask_id: 2026-01-01-sample\n---\n\n## Alignment\n\nThe pull request matches the spec.\n' > "$review/audit.md"
+printf '| Topic | Decision | Options with pros and cons | Impact scope |\n|---|---|---|---|\n' > "$review/sleep-decisions.md"
+printf '## Merge\n\n```ask\nMerge this pull request? (v123abc)\n* Merge | merge it\n- Hold | wait\n```\n' > "$work_root/ask.md"
+fake_build review "$review" --active review --ask "$work_root/ask.md"
+page="$(page_for review)"
+assert "audit.md adds Review points" '[ "$(nav_anchors_of "$page" | tr "\n" " ")" = "design develop-details review-points " ] && grep -q "The pull request matches the spec." "$page"'
+assert "empty sleep-decisions.md: no Decisions link" '! grep -q "href=\"#decisions\"" "$page" && ! grep -q "<h2[^>]*>Decisions</h2>" "$page"'
+assert "--ask text lands in the active section" 'in_section "$page" "$(line_of "$page" "Merge this pull request?")" review-points ""'
+assert "only the active section has an ask, with --ask" '[ "$(ask_count "$page")" -eq 1 ]'
+missing_anchors=0
+for case_name in design develop review; do
+  for anchor in $(nav_anchors_of "$(page_for "$case_name")"); do
+    grep -qF "<h2 id=\"$anchor\">" "$(page_for "$case_name")" || missing_anchors=$((missing_anchors + 1))
+  done
+done
+assert "each nav link has a matching heading id" '[ "$missing_anchors" -eq 0 ]'
+assert "css has position: sticky for the navbar" 'grep -q "position: sticky" "$page"'
+
+# real am.mjs: the heading ids of the installed am version, the diagram, and the layout at 375 and 1280 px
+if [ -z "$real_amjs" ]; then
+  install_path="$(claude plugin list --json 2>/dev/null | jq -r '[.[] | select(.id == "answer-me-with-html@answer-me-with-html" and .enabled == true)] | first | .installPath // empty' 2>/dev/null || true)"
+  [ -z "$install_path" ] || real_amjs="$install_path/answer-me-with-html/scripts/am.mjs"
+fi
+if ! command -v playwright-cli >/dev/null 2>&1 || [ ! -f "$real_amjs" ]; then
+  echo "SKIP real page cases: playwright-cli or answer-me-with-html not found"
+  finish; exit
+fi
+if ! curl -fs -m 20 -r 0-0 -o /dev/null "https://cdn.jsdelivr.net/npm/@excalidraw/utils@0.1.8/dist/prod/index.js"; then
+  echo "SKIP real page cases: cdn.jsdelivr.net not reachable"
+  finish; exit
+fi
+export WSTACK_AMJS="$real_amjs" HOME="$page_home"
+
+# Opens a built page at a width and prints the result of a JS function. Test-only server and session.
+page_probe() {  # <page> <width> <js arrow function>
+  local page="$1" width="$2" js="$3" port session server_pid result probe_origin="$PWD" probe_dir
+  port="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+  session="wstack-test-probe-$$-$width"
+  python3 -m http.server --bind 127.0.0.1 --directory "$(dirname "$page")" "$port" >/dev/null 2>&1 &
+  server_pid=$!
+  for _ in 1 2 3 4 5 6 7 8 9 10; do curl -fs -o /dev/null "http://127.0.0.1:$port/$(basename "$page")" && break; sleep 0.5; done
+  probe_dir="$(mktemp -d)"; cd "$probe_dir"  # playwright-cli writes .playwright-cli/ into its folder
+  playwright-cli -s "$session" open "http://127.0.0.1:$port/$(basename "$page")" >/dev/null 2>&1 || true
+  playwright-cli -s "$session" resize "$width" 500 >/dev/null 2>&1 || true
+  result="$(playwright-cli -s "$session" --raw eval "$js" 2>&1 || true)"
+  playwright-cli -s "$session" close >/dev/null 2>&1 || true
+  cd "$probe_origin"; rm -rf "$probe_dir"
+  kill "$server_pid" 2>/dev/null || true
+  echo "$result"
+}
+# JS: count nav links that are cut off at the right edge or whose target id is missing.
+nav_problems_js='() => [...document.querySelectorAll(".wstack-nav a")].filter(a => a.getBoundingClientRect().right > innerWidth || !document.getElementById(a.getAttribute("href").slice(1))).length'
+# JS: count toolbar buttons in view whose center point is covered by another layer. Reply must be in view and uncovered.
+covered_js='() => { const inView = (r) => r.left >= 0 && r.right <= innerWidth; const topAt = (el) => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return hit === el || el.contains(hit); }; const reply = document.querySelector(".am-toolbar [data-am=reply]"); const replyBad = reply && inView(reply.getBoundingClientRect()) && topAt(reply) ? 0 : 1; return replyBad + [...document.querySelectorAll(".am-toolbar > *")].filter(el => { const r = el.getBoundingClientRect(); return r.width >= 4 && inView(r) && !topAt(el); }).length; }'
+# JS: after each nav jump, count headings that sit above the toolbar's bottom edge or under another layer.
+jump_problems_js='() => { document.documentElement.style.scrollBehavior = "auto"; const toolbar = document.querySelector(".am-toolbar"); return [...document.querySelectorAll(".wstack-nav a")].filter(a => { location.hash = a.getAttribute("href"); const heading = document.getElementById(a.getAttribute("href").slice(1)); const r = heading.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + 4, r.top + r.height / 2); return r.top < toolbar.getBoundingClientRect().bottom || !(hit && (hit === heading || heading.contains(hit))); }).length; }'
+
+real="$(make_task real code yes yes)"
+cp "$develop/sleep-decisions.md" "$real/"
+cp "$review/audit.md" "$real/"
+real_exit=0
+bash "$build" --task-dir "$real" --work-dir "$work_root/real/tmp" --page "$(page_for real)" --active review --ask "$work_root/ask.md" >/dev/null 2>&1 || real_exit=$?
+page="$(page_for real)"
+assert "real build exits 0 and fits at 375 px" '[ "$real_exit" -eq 0 ] && [ -s "$page" ]'
+assert "real page has all four nav links" '[ "$(nav_anchors_of "$page" | wc -l | tr -d " ")" -eq 4 ]'
+assert "diagram holds a full-width inline svg in Develop details" '[ "$(line_of "$page" "<svg style=\"width:100%")" -gt "$(line_of "$page" "<h2 id=\"develop-details\"")" ] && [ "$(line_of "$page" "<svg style=\"width:100%")" -lt "$(line_of "$page" "<h2 id=\"review-points\"")" ]'
+assert "work dir has diagram.svg" '[ -s "$work_root/real/tmp/diagram.svg" ]'
+for width in 375 1280; do
+  assert "no layer covers a toolbar button at $width px" '[ "$(page_probe "$page" "$width" "$covered_js")" = "0" ]'
+  assert "nav jumps land below the toolbar at $width px" '[ "$(page_probe "$page" "$width" "$jump_problems_js")" = "0" ]'
+done
+assert "every nav link fits at 375 px and has a target id in the installed am" '[ "$(page_probe "$page" 375 "$nav_problems_js")" = "0" ]'
+
+blog="$(make_task blog blog yes no)"
+bash "$build" --task-dir "$blog" --work-dir "$work_root/blog/tmp" --page "$(page_for blog)" --active develop >/dev/null 2>&1 || true
+assert "blog task has Before and after instead of Guided diff" 'grep -q "<h2[^>]*>Before and after" "$(page_for blog)" && ! grep -q "<h2[^>]*>Guided diff" "$(page_for blog)"'
+finish

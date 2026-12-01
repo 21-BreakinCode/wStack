@@ -7,7 +7,7 @@
 #        review-check.sh gate <task_dir> [--check-only]
 #          Needs: every "## Evidence" line has the result pass (the third field of "<check> → <file> → <result> → <link>",
 #          or the last field), 0 blocking findings (recounted), undo steps under "## Decisions", and
-#          $HOME/.wstack/pages/<task_id>/review.html. If all hold, sets result: pass and the counts. --check-only sets nothing.
+#          $HOME/.wstack/pages/<task_id>/task.html. If all hold, sets result: pass and the counts. --check-only sets nothing.
 #          A non-empty "held" list in report.md is printed and is not a failure.
 # Exit codes: 0 ok, 1 a check failed (each failure is on stderr), 2 bad call.
 set -euo pipefail
@@ -89,8 +89,8 @@ case "$command_name" in
     [ -n "$(section_lines "$review" Decisions)" ] || fail "## Decisions has no undo steps"
 
     task_id="$(fm_get "$review" task_id)"
-    review_page="$HOME/.wstack/pages/$task_id/review.html"
-    { [ -n "$task_id" ] && [ -f "$review_page" ]; } || fail "review.html is missing: $review_page"
+    task_page="$HOME/.wstack/pages/$task_id/task.html"
+    { [ -n "$task_id" ] && [ -f "$task_page" ]; } || fail "task.html is missing: $task_page"
 
     held="$(fm_get "$task_dir/report.md" held 2>/dev/null || true)"
     held_names="$(jq -r 'if type == "array" then join(", ") else empty end' <<<"${held:-[]}" 2>/dev/null || true)"
