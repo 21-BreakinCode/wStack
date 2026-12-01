@@ -207,7 +207,7 @@ assert "confirmation.md builds the task page outside the vault" 'grep -qF "\$HOM
 assert "verify.md builds the task page with --active develop" 'grep -qF -- "--active develop" "$repo_root/skills/start-task/references/verify.md" && grep -qF "task.html" "$repo_root/skills/start-task/references/verify.md"'
 assert "decisions.md writes sleep-decisions.md with the Impact scope column" 'grep -qF "sleep-decisions.md" "$repo_root/skills/start-task/references/decisions.md" && grep -qF "Impact scope" "$repo_root/skills/start-task/references/decisions.md"'
 assert "deliver-task lists sleep-decisions.md" 'grep -qF "sleep-decisions.md" "$repo_root/skills/deliver-task/SKILL.md"'
-assert "no skill names spec.html, review.html, build-review-page, or decision-<n>.html" '! grep -rqE "spec\.html|review\.html|build-review-page|decision-<n>\.html" "$repo_root/skills" "$repo_root/CLAUDE.md"'
+assert "no skill names spec.html, review.html, build-review-page, or decision-<n>.html" '! grep -rqE "spec\.html|review\.html|build-review-page|decision-<n>\.html|decision-n\.html" "$repo_root/skills" "$repo_root/templates" "$repo_root/CLAUDE.md"'
 assert "build-task-page skill passes --page under ~/.wstack/pages" 'grep -qF -- "--page \"\$HOME/.wstack/pages/<task_id>/task.html\"" "$repo_root/skills/build-task-page/SKILL.md" && ! grep -qF "\$task_dir/task.html" "$repo_root/skills/build-task-page/SKILL.md"'
 assert "verify.md names both guard scripts" 'grep -qF "find-test-skips.sh" "$repo_root/skills/start-task/references/verify.md" && grep -qF "find-stale-refs.sh" "$repo_root/skills/start-task/references/verify.md"'
 assert "confirmation.md fills Moves and renames" 'grep -qF "## Moves and renames" "$repo_root/skills/start-task/references/confirmation.md"'
