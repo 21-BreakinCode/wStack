@@ -16,7 +16,7 @@ A project can also set the modes in `wStack.yaml` at its repository root. `/wsta
 
 | Key | Values | Effect | Default (UTC+8) |
 |---|---|---|---|
-| `device` | `laptop`, `mobile` | `mobile` turns on Remote Control for task sessions and publishes the spec, review, and decision pages as artifacts. | `laptop` |
+| `device` | `laptop`, `mobile` | `mobile` turns on Remote Control for task sessions and gives a phone link for the spec, review, and decision pages (see `/wstack:phone-link`). | `laptop` |
 | `dev_mode` | `to_remote`, `local_only` | `local_only` turns on quiet mode for the project: every step stays on this computer. `to_remote` lets steps reach the remote (push, pull request, deploy, upload). | `to_remote` Mon-Fri 9:00-18:30, else `local_only` |
 | `decision` | `interact`, `sleep` | `sleep` turns on away mode for the project, and wStack answers its own questions in a table on the review page. It also answers the ship ask: Deliver for a passing task with no blocking finding, else Hold. `interact` puts the questions on a local page with diagrams. The user answers there, presses Reply, and pastes the reply into the chat. | `sleep` 23:00-9:00, else `interact` |
 

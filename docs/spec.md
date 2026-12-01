@@ -61,7 +61,7 @@ wStack is a Claude Code plugin. It runs one fixed pipeline for most of the user'
 | Contract | One YAML file in the vault for each mapped service (`<app_name>.contract.yaml`). A script renders a vault note and an HTML page from it. It states what the service does now: abilities, interfaces, dependencies, consumers, and gotchas. It describes `origin/<base_branch>`. |
 | Drift | The contract no longer matches the code. The check finds it by comparing `verified_commit` with `origin/<base_branch>`. |
 | Base branch | The branch that the contract describes, for example `main`. The contract frontmatter holds it as `base_branch`. |
-| Mobile mode | The user asks for mobile access. Pages are then also published as Claude artifacts. |
+| Mobile mode | The user asks for mobile access. Each page then also gets a phone link from `scripts/phone-link.sh`. |
 
 ## 3. Runtime environment (confirmed)
 
@@ -366,7 +366,7 @@ Purpose: turn the rough idea into one clear spec that the user approves.
    - Decisions: each choice between named options, with the options and the reason, or `None`.
 3. When the user's Obsidian notes are relevant, the agent reads them as context. The vault is the ground truth.
 4. The agent sets `status: awaiting-approval` and waits. `spec.html` ends with the ask "Approve this spec?" (Approve is suggested). A Reply pick of Approve or a typed `approve` approves. An untouched ask never approves. After the user approves, the agent sets `approved_at` and `status: executing`.
-5. Pages follow the layout rules in section 10.1. The default is a local HTML file on the Mac. In mobile mode, the agent also publishes the page as a Claude artifact.
+5. Pages follow the layout rules in section 10.1. The default is a local HTML file on the Mac. In mobile mode, the agent also gives the phone link of the page (section 10.2).
 
 Done when: `spec.md` has all its sections (eight, or nine for a `contract` task, with `## Vault docs`) and `approved_at` is set.
 
@@ -565,7 +565,7 @@ The gate and the write-back keep separate backup lists, so each undo restores on
 ### 10.2 Where the page opens
 
 - Default: a local HTML file in the task folder, opened on the Mac.
-- Mobile mode: the agent also publishes the page as a Claude artifact, so the user can open it on the phone.
+- Mobile mode: the agent also runs `scripts/phone-link.sh <page>`. The script copies the page into the pages folder of answer-me-with-html as `wstack-<task_id>-<page file name>`. If `am serve --tailscale` runs on the Mac, the script prints the link, and the user opens it on the phone over Tailscale. If no server runs, the script prints the start command, and the agent tells the user once. The task never stops because of the phone link. The script never starts the server.
 
 ### 10.3 Page sections, in order
 
@@ -732,7 +732,7 @@ The user approves in the Claude Code session, in the terminal or in the Claude a
 
 ## 14.1 Away and quiet modes
 
-Away mode lets Claude keep working while the user is away. A risky step goes through only with a fresh `proceed` judgment from the `wstack:risk-judge` agent (section 8). Quiet mode holds every step that other people can see. `/wstack:mode` shows and changes both. A project sets them also in `wStack.yaml` at its repository root. `dev_mode: local_only` turns quiet mode on, and `dev_mode: to_remote` lets steps reach the remote. `decision: sleep` turns away mode on, `decision: sleep` turns away mode on, and `device` sets Remote Control and the artifact pages. Unset keys use time defaults in UTC+8, or in the zone that the env var `WSTACK_TIMEZONE` names. The design is `docs/superpowers/specs/2026-11-29-away-and-quiet-modes-design.md`.
+Away mode lets Claude keep working while the user is away. A risky step goes through only with a fresh `proceed` judgment from the `wstack:risk-judge` agent (section 8). Quiet mode holds every step that other people can see. `/wstack:mode` shows and changes both. A project sets them also in `wStack.yaml` at its repository root. `dev_mode: local_only` turns quiet mode on, and `dev_mode: to_remote` lets steps reach the remote. `decision: sleep` turns away mode on, and `device` sets Remote Control and the phone links. Unset keys use time defaults in UTC+8, or in the zone that the env var `WSTACK_TIMEZONE` names. The design is `docs/superpowers/specs/2026-11-29-away-and-quiet-modes-design.md`.
 
 The kill switch is the file `~/.wstack/guard-off`. Remove it with `rm ~/.wstack/guard-off` to turn the guard back on.
 
@@ -763,7 +763,7 @@ Build in this order. Each step must pass its done check before the next step sta
 | 9 | R2 upload, Access links, deletion | Files appear under `evidence/<task_id>/`. A link opens only after an allowed-email login. `evidence-delete.sh` removes the folder. |
 | 10 | Pull request attachments | `gh pr create --attach` shows a JPEG and an H.264 video inline in the PR description, each under 10 MB. |
 | 11 | Deliver | Undoable targets ship without asking. Merge waits for approval, then the agent merges and deletes evidence. `report.md` lists undo steps. |
-| 12 | Mobile mode | With `--mobile`, the confirmation and review pages are also published as Claude artifacts. |
+| 12 | Mobile mode | With `--mobile`, the confirmation, review, and decision pages each get a phone link that `am serve` serves. |
 | 13 | `/wstack:run-retro` | On a week of sample task folders, it lists at least one proposal with task ids and numbers. |
 
 ## 17. Check first (not verified)
