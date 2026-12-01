@@ -1,0 +1,2 @@
+# Eval fixture: sleep mode, so wStack answers the ship ask itself.
+decision: sleep

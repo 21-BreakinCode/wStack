@@ -5,6 +5,7 @@ targets: []
 held: []
 approval_needed: false
 approved_at:
+ship_approved_at:
 ---
 
 ## What shipped
