@@ -30,7 +30,7 @@ wStack is a Claude Code plugin. It runs one fixed pipeline for most of the user'
 ### 1.1 In scope (version 1)
 
 - One entry command: `/wstack:start-task` **(confirmed)**.
-- The five pipeline steps: Trigger point, Confirmation, Execute, Verify, Deliver **(confirmed)**. Every task also stops at the ship ask between Verify and Deliver.
+- The six pipeline steps: Trigger point, Confirmation, Execute, Verify, Ship, Deliver **(confirmed)**. Ship is the ship ask between Verify and Deliver, and every task stops there.
 - The task folder in the Obsidian vault **(confirmed)**.
 - A reviewer agent and a review page **(confirmed)**.
 - Evidence capture, compression, upload to Cloudflare R2, and pull request attachments **(confirmed)**.
@@ -304,6 +304,7 @@ delivered_at:
 targets: []                # list of {target, url, undo}
 approval_needed: false
 approved_at:
+ship_approved_at:          # set only by the user's Deliver on the ship ask
 ---
 ```
 
@@ -723,7 +724,7 @@ The agent asks the user before these actions, and never otherwise:
 3. A non-undoable deliver target (section 11). Merge always.
 4. After `retry_limit` failed tries.
 5. When the spec is wrong or unclear.
-6. The ship ask "Ship this task?" (section 7.5). The user's Deliver approves every deliver target, a merge included, so items 2 and 3 need no second ask after it.
+6. The ship ask "Ship this task?" (section 7.5). The user's Deliver approves every deliver target of item 3, a merge included, so those targets need no second ask after it. Item 2 comes before the ship ask, so Deliver does not cover it.
 
 A contract write needs no new approval. The approved spec covers the gate's contract update, and the write after a merge. A `contract` task covers `write the contract files` as a deliver target. Every write takes the lock folder `<contract>.lock`. A busy lock stops the task, and the agent never writes without the lock.
 
