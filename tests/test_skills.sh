@@ -139,7 +139,7 @@ assert "continue-work asks for the status before the restore block when paused_f
 assert "start-task exit 3 row says init-service hands a contract task off" 'grep -qF "hands a \`contract\` task off in the same way" "$repo_root/skills/start-task/SKILL.md"'
 assert "init-service Phase 8 intro does not name LIFEOS_ROOT" '! grep -qF "Set \`vault\`, \`LIFEOS_ROOT\`" "$repo_root/skills/init-service/SKILL.md" && grep -qF "Set \`vault\` and \`REPO_ROOT\` again" "$repo_root/skills/init-service/SKILL.md"'
 assert "no new-section check is left, because the section keys are fixed" '! grep -qF "trailing space and a trailing carriage return" "$repo_root/skills/start-task/references/confirmation.md" "$repo_root/skills/deliver-task/SKILL.md"'
-assert "run-evals fills __PLUGIN_ROOT__ and the contract evals use it for plugin scripts" 'grep -qF "s|__PLUGIN_ROOT__|" "$repo_root/tests/run-evals.sh" && for e in confirm-stale-contract gate-applies-merged-patch; do grep -qF "__PLUGIN_ROOT__/scripts/new-task-folder.sh" "$repo_root/evals/$e/prompt.md" && grep -qF "__PLUGIN_ROOT__/scripts/frontmatter-set.sh" "$repo_root/evals/$e/prompt.md" || exit 1; done'
+assert "run-evals fills __PLUGIN_ROOT__ and the contract evals use it for plugin scripts" 'grep -qF "s|__PLUGIN_ROOT__|" "$repo_root/tests/run-evals.sh" && (for e in confirm-stale-contract gate-applies-merged-patch; do grep -qF "__PLUGIN_ROOT__/scripts/new-task-folder.sh" "$repo_root/evals/$e/prompt.md" && grep -qF "__PLUGIN_ROOT__/scripts/frontmatter-set.sh" "$repo_root/evals/$e/prompt.md" || exit 1; done)'
 add_text='session-id-add.sh" "$task_dir/spec.md" "${CLAUDE_SESSION_ID}"'
 status_text='fm_get "$task_dir/spec.md" status'
 work_section="$(sed -n '/^## Work mode/,/^## Stop items/p' "$start_skill")"
