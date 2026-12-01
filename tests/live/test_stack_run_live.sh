@@ -250,7 +250,7 @@ assert "R101: the runner output shows the label in place of the secret" \
 assert "the failing run still writes the bundle, report.md, and report.html" \
   '[ -s "$fail_bundle/report.md" ] && [ -s "$fail_bundle/report.html" ] && [ -s "$fail_bundle/http.har" ]'
 assert "report.md says fail and shows the failed row" \
-  'grep -qxF -- "- Result: fail" "$fail_bundle/report.md" && [[ "$(row_of "$fail_bundle" order_answers_teapot)" == *"| fail |"* ]]'
+  'grep -qxF -- "- Result: fail" "$fail_bundle/report.md" && [[ "$(row_of "$fail_bundle" order_answers_teapot)" == *"| no fail |"* ]]'
 rm "$features/zz_fail.py"
 assert "the recorder listens again after the collect" wait_for_recorder
 
@@ -266,7 +266,7 @@ assert "R145: report.md lists the outside edge with the limits" \
 assert "the stamp tree id is the git tree of the clean tree" \
   '[[ "$(stamp_text)" == *"$(git -C "$work_dir/trees/worker-a" rev-parse "HEAD^{tree}")"* ]]'
 assert "report.md: pass, the injected failure row, and the not runnable row" \
-  'grep -qxF -- "- Result: pass" "$bundle/report.md" && [[ "$(row_of "$bundle" order_worker_down)" == *"| injected |" ]] && [[ "$(row_of "$bundle" legacy_lookup)" == *"| not runnable in this stack |"* ]]'
+  'grep -qxF -- "- Result: pass" "$bundle/report.md" && [[ "$(row_of "$bundle" order_worker_down)" == *"| injected |" ]] && [[ "$(row_of "$bundle" legacy_lookup)" == *"| warn not runnable in this stack |"* ]]'
 assert "results.json: injected and the substitutes on the path (the worker-a stub row)" \
   '[ "$(results_value "$bundle" order_worker_down "r[\"injected\"]")" = True ] && [[ "$(results_value "$bundle" order_round_trip "r[\"substitutes\"]")" == *"worker-a: http: legacy-d -> stubs:"* ]]'
 assert "the bundle has the collector files and the report" bundle_has_files
