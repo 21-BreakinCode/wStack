@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.1 - 2026-12-01
+
+- **change:** The `dev_mode` value `local_only` is now `only_local`, the name you picked. `only_local` keeps every step on this computer. `to_remote` stays.
+- **change:** `local_only` from 0.16.0 still reads as `only_local`, as `quiet` does. `/wstack:mode status` asks you to rename it, and `set dev_mode local_only` exits 2 and names `only_local`.
+
 ## 0.16.0 - 2026-12-01
 
 - **feat:** `/wstack:phone-link [page]` prints a phone link for a wStack page. With no page, it takes the newest page under `~/.wstack/pages/`. It copies the page into the answer-me-with-html pages folder and prints the `am serve` link. If `am serve` does not run, it prints the command that starts it (`am serve --tailscale --port 8765 --secret-file ~/.wstack/am-serve-secret`) and exits 3. A server without `--tailscale` also gives exit 3, because a phone cannot open a `127.0.0.1` link. It never starts the server itself. If you set the am `pages_dir` setting, the copy goes there.

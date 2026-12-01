@@ -21,12 +21,12 @@ assert "no file: quiet off" '! mode_on quiet_on && ! mode_on away_on'
 
 cp "$repo_root/templates/wStack.yaml" "$repo/wStack.yaml"
 assert "template: Monday 10:00" '[ "$(setting device)" = laptop ] && [ "$(setting dev_mode)" = to_remote ] && [ "$(setting decision)" = interact ]'
-assert "template: to_remote ends at 18:30" '[ "$(WSTACK_CLOCK="1 18 29" setting dev_mode)" = to_remote ] && [ "$(WSTACK_CLOCK="1 18 30" setting dev_mode)" = local_only ]'
-assert "template: a clock without minutes reads :00" '[ "$(WSTACK_CLOCK="1 18" setting dev_mode)" = to_remote ] && [ "$(WSTACK_CLOCK="1 8" setting dev_mode)" = local_only ]'
-assert "template: Saturday 10:00 is local_only" '[ "$(WSTACK_CLOCK="6 10" setting dev_mode)" = local_only ]'
+assert "template: to_remote ends at 18:30" '[ "$(WSTACK_CLOCK="1 18 29" setting dev_mode)" = to_remote ] && [ "$(WSTACK_CLOCK="1 18 30" setting dev_mode)" = only_local ]'
+assert "template: a clock without minutes reads :00" '[ "$(WSTACK_CLOCK="1 18" setting dev_mode)" = to_remote ] && [ "$(WSTACK_CLOCK="1 8" setting dev_mode)" = only_local ]'
+assert "template: Saturday 10:00 is only_local" '[ "$(WSTACK_CLOCK="6 10" setting dev_mode)" = only_local ]'
 assert "template: 23:00 is sleep" '[ "$(WSTACK_CLOCK="2 23" setting decision)" = sleep ]'
 assert "template: 8:00 is sleep" '[ "$(WSTACK_CLOCK="2 8" setting decision)" = sleep ] && [ "$(WSTACK_CLOCK="2 9" setting decision)" = interact ]'
-assert "default local_only turns quiet mode on" 'WSTACK_CLOCK="6 10" mode_on quiet_on'
+assert "default only_local turns quiet mode on" 'WSTACK_CLOCK="6 10" mode_on quiet_on'
 assert "default sleep turns away mode on" 'WSTACK_CLOCK="3 2" mode_on away_on'
 
 printf 'device: mobile\ndev_mode: "work"  # night shift\ndecision: sleep\n' >"$repo/wStack.yaml"
@@ -37,7 +37,7 @@ assert "the quiet flag still wins" 'mode_on quiet_on'
 rm "$HOME/.wstack/quiet"
 
 printf 'device: tablet\ndev_mode: party\ndecision: maybe\n' >"$repo/wStack.yaml"
-assert "invalid values count as the safe ones" '[ "$(setting device)" = laptop ] && [ "$(setting dev_mode)" = local_only ] && [ "$(setting decision)" = interact ]'
+assert "invalid values count as the safe ones" '[ "$(setting device)" = laptop ] && [ "$(setting dev_mode)" = only_local ] && [ "$(setting decision)" = interact ]'
 
 clock_in() { (unset WSTACK_CLOCK; export WSTACK_TIMEZONE="$1"; source "$repo_root/scripts/lib/settings.sh"; settings_clock); }
 date_in() { TZ="$1" date '+%u %H %M' | awk '{ print $1, $2 + 0, $3 + 0 }'; }
@@ -46,25 +46,28 @@ assert "WSTACK_TIMEZONE moves the clock" '[ "$(clock_in Asia/Kolkata)" = "$(date
 assert "an unknown zone warns and uses UTC+8" '[ "$(clock_in Nowhere/Fake 2>/dev/null)" = "$(date_in UTC-8)" ] && clock_in Nowhere/Fake 2>&1 >/dev/null | grep -q "WSTACK_TIMEZONE=Nowhere/Fake"'
 assert "a path is not a zone" '[ "$(clock_in ../../../etc/passwd 2>/dev/null)" = "$(date_in UTC-8)" ]'
 
-printf 'dev_mode: local_only\n' >"$repo/wStack.yaml"
+printf 'dev_mode: only_local\n' >"$repo/wStack.yaml"
 worktree="$work_dir/a worktree"
 git -C "$repo" worktree add -q -b feature "$worktree"
 mkdir -p "$worktree/sub dir"
-assert "a worktree finds the main file" '[ "$(setting dev_mode "$worktree/sub dir")" = local_only ]'
+assert "a worktree finds the main file" '[ "$(setting dev_mode "$worktree/sub dir")" = only_local ]'
 printf 'dev_mode: to_remote\n' >"$worktree/wStack.yaml"
 assert "the worktree file comes first" '[ "$(setting dev_mode "$worktree")" = to_remote ]'
 rm "$worktree/wStack.yaml"
 
 status_out="$(cd "$repo" && bash "$repo_root/scripts/wstack-mode.sh" status)"
 assert "status: settings path" 'grep -qxF "settings: $repo/wStack.yaml" <<<"$status_out"'
-assert "status: local_only from the file" 'grep -qx "quiet: on" <<<"$status_out" && grep -qx "dev_mode: local_only (wStack.yaml)" <<<"$status_out"'
+assert "status: only_local from the file" 'grep -qx "quiet: on" <<<"$status_out" && grep -qx "dev_mode: only_local (wStack.yaml)" <<<"$status_out"'
 printf 'dev_mode: quiet\n' >"$repo/wStack.yaml"
 status_out="$(cd "$repo" && bash "$repo_root/scripts/wstack-mode.sh" status)"
-assert "status: the old name quiet reads as local_only with a rename note" 'grep -qx "quiet: on" <<<"$status_out" && grep -qx "dev_mode: local_only (wStack.yaml, old name quiet: rename it)" <<<"$status_out"'
+assert "status: the old name quiet reads as only_local with a rename note" 'grep -qx "quiet: on" <<<"$status_out" && grep -qx "dev_mode: only_local (wStack.yaml, old name quiet: rename it)" <<<"$status_out"'
+printf 'dev_mode: local_only\n' >"$repo/wStack.yaml"
+status_out="$(cd "$repo" && bash "$repo_root/scripts/wstack-mode.sh" status)"
+assert "status: the 0.16.0 name local_only reads as only_local with a rename note" 'grep -qx "quiet: on" <<<"$status_out" && grep -qx "dev_mode: only_local (wStack.yaml, old name local_only: rename it)" <<<"$status_out"'
 printf 'dev_mode: work\n' >"$repo/wStack.yaml"
 status_out="$(cd "$repo" && WSTACK_CLOCK="6 23" bash "$repo_root/scripts/wstack-mode.sh" status)"
 assert "status: the old name work reads as to_remote with a rename note" 'grep -qx "quiet: off" <<<"$status_out" && grep -qx "dev_mode: to_remote (wStack.yaml, old name work: rename it)" <<<"$status_out"'
-printf 'dev_mode: local_only\n' >"$repo/wStack.yaml"
+printf 'dev_mode: only_local\n' >"$repo/wStack.yaml"
 assert "status: default source" 'grep -qx "device: laptop (default)" <<<"$status_out"'
 no_repo="$work_dir/plain"; mkdir -p "$no_repo"
 status_out="$(cd "$no_repo" && bash "$repo_root/scripts/wstack-mode.sh" status)"
@@ -111,11 +114,11 @@ assert "guard: init runs unasked" '[ "$(guard_decision "$plain_repo" Bash "bash 
 # wstack-mode.sh set changes one key of the project file, and only the user runs it unasked.
 set_repo="$work_dir/set repo"; git init -q -b main "$set_repo"
 (cd "$set_repo" && bash "$repo_root/scripts/wstack-mode.sh" init >/dev/null)
-set_out="$(cd "$set_repo" && bash "$repo_root/scripts/wstack-mode.sh" set dev_mode local_only)"
-assert "set: prints the new value" '[ "$set_out" = "dev_mode: local_only (wStack.yaml)" ]'
-assert "set: uncomments the template line" 'grep -qx "dev_mode: local_only" "$set_repo/wStack.yaml" && [ "$(grep -c "dev_mode:" "$set_repo/wStack.yaml")" -ge 1 ] && ! grep -q "^# dev_mode: [a-z_]*$" "$set_repo/wStack.yaml"'
+set_out="$(cd "$set_repo" && bash "$repo_root/scripts/wstack-mode.sh" set dev_mode only_local)"
+assert "set: prints the new value" '[ "$set_out" = "dev_mode: only_local (wStack.yaml)" ]'
+assert "set: uncomments the template line" 'grep -qx "dev_mode: only_local" "$set_repo/wStack.yaml" && [ "$(grep -c "dev_mode:" "$set_repo/wStack.yaml")" -ge 1 ] && ! grep -q "^# dev_mode: [a-z_]*$" "$set_repo/wStack.yaml"'
 (cd "$set_repo" && bash "$repo_root/scripts/wstack-mode.sh" set dev_mode to_remote >/dev/null)
-assert "set: replaces a set value" 'grep -qx "dev_mode: to_remote" "$set_repo/wStack.yaml" && ! grep -qx "dev_mode: local_only" "$set_repo/wStack.yaml"'
+assert "set: replaces a set value" 'grep -qx "dev_mode: to_remote" "$set_repo/wStack.yaml" && ! grep -qx "dev_mode: only_local" "$set_repo/wStack.yaml"'
 set_out="$(cd "$set_repo" && bash "$repo_root/scripts/wstack-mode.sh" set dev_mode default)"
 assert "set default: comments it out" '[ "$set_out" = "dev_mode: to_remote (default)" ] && ! grep -q "^dev_mode:" "$set_repo/wStack.yaml"'
 rc=0; (cd "$set_repo" && bash "$repo_root/scripts/wstack-mode.sh" set dev_mode party 2>/dev/null) || rc=$?
@@ -123,7 +126,9 @@ assert "set: a bad value exits 2 and changes nothing" '[ "$rc" = 2 ] && ! grep -
 rc=0; old_name_err="$(cd "$set_repo" && bash "$repo_root/scripts/wstack-mode.sh" set dev_mode work 2>&1 >/dev/null)" || rc=$?
 assert "set: the old name work is refused and names to_remote" '[ "$rc" = 2 ] && [ "$old_name_err" = "settings: dev_mode work is now to_remote: set dev_mode to_remote" ] && ! grep -q "^dev_mode: work" "$set_repo/wStack.yaml"'
 rc=0; old_name_err="$(cd "$set_repo" && bash "$repo_root/scripts/wstack-mode.sh" set dev_mode quiet 2>&1 >/dev/null)" || rc=$?
-assert "set: the old name quiet is refused and names local_only" '[ "$rc" = 2 ] && [[ "$old_name_err" == *"set dev_mode local_only"* ]] && ! grep -q "^dev_mode: quiet" "$set_repo/wStack.yaml"'
+assert "set: the old name quiet is refused and names only_local" '[ "$rc" = 2 ] && [[ "$old_name_err" == *"set dev_mode only_local"* ]] && ! grep -q "^dev_mode: quiet" "$set_repo/wStack.yaml"'
+rc=0; old_name_err="$(cd "$set_repo" && bash "$repo_root/scripts/wstack-mode.sh" set dev_mode local_only 2>&1 >/dev/null)" || rc=$?
+assert "set: the 0.16.0 name local_only is refused and names only_local" '[ "$rc" = 2 ] && [ "$old_name_err" = "settings: dev_mode local_only is now only_local: set dev_mode only_local" ] && ! grep -q "^dev_mode: local_only" "$set_repo/wStack.yaml"'
 printf 'decision: sleep\n' >"$work_dir/one-line.yaml"
 (source "$repo_root/scripts/lib/settings.sh"; settings_set "$work_dir/one-line.yaml" device mobile)
 assert "set: appends a missing key" '[ "$(cat "$work_dir/one-line.yaml")" = "$(printf "decision: sleep\ndevice: mobile")" ]'
@@ -142,7 +147,7 @@ hold_text="$(WSTACK_CLOCK="1 20" guard_reason "$override_repo" "git push origin 
 assert "hold names the schedule source" '[[ "$hold_text" == *"dev_mode in wStack.yaml (default)"* ]]'
 assert "hold names the override" '[[ "$hold_text" == *"/wstack-set dev_mode to_remote"* && "$hold_text" == *"approves wstack-mode.sh set dev_mode to_remote"* ]]'
 quiet_off_text="$(cd "$override_repo" && WSTACK_CLOCK="1 20" bash "$repo_root/scripts/wstack-mode.sh" quiet off)"
-assert "quiet off says the schedule keeps quiet on" '[[ "$quiet_off_text" == *"quiet is still on: dev_mode local_only (default)"* ]]'
+assert "quiet off says the schedule keeps quiet on" '[[ "$quiet_off_text" == *"quiet is still on: dev_mode only_local (default)"* ]]'
 (cd "$override_repo" && bash "$repo_root/scripts/wstack-mode.sh" set dev_mode to_remote >/dev/null)
 assert "set dev_mode to_remote lets the push reach the normal ask" '[ "$(WSTACK_CLOCK="1 20" guard_decision "$override_repo" Bash "git push origin main")" = ask ]'
 mkdir -p "$HOME/.wstack"; touch "$HOME/.wstack/quiet"
