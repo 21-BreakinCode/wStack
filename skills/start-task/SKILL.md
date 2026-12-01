@@ -54,7 +54,7 @@ The argument is a rough idea. Run these steps in order.
 1. Run `bash "$scripts/preflight.sh" base`. If it exits 1, print its output and stop. The output holds the install commands.
 2. Pick the work type: `code`, `ops`, `thinking`, `blog`, `video`, or `contract`. If the idea asks to set up, create, or rebuild a service contract, pick `contract`.
 3. Pick the slug. Write 2 to 4 English words from the idea, lowercase, joined by hyphens. It starts with a letter, holds only `a-z`, `0-9`, and `-`, and has 32 characters at most. For an idea in another language, use English words for its meaning.
-4. After step 3, pick the repository for a `code` or `contract` task. Use the git repository of the current directory, or a repository that the idea names. Take the path from `git rev-parse --show-toplevel` and `owner/repo` from `gh repo view --json nameWithOwner -q .nameWithOwner`. If the task is `code` or `contract` and no repository exists, ask the user one question and stop until they answer.
+4. If this session entered a worktree with `EnterWorktree`, call `ExitWorktree` with `action: "keep"` first. After step 3, pick the repository for a `code` or `contract` task. Use the git repository of the current directory, or a repository that the idea names. Take the path from `git rev-parse --show-toplevel` and `owner/repo` from `gh repo view --json nameWithOwner -q .nameWithOwner`. If the task is `code` or `contract` and no repository exists, ask the user one question and stop until they answer.
 5. Set mobile when the arguments contain `--mobile` or the word "mobile". Remove `--mobile` from the idea text.
 6. Run `bash "$scripts/new-task-folder.sh" --vault "$vault" --tasks-dir "$tasks_dir" --slug <slug> --work-type <type> [--repo owner/repo] [--mobile] --idea '<idea text>'`. The idea text is the arguments without `--mobile`. Put it in single quotes, and write each `'` in it as `'\''`. If a task folder already has the slug, the script adds `-2`, `-3`, and so on. The last output line is `$task_dir`, the work folder. The task id is the name of its parent folder.
 7. Run `bash "$scripts/launch-task.sh" --task-dir "$task_dir" [--repo-path <path>]`. Add `--repo-path` only for a `code` or `contract` task with a repository. Act on the exit code:
@@ -71,6 +71,8 @@ The argument is a rough idea. Run these steps in order.
 ## Work mode
 
 The argument is `--task <task_id>`. The task root is `$vault/$tasks_dir/<task_id>`. `$task_dir` is `$(source "$scripts/lib/task-dir.sh" && work_dir_of "$vault/$tasks_dir/<task_id>")`. If that root does not exist and `(source "$scripts/lib/task-dir.sh" && task_dir_of "$vault" "$tasks_dir" <task_id>)` prints a path, tell the user that the task is archived, give the path, and stop.
+
+Enter the task worktree first. Read `work_type` and `workspace_cwd` from `$task_dir/spec.md`. For a `code` task whose `workspace_cwd` is not `pwd`, run steps 5 and 6 of "Resume mode".
 
 1. Record this session on the task: `bash "$scripts/session-id-add.sh" "$task_dir/spec.md" "${CLAUDE_SESSION_ID}"`. If it exits 3, write the `step` line `session id not available` in `run-log.md`. If it exits with any other non-zero code, write the `step` line `session id not recorded: <first stderr line>`. Go on in every case.
 2. Read the status from the frontmatter only: `(source "$scripts/lib/frontmatter.sh" && fm_get "$task_dir/spec.md" status)`.
