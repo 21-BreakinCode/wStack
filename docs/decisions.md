@@ -557,3 +557,16 @@ Spec section 17 item 4 (edit a note on the phone while Obsidian is closed on the
 Result: a wStack session reads phone edits without the Obsidian app, while that agent runs. If the agent stops, phone edits wait until a sync client runs.
 
 Effect on plan: none beyond the 0.1.1 fix.
+
+## S-EW: EnterWorktree limits
+
+Command: `bash tests/spikes/enter-worktree-probe.sh`. It makes two temp repos, A and B, each with one commit and one linked worktree (`wt-a` and `wt-b`) outside the repo folder. It runs three `claude -p` cases from the folder of A, with HERDR variables unset and `--permission-mode bypassPermissions`.
+
+Output:
+- Case 1, `EnterWorktree` with path `wt-a` (a worktree of A, outside `<repo>/.claude/worktrees/`): entered. `pwd` printed the `wt-a` path.
+- Case 2, `EnterWorktree` with path `wt-b` (a worktree of B): refused with `Cannot enter worktree: <wt-b> is not a registered worktree of <repo-a>`.
+- Case 3, enter `wt-a`, `ExitWorktree` with `action: "keep"`, enter `wt-a` again: the second enter worked. `pwd` printed the `wt-a` path.
+
+Result: `limits-confirmed`. I ran each case once. I saw no sign of the WorktreeCreate hook in the output. I did not test an interactive session.
+
+Effect on plan: `/start-task` can enter a task worktree of its own repository from any folder, and can enter it again after `ExitWorktree` keep. It cannot enter a worktree of another repository. The design needs no change.
