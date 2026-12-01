@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
 # Usage: audit-collect.sh --task-dir <work> --repo-path <path>
-# Reads pr and since (audited_head, else shipped_head) from the task.md next to <work>.
-# Prints one JSON object: state, head, since, since_known, new_commits, base_moved, conflicts, comments, checks.
+# Reads pr and since (audited_head, else shipped_head) from task.md in the task root of <work> (task_root_of).
+# Prints one JSON object: state, head, since, since_known, new_commits, base_moved, conflicts, review_decision,
+# collected_at, comments, checks. collected_at is the UTC time before the first gh call. review_decision is the
+# reviewDecision of the pull request, or "" when the repository has no review rule.
 # new_commits holds only commits after since. comments holds only comments newer than audited_at in task.md,
 # else newer than the commit time of since. A run that pushes nothing keeps since, so audited_at stops old comments
 # from coming back. since_known is false when since or the head is not in the local repository: then every commit
-# counts as new, and every comment too unless audited_at is set.
+# counts as new, and every comment too unless audited_at is set. comments leaves out the comments of the gh login
+# (the user's own posted replies) and pending reviews (no submittedAt).
 # Every gh call only reads. The gh binary is ${WSTACK_GH:-gh}.
 # Exit 0 done, 1 bad input, 2 gh failed.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/frontmatter.sh"
+source "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/task-dir.sh"
 
 gh_bin="${WSTACK_GH:-gh}"
 usage="usage: audit-collect.sh --task-dir <work> --repo-path <path>"
@@ -26,8 +30,8 @@ while [ "$#" -gt 0 ]; do
   shift 2
 done
 [ -n "$task_dir" ] && [ -n "$repo_path" ] || fail "$usage"
-task_md="$(dirname "$task_dir")/task.md"
-[ -f "$task_md" ] || fail "no task.md next to $task_dir"
+task_md="$(task_root_of "$task_dir")/task.md"
+[ -f "$task_md" ] || fail "no task.md for $task_dir"
 git -C "$repo_path" rev-parse --git-dir >/dev/null 2>&1 || fail "not a git repository: $repo_path"
 
 pr="$(fm_get "$task_md" pr)"
@@ -42,7 +46,9 @@ audited_at="$(fm_get "$task_md" audited_at)"
 cd "$repo_path"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-"$gh_bin" pr view "$pr" --json state,headRefOid,baseRefName,mergeable,commits,comments,reviews,statusCheckRollup >"$tmp/pr.json" \
+collected_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+login="$("$gh_bin" api user -q .login)" || fail "gh api user failed" 2
+"$gh_bin" pr view "$pr" --json state,headRefOid,baseRefName,mergeable,reviewDecision,commits,comments,reviews,statusCheckRollup >"$tmp/pr.json" \
   || fail "gh pr view $pr failed" 2
 head="$(jq -r '.headRefOid // ""' "$tmp/pr.json")" || fail "gh pr view gave no JSON" 2
 base="$(jq -r '.baseRefName // ""' "$tmp/pr.json")"
@@ -65,19 +71,23 @@ fi
 [ -z "$audited_at" ] || since_time="$(jq -n --arg t "$audited_at" '$t | fromdateiso8601')"
 
 jq -n --slurpfile pr "$tmp/pr.json" --slurpfile inline "$tmp/inline.json" --slurpfile commits "$tmp/commits.json" \
-  --slurpfile ahead "$tmp/ahead" --arg since "$since" --argjson since_known "$since_known" --argjson since_time "$since_time" '
+  --slurpfile ahead "$tmp/ahead" --arg since "$since" --argjson since_known "$since_known" --argjson since_time "$since_time" \
+  --arg collected_at "$collected_at" --arg login "$login" '
   $pr[0] as $p
   | def newer: fromdateiso8601 > $since_time;
   {state: $p.state, head: $p.headRefOid, since: $since, since_known: $since_known,
    new_commits: $commits[0],
    base_moved: (($ahead[0] // 0) > 0),
    conflicts: ($p.mergeable == "CONFLICTING"),
-   comments: (
+   review_decision: ($p.reviewDecision // ""),
+   collected_at: $collected_at,
+   comments: ((
        [$inline[0][] | select(.created_at | newer)
         | {id, author: .user.login, path, line: (.line // .original_line), body, url: .html_url}]
      + [$p.comments[]? | select(.createdAt | newer)
         | {id, author: .author.login, path: null, line: null, body, url}]
-     + [$p.reviews[]? | select((.body // "") != "" and (.submittedAt | newer))
-        | {id, author: .author.login, path: null, line: null, body, url: null}]),
+     + [$p.reviews[]? | select((.body // "") != "" and .submittedAt != null and (.submittedAt | newer))
+        | {id, author: .author.login, path: null, line: null, body, url: null}])
+     | map(select(.author != $login))),
    checks: [$p.statusCheckRollup[]?
             | {name: (.name // .context), conclusion: (if (.conclusion // "") != "" then .conclusion else (.state // .status) end)}]}'

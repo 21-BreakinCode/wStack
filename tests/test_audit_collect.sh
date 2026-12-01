@@ -29,7 +29,12 @@ collect() {  # <fixture> <head>
 }
 
 write_task_md 7 "$shipped_sha" "$other_sha"
+started_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 out="$(collect quiet-pr "$other_sha")"
+ended_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+collected_at="$(jq -r .collected_at <<<"$out")"
+assert "collected_at is a UTC time taken during the run" '[[ "$collected_at" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] && [[ ! "$collected_at" < "$started_at" ]] && [[ ! "$collected_at" > "$ended_at" ]]'
+assert "quiet-pr: review_decision APPROVED" '[ "$(jq -r .review_decision <<<"$out")" = APPROVED ]'
 assert "quiet-pr: no comments, no commits, state OPEN" '[ "$(jq -c "[.comments, .new_commits, .state]" <<<"$out")" = "[[],[],\"OPEN\"]" ]'
 assert "quiet-pr: since is audited_head and known" '[ "$(jq -r .since <<<"$out")" = "$other_sha" ] && [ "$(jq .since_known <<<"$out")" = true ]'
 assert "quiet-pr: checks read" '[ "$(jq -c .checks <<<"$out")" = "[{\"name\":\"test\",\"conclusion\":\"SUCCESS\"}]" ]'
@@ -37,6 +42,9 @@ assert "quiet-pr: checks read" '[ "$(jq -c .checks <<<"$out")" = "[{\"name\":\"t
 out="$(collect new-comments "$other_sha")"
 assert "new-comments: only comments after since" '[ "$(jq -c "[.comments[].id]" <<<"$out")" = "[102,\"IC_new\",\"PRR_new\"]" ]'
 assert "new-comments: inline comment keeps path and line" '[ "$(jq -c ".comments[0] | [.author, .path, .line, .url]" <<<"$out")" = "[\"reviewer-b\",\"src/app.sh\",9,\"https://github.com/o/r/pull/7#discussion_r102\"]" ]'
+assert "new-comments: review_decision CHANGES_REQUESTED" '[ "$(jq -r .review_decision <<<"$out")" = CHANGES_REQUESTED ]'
+assert "new-comments: comments of the gh login are left out" '[ "$(jq "[.comments[] | select(.author == \"me\")] | length" <<<"$out")" = 0 ]'
+assert "new-comments: a pending review with no submittedAt is left out" '! jq -e ".comments[] | select(.id == \"PRR_pending\")" <<<"$out" >/dev/null'
 assert "new-comments: failed and pending checks" '[ "$(jq -c "[.checks[].conclusion]" <<<"$out")" = "[\"FAILURE\",\"PENDING\"]" ]'
 
 write_task_md 7 "$shipped_sha" ""
@@ -47,6 +55,7 @@ assert "pushed-by-other: base moved and conflicts" '[ "$(jq -c "[.base_moved, .c
 
 out="$(collect merged "$other_sha")"
 assert "merged: state MERGED" '[ "$(jq -r .state <<<"$out")" = MERGED ]'
+assert "no reviewDecision: review_decision is empty" '[ "$(jq -r .review_decision <<<"$out")" = "" ]'
 
 write_task_md 7 "$shipped_sha" 0000000000000000000000000000000000000abc
 out="$(collect pushed-by-other "$other_sha")"
@@ -73,6 +82,12 @@ status=0; collect quiet-pr "$other_sha" >/dev/null 2>&1 || status=$?
 assert "since that is not a sha: exit 1" '[ "$status" -eq 1 ]'
 status=0; bash "$script" --task-dir "$work_dir/none/work" --repo-path "$repo" >/dev/null 2>&1 || status=$?
 assert "no task.md: exit 1" '[ "$status" -eq 1 ]'
+
+old_root="$work_dir/2026-11-10-old"  # an old task: spec.md and task.md in one folder, no work/
+mkdir -p "$old_root"
+printf -- '---\ntask_id: 2026-11-10-old\npr: 7\nshipped_head: %s\n---\n' "$shipped_sha" >"$old_root/task.md"
+out="$(FAKE_GH_DIR="$fixtures/pushed-by-other" FAKE_HEAD="$other_sha" bash "$script" --task-dir "$old_root" --repo-path "$repo")"
+assert "old task with no work/: reads task.md in the task folder" '[ "$(jq -r .since <<<"$out")" = "$shipped_sha" ] && [ "$(jq ".new_commits | length" <<<"$out")" = 1 ]'
 
 assert "gh calls only read" '! grep -qE "pr (merge|comment|create|edit|close|review)|--method|-X |-f |--field|--raw-field" "$FAKE_LOG"'
 finish

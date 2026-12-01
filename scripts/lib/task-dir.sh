@@ -26,3 +26,7 @@ task_dir_of() {  # <vault> <tasks_dir> <task_id>: print the folder (top level fi
 work_dir_of() {  # <task_folder>: print <task_folder>/work, or the folder itself for an old task with no work/
   if [ -d "$1/work" ]; then printf '%s\n' "$1/work"; else printf '%s\n' "$1"; fi
 }
+
+task_root_of() {  # <task_dir>: print the folder of task.md, the parent of a work/ folder, else the folder itself (an old task)
+  if [ "$(basename "$1")" = work ]; then dirname "$1"; else printf '%s\n' "$1"; fi
+}

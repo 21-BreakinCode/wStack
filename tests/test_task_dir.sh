@@ -27,6 +27,9 @@ done
 for bad_slug in "" .. 1abc Top a/b "${longest_slug}x"; do
   assert "slug_ok refuses '$bad_slug'" '! slug_ok "$bad_slug"'
 done
+assert "task_root_of gives the parent of a work folder" '[ "$(task_root_of "$vault/Tasks/2026-11-20-top/work")" = "$vault/Tasks/2026-11-20-top" ]'
+assert "task_root_of gives an old task folder itself" '[ "$(task_root_of "$vault/Tasks/2026-11-20-top")" = "$vault/Tasks/2026-11-20-top" ]'
+assert "work_dir_of then task_root_of gives back an old task folder" '[ "$(task_root_of "$(work_dir_of "$vault/Tasks/2026-11-20-top")")" = "$vault/Tasks/2026-11-20-top" ]'
 assert "slug_of prints the part after the date" '[ "$(slug_of 2026-11-20-top)" = top ] && [ "$(slug_of 2026-11-24-svc-contract)" = svc-contract ] &&
   [ "$(slug_of 2026-01-02-a)" = a ] && [ "$(slug_of "2026-11-20-$longest_slug")" = "$longest_slug" ]'
 
