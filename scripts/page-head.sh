@@ -176,7 +176,7 @@ EOF
 
 retro_panel() {
   [ -f "$retro_file" ] || fail "no retro note: $retro_file"
-  local proposals count group_count group_size start end
+  local proposals count group_count group_size base extra group start end
   # One line per proposal: "P<n> <title>". A " | " in a title would split the option label.
   proposals="$(sed -n 's/^### \(P[0-9][0-9]*\) /\1 /p' "$retro_file" | sed 's/ | / - /g')"
   count="$(grep -c . <<<"$proposals" || true)"
@@ -186,16 +186,19 @@ retro_panel() {
     printf '\n```ask\nApply %s?\n* Apply | make the change of this proposal\n- Skip | leave it for a later retro\n```\n' "${proposals%% *}"
     return 0
   fi
-  # Groups of equal size keep every ask at 2 to 6 options. The range in the question keeps each question unique for reply-pick.sh.
+  # Even groups (the first "extra" groups get one more) keep every ask at 2 to 6 options. The range in the question keeps each question unique for reply-pick.sh.
   group_count=$(( (count + 5) / 6 ))
-  group_size=$(( (count + group_count - 1) / group_count ))
-  for ((start = 1; start <= count; start += group_size)); do
-    end=$(( start + group_size - 1 )); [ "$end" -le "$count" ] || end="$count"
+  base=$(( count / group_count )) extra=$(( count % group_count ))
+  start=1
+  for ((group = 0; group < group_count; group++)); do
+    group_size=$(( base + (group < extra ? 1 : 0) ))
+    end=$(( start + group_size - 1 ))
     printf '\n```ask multi\nWhich proposals do I apply?'
     [ "$group_count" -eq 1 ] || printf ' (%s to %s)' "$(sed -n "${start}p" <<<"$proposals" | cut -d' ' -f1)" "$(sed -n "${end}p" <<<"$proposals" | cut -d' ' -f1)"
     printf '\n'
     sed -n "${start},${end}p" <<<"$proposals" | sed 's/^/- /'
     printf '```\n'
+    start=$(( end + 1 ))
   done
 }
 

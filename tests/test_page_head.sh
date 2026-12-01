@@ -110,11 +110,11 @@ retro_draft() {  # <name>: the retro note, then the ask panel; render when possi
   cat "$work_dir/$1.retro.md" > "$work_dir/$1.draft.md"
   printf '\n%s\n' "$(bash "$head_script" retro "$work_dir/$1.retro.md")" >> "$work_dir/$1.draft.md"
 }
-for count in 0 1 3 8; do
+for count in 0 1 3 8 31 37; do
   make_retro "retro$count" "$count"
   retro_out="$(bash "$head_script" retro "$work_dir/retro$count.retro.md")"
   asks="$(grep -c '^```ask' <<<"$retro_out" || true)"
-  case "$count" in 0) want=0 ;; 1) want=1 ;; 3) want=1 ;; 8) want=2 ;; esac
+  case "$count" in 0) want=0 ;; 1) want=1 ;; 3) want=1 ;; 8) want=2 ;; 31) want=6 ;; 37) want=7 ;; esac
   assert "retro with $count proposals gives $want asks" '[ "$asks" -eq "$want" ]'
   if [ "$count" -ge 1 ]; then
     assert "retro $count has the panel heading" '[[ "$retro_out" == *"## Apply proposals"* ]]'
@@ -130,6 +130,11 @@ retro_three="$(bash "$head_script" retro "$work_dir/retro3.retro.md")"
 assert "three proposals give one ask multi with the exact question" '[[ "$retro_three" == *"ask multi"* ]] && [ "$(grep -cxF "Which proposals do I apply?" <<<"$retro_three")" -eq 1 ] && [[ "$retro_three" == *"- P3 Fix thing 3"* ]]'
 retro_eight="$(bash "$head_script" retro "$work_dir/retro8.retro.md")"
 assert "eight proposals split into 4 and 4" '[ "$(grep -c "^- P" <<<"$retro_eight")" -eq 8 ] && [ "$(grep -cxF "Which proposals do I apply? (P1 to P4)" <<<"$retro_eight")" -eq 1 ] && [ "$(grep -cxF "Which proposals do I apply? (P5 to P8)" <<<"$retro_eight")" -eq 1 ]'
+for count in 31 37; do
+  retro_many="$(bash "$head_script" retro "$work_dir/retro$count.retro.md")"
+  assert "retro $count lists every proposal once" '[ "$(grep -c "^- P" <<<"$retro_many")" -eq "$count" ]'
+  assert "retro $count asks hold 2 to 6 options each" 'awk "/^\`\`\`ask/ { if (n) { if (n < 2 || n > 6) bad = 1 } n = 0; next } /^- P/ { n++ } END { if (n < 2 || n > 6) bad = 1; exit bad }" <<<"$retro_many"'
+done
 bad_exit=0; bash "$head_script" retro "$work_dir/missing.md" >/dev/null 2>&1 || bad_exit=$?
 assert "missing retro note exits 2" '[ "$bad_exit" -eq 2 ]'
 
