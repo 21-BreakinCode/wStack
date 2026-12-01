@@ -64,6 +64,10 @@ def _edge_text(edges) -> str:
     return ", ".join(f"{source} -> {target}" for source, target in edges or [])
 
 
+RESULT_CELLS = {"pass": "ok pass", "fail": "no fail", "error": "warn error",
+                NOT_RUNNABLE: "warn not runnable in this stack"}  # am status words show as colored pills
+
+
 def _ran(results: list) -> list:
     return [row for row in results if row["result"] != NOT_RUNNABLE]
 
@@ -79,7 +83,14 @@ def _summary(results: list, gaps: list) -> list:
     counts = {kind: sum(1 for row in results if row["result"] == kind)
               for kind in ("pass", "fail", "error", NOT_RUNNABLE)}
     injected = sum(1 for row in results if row.get("injected"))
-    return [f"- Result: {'pass' if stamp_ready(results, gaps) else 'fail'}",
+    ready = stamp_ready(results, gaps)
+    callout = [f"```callout {'ok' if ready else 'err'} {counts['pass']} of {len(results)} scenarios pass",
+               "Every runnable scenario passed and coverage has no gap." if ready
+               else "The run is not ready for a pass stamp.", "```", ""]
+    bad_lines = [f"- {row['file']}::{row['scenario']}: {row['result']}"
+                 + "".join(f", [{job['log']}]({job['log']})" for job in row.get("jobs") or [] if job.get("log"))
+                 for row in results if row["result"] in ("fail", "error")]
+    return callout + bad_lines + [""] * bool(bad_lines) + [f"- Result: {'pass' if ready else 'fail'}",
             f"- Scenarios: {counts['pass']} pass, {counts['fail']} fail, {counts['error']} error, "
             f"{counts[NOT_RUNNABLE]} not runnable. {injected} injected.",
             f"- Coverage gaps: {len(gaps)}."]
@@ -97,7 +108,7 @@ def _coverage(gaps: list, stub_edges, real_edges=None) -> list:
 def _scenarios(results: list) -> list:
     header = ("scenario", "kind", "given", "when", "then", "result", "edges", "substitutes", "injected")
     rows = [(f"{row['file']}::{row['scenario']}", row["kind"], row["given"], row["when"], row["then"],
-             "not runnable in this stack" if row["result"] == NOT_RUNNABLE else row["result"],
+             RESULT_CELLS[row["result"]],
              _edge_text(row["edges"]), "; ".join(row.get("substitutes") or []) or "none",
              "injected" if row.get("injected") else "-") for row in results]
     job_lines = [_job_line(row, job) for row in results for job in row.get("jobs") or []]

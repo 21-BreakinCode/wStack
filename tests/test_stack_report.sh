@@ -82,9 +82,38 @@ assert "stack.run: a report with no job has no job line and no job limit" '! gre
 assert "an injected row shows injected" '[[ "$(row_of order_worker_down)" == *"| injected |" ]]'
 assert "a row that is not injected does not show injected" '[[ "$(row_of order_round_trip)" == *"| - |" ]]'
 assert "a scenario row holds given, when, then, result, edges, and substitutes" \
-  '[[ "$(row_of order_round_trip)" == *"| worker-a answers | the runner calls example-service | example-service answers | pass | example-service -> worker-a | worker-a: env: STORAGE_HOST (literal) -> gcs:4443 |"* ]]'
+  '[[ "$(row_of order_round_trip)" == *"| worker-a answers | the runner calls example-service | example-service answers | ok pass | example-service -> worker-a | worker-a: env: STORAGE_HOST (literal) -> gcs:4443 |"* ]]'
 assert "a not runnable row says not runnable in this stack" \
-  '[[ "$(row_of legacy_lookup)" == *"| not runnable in this stack | worker-a -> legacy-d | none |"* ]]'
+  '[[ "$(row_of legacy_lookup)" == *"| warn not runnable in this stack | worker-a -> legacy-d | none |"* ]]'
+bad_report="$(python3 -I - "$stack_dir" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+from stack_report import LIMITS, report_md
+row = {"file": "bad.py", "given": "g", "when": "w", "then": "t", "edges": [["a", "b"]], "kind": "happy",
+       "injected": False, "substitutes": []}
+jobs = [{"app": "a", "command": ["x"], "exit_code": 1, "log": "logs/jobs/j-1.log"}]
+results = [dict(row, scenario="s_ok", result="pass"), dict(row, scenario="s_fail", result="fail", jobs=jobs),
+           dict(row, scenario="s_err", result="error"), dict(row, scenario="s_skip", result="not runnable")]
+print(report_md(results, [], "", {"trees": [], "values_diff": {}}, {}, LIMITS))
+PY
+)"
+good_report="$(python3 -I - "$stack_dir" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+from stack_report import LIMITS, report_md
+row = {"file": "f.py", "scenario": "s", "kind": "happy", "given": "g", "when": "w", "then": "t", "edges": [["a", "b"]],
+       "result": "pass"}
+print(report_md([row], [], "", {"trees": [], "values_diff": {}}, {}, LIMITS))
+PY
+)"
+callout_fence='```callout'
+assert "the summary opens with an err callout that counts the pass rows over every row" \
+  'grep -qxF "$callout_fence err 2 of 3 scenarios pass" <<< "$report" && grep -qxF "$callout_fence err 1 of 4 scenarios pass" <<< "$bad_report"'
+assert "a passing report opens with an ok callout" 'grep -qxF "$callout_fence ok 1 of 1 scenarios pass" <<< "$good_report"'
+assert "a failed scenario gets a bullet with its result and the log link of each job, an error row gets no log link" \
+  'grep -qxF -- "- bad.py::s_fail: fail, [logs/jobs/j-1.log](logs/jobs/j-1.log)" <<< "$bad_report" && grep -qxF -- "- bad.py::s_err: error" <<< "$bad_report" && ! grep -qxF -- "- bad.py::s_ok: pass" <<< "$bad_report"'
+assert "result cells use the status words ok, no, and warn" \
+  'grep -qF "| no fail |" <<< "$bad_report" && grep -qF "| warn error |" <<< "$bad_report" && grep -qF "| warn not runnable in this stack |" <<< "$bad_report"'
 assert "a gap row names the edge and the missing kind" 'grep -qxF "| worker-a -> worker-b | failure |" <<< "$report"'
 assert "a stub edge shows stubbed, not proved" 'grep -qxF -- "- worker-b -> legacy-d: stubbed, not proved" <<< "$report"'
 assert "the summary says fail with a gap, and counts the rows" \
