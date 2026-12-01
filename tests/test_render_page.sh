@@ -59,6 +59,11 @@ fi
 missing_theme_exit=0
 WSTACK_AMJS="$work_dir/fail.mjs" bash "$render" "$work_dir/draft.md" "$work_dir/x.html" --theme-file "$work_dir/none.json" >/dev/null 2>&1 || missing_theme_exit=$?
 assert "missing theme file exits 2" '[ "$missing_theme_exit" -eq 2 ]'
+mkdir -p "$work_dir/no-theme/scripts"
+cp "$render" "$work_dir/no-theme/scripts/"
+no_default_exit=0
+no_default_output="$(WSTACK_AMJS="$work_dir/fail.mjs" bash "$work_dir/no-theme/scripts/render-page.sh" "$work_dir/draft.md" "$work_dir/x.html" 2>&1)" || no_default_exit=$?
+assert "missing default gate.json exits 2 and names it" '[ "$no_default_exit" -eq 2 ] && [[ "$no_default_output" == *"gate.json"* ]]'
 unknown_arg_exit=0
 WSTACK_AMJS="$work_dir/fail.mjs" bash "$render" "$work_dir/draft.md" "$work_dir/x.html" --bogus >/dev/null 2>&1 || unknown_arg_exit=$?
 assert "unknown third argument exits 2" '[ "$unknown_arg_exit" -eq 2 ]'

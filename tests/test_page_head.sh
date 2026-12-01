@@ -36,6 +36,29 @@ assert "spec head has exactly one Approve line" '[ "$(grep -cxF "* Approve | sta
 printf '%s\n' "$spec_head" > "$work_dir/spec-head.md"
 render_ok "spec head" spec-head "$work_dir/spec-head.md"
 
+# version tag of the approval question
+approve_question="$(bash "$head_script" question spec "$work_dir/base")"
+assert "question spec prints the approval question with a 6 hex tag" 'grep -Eqx "Approve this spec\? \(v[0-9a-f]{6}\)" <<<"$approve_question"'
+assert "spec head holds the exact current question once" '[ "$(grep -cxF "$approve_question" <<<"$spec_head")" -eq 1 ]'
+bash "$repo_root/scripts/frontmatter-set.sh" "$work_dir/base/spec.md" status awaiting-approval
+assert "a status write keeps the spec tag" '[ "$(bash "$head_script" question spec "$work_dir/base")" = "$approve_question" ]'
+new_task changed
+printf -- '- worker/extra.py\n' >> "$work_dir/changed/spec.md"
+assert "a body change gives a new spec tag" '[ "$(bash "$head_script" question spec "$work_dir/changed")" != "$approve_question" ]'
+if [ "$can_render" -eq 1 ]; then
+  assert "rendered spec page shows the tagged question" 'grep -qF "$approve_question" "$work_dir/spec-head.html"'
+fi
+
+# branch and goal edge cases
+new_task nobranch
+sed 's/^task_branch: .*/task_branch:/' "$repo_root/tests/fixtures/page-head/spec.md" > "$work_dir/nobranch/spec.md"
+assert "spec head names an empty branch as not started yet" '[[ "$(bash "$head_script" spec "$work_dir/nobranch")" == *"branch: not started yet"* ]]'
+assert "review head names an empty branch as not started yet" '[[ "$(bash "$head_script" review "$work_dir/nobranch")" == *"branch: not started yet"* ]]'
+new_task abbrev
+sed 's/^Add a health endpoint to the worker\. If/Add a cache, e.g. Redis, to the worker. If/' "$repo_root/tests/fixtures/page-head/spec.md" > "$work_dir/abbrev/spec.md"
+abbrev_head="$(bash "$head_script" spec "$work_dir/abbrev")"
+assert "first goal sentence does not end at e.g." '[[ "$abbrev_head" == *"Add a cache, e.g. Redis, to the worker."* ]] && [[ "$abbrev_head" != *"queue is up"* ]]'
+
 # empty goal
 new_task nogoal
 awk '/^## Goal/ { print; print ""; skip = 1; next } /^## / { skip = 0 } !skip' "$repo_root/tests/fixtures/page-head/spec.md" > "$work_dir/nogoal/spec.md"
@@ -76,6 +99,14 @@ assert "ship row for the pull request" '[[ "$ship" == *"| open a pull request | 
 assert "ship row for merge" '[[ "$ship" == *"| merge | your team and the default branch | no |"* ]]'
 assert "ship panel lists the non-undoable step that matched no target" '[[ "$ship" == *"- send the announcement mail"* ]] && [[ "$ship" != *"- Deploy to the demo environment"* ]]'
 assert "ship panel has the exact ask" '[[ "$ship" == *"Ship this task?"* ]] && [ "$(grep -cxF "* Deliver | run every target in the table" <<<"$ship")" -eq 1 ]'
+ship_question="$(bash "$head_script" question ship "$work_dir/base")"
+assert "question ship prints the ship question with a 6 hex tag" 'grep -Eqx "Ship this task\? \(v[0-9a-f]{6}\)" <<<"$ship_question"'
+assert "ship panel holds the exact current question once" '[ "$(grep -cxF "$ship_question" <<<"$ship")" -eq 1 ]'
+bash "$repo_root/scripts/frontmatter-set.sh" "$work_dir/base/review.md" result fail
+assert "a result write keeps the ship tag" '[ "$(bash "$head_script" question ship "$work_dir/base")" = "$ship_question" ]'
+bash "$repo_root/scripts/frontmatter-set.sh" "$work_dir/base/review.md" result pass
+printf -- '- docs check → logs/docs.txt → pass\n' >> "$work_dir/changed/review.md"
+assert "a review body change gives a new ship tag" '[ "$(bash "$head_script" question ship "$work_dir/changed")" != "$ship_question" ]'
 printf -- '---\ntitle: demo-task review\nlang: en\n---\n\n%s\n' "$ship" > "$work_dir/ship-page.md"
 render_ok "ship panel" ship-page "$work_dir/ship-page.md"
 
@@ -147,5 +178,15 @@ bad_exit=0; bash "$head_script" review "$work_dir/missing" >/dev/null 2>&1 || ba
 assert "missing review.md exits 2" '[ "$bad_exit" -eq 2 ]'
 bad_exit=0; bash "$head_script" nope "$work_dir/base" >/dev/null 2>&1 || bad_exit=$?
 assert "unknown subcommand exits 2" '[ "$bad_exit" -eq 2 ]'
+bad_exit=0; bash "$head_script" question spec "$work_dir/missing" >/dev/null 2>&1 || bad_exit=$?
+assert "question spec without spec.md exits 2" '[ "$bad_exit" -eq 2 ]'
+new_task noreview
+rm "$work_dir/noreview/review.md"
+bad_exit=0; bash "$head_script" question ship "$work_dir/noreview" >/dev/null 2>&1 || bad_exit=$?
+assert "question ship without review.md exits 2" '[ "$bad_exit" -eq 2 ]'
+bad_exit=0; bash "$head_script" question retro "$work_dir/base" >/dev/null 2>&1 || bad_exit=$?
+assert "question with an unknown page exits 2" '[ "$bad_exit" -eq 2 ]'
+bad_exit=0; bash "$head_script" question "$work_dir/base" >/dev/null 2>&1 || bad_exit=$?
+assert "question without a page exits 2" '[ "$bad_exit" -eq 2 ]'
 
 finish

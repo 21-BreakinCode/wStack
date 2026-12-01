@@ -134,7 +134,7 @@ assert "offline diagram still builds with exit 0" '[ "$offline_exit" -eq 0 ] && 
 assert "offline diagram section says it was not rendered" 'grep -q "Diagram not rendered:" "$offline_page"'
 assert "offline diagram prints a warning" '[[ "$offline_output" == *"warning: diagram not rendered"* ]]'
 assert "page title names the task" 'grep -q "<title>2026-01-01-sample review</title>" "$offline_page"'
-assert "page has the ship ask" 'grep -qF "Ship this task?" "$offline_page"'
+assert "page has the current tagged ship question" 'grep -qF "$(bash "$repo_root/scripts/page-head.sh" question ship "$work_root/offline/vault task")" "$offline_page"'
 assert "a passing review says Ready to deliver" 'grep -qF "Ready to deliver" "$offline_page"'
 nav_anchors="$(grep -o '<nav class="wstack-nav".*</nav>' "$offline_page" | grep -o 'href="#[^"]*"' | sed -e 's/^href="#//' -e 's/"$//')"
 nav_targets_missing=0

@@ -13,10 +13,10 @@ draft="${1:-}" out_html="${2:-}" theme_file="$script_dir/../themes/gate.json"
 [ -f "$draft" ] && [ -n "$out_html" ] || fail "usage: render-page.sh <draft.md> <out.html> [--theme-file <theme.json>]"
 if [ "${3:-}" = "--theme-file" ]; then
   theme_file="${4:-}"
-  [ -f "$theme_file" ] || fail "theme file not found: ${4:-}"
 elif [ "$#" -gt 2 ]; then
   fail "unknown argument: $3"
 fi
+[ -f "$theme_file" ] || fail "theme file not found: $theme_file"
 
 amjs="${WSTACK_AMJS:-${EVAL_WSTACK_AMJS:-}}"
 if [ -z "$amjs" ]; then

@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Usage: page-head.sh spec|review|ship <task_dir> | page-head.sh retro <retro_md>
+# Usage: page-head.sh spec|review|ship <task_dir> | page-head.sh question spec|ship <task_dir> | page-head.sh retro <retro_md>
 # Prints the first panel (spec, review) or the ship panel (ship) of a wStack page as am Markdown.
 # spec and review start with an am frontmatter. ship does not, so it can end the review page.
 # The titles and the ask questions are the strings that reply-pick.sh reads. Do not reword them.
+# The approval and ship questions end with a version tag "(v<6 hex>)" from the body of spec.md or review.md without its frontmatter.
+# am restores a pick by page path and question text, so a new tag keeps a rebuilt page from showing the last round's pick.
+# question prints the current question for reply-pick.sh. A Reply to an older version of the page then gives none.
 # retro prints the "## Apply proposals" panel for the "### P<n> <title>" headings of the retro note, and nothing for 0 proposals.
 # Exit 0 with the Markdown on stdout. Exit 2 on a bad call or a missing spec.md or review.md.
 set -euo pipefail
@@ -12,9 +15,15 @@ source "$script_dir/lib/frontmatter.sh"
 target_table="$script_dir/../skills/deliver-task/SKILL.md"
 fail() { echo "page-head: $1" >&2; exit 2; }
 
-[ "$#" -eq 2 ] || fail "usage: page-head.sh spec|review|ship <task_dir> or page-head.sh retro <retro_md>"
-subcommand="$1" task_dir="$2"
-retro_file="$2"
+usage="usage: page-head.sh spec|review|ship <task_dir>, page-head.sh question spec|ship <task_dir>, or page-head.sh retro <retro_md>"
+if [ "$#" -eq 3 ] && [ "$1" = question ]; then
+  subcommand="question $2" task_dir="$3"
+elif [ "$#" -eq 2 ]; then
+  subcommand="$1" task_dir="$2"
+else
+  fail "$usage"
+fi
+retro_file="$task_dir"
 spec_file="$task_dir/spec.md" review_file="$task_dir/review.md"
 
 section_lines() {  # <file> <heading>: the lines of a "## <heading>" section without blanks, comments, or list markers
@@ -30,12 +39,42 @@ real_lines() {  # <file> <heading>: section_lines without a lone "None"
   section_lines "$1" "$2" | awk 'tolower($0) != "none"'
 }
 
+version_tag() {  # <file>: "v" and the first 6 hex characters of the SHA-256 of the file without its frontmatter, so a status write keeps the tag
+  local digest
+  digest="$(awk '
+    { sub(/\r$/, "") }
+    NR == 1 && $0 == "---" { inside = 1; next }
+    inside { if ($0 == "---") inside = 0; next }
+    { print }
+  ' "$1" | { sha256sum 2>/dev/null || shasum -a 256; })" || fail "cannot hash $1: sha256sum or shasum is needed"
+  echo "v${digest:0:6}"
+}
+
+approve_question() {
+  [ -f "$spec_file" ] || fail "no spec.md in task dir: $task_dir"
+  echo "Approve this spec? ($(version_tag "$spec_file"))"
+}
+
+ship_question() {
+  [ -f "$review_file" ] || fail "no review.md in task dir: $task_dir"
+  echo "Ship this task? ($(version_tag "$review_file"))"
+}
+
 spec_head() {
   [ -f "$spec_file" ] || fail "no spec.md in task dir: $task_dir"
-  local task_id goal
+  local task_id goal branch question
   task_id="$(fm_get "$spec_file" task_id)"
-  # shortcut: the first sentence ends at the first ". " or the line end, so "e.g." cuts early. Upgrade if a real spec shows it.
-  goal="$(section_lines "$spec_file" Goal | head -n 1 | sed 's/\. .*/./')"
+  branch="$(fm_get "$spec_file" task_branch)"
+  question="$(approve_question)"
+  # shortcut: the first sentence ends at the first ". " that is not before a lowercase letter and not after "e.g.", "i.e.", or "vs.",
+  # so another abbreviation before a capital, such as "Dr. Smith", cuts early. Upgrade if a real spec shows it.
+  goal="$(section_lines "$spec_file" Goal | head -n 1 | awk '{
+    for (start = 1; match(substr($0, start), /\. [^a-z]/); start += RSTART + 1) {
+      sentence = substr($0, 1, start + RSTART - 1)
+      if (sentence !~ /(e\.g|i\.e|vs)\.$/) { print sentence; exit }
+    }
+    print
+  }')"
   [ -n "$goal" ] || goal="No goal written yet"
   cat <<EOF
 ---
@@ -53,12 +92,12 @@ $goal
 task: $task_id
 repo: $(fm_get "$spec_file" repo)
 work type: $(fm_get "$spec_file" work_type)
-branch: $(fm_get "$spec_file" task_branch)
+branch: ${branch:-not started yet}
 non-undoable steps: $(real_lines "$spec_file" "Non-undoable steps" | wc -l | tr -d ' ')
 \`\`\`
 
 \`\`\`ask
-Approve this spec?
+$question
 * Approve | start the work
 - Change | say what in a panel comment
 - Stop | cancel the task
@@ -96,7 +135,7 @@ lang: en
 
 \`\`\`kv
 task: $task_id
-branch: $branch
+branch: ${branch:-not started yet}
 checks passed: $checks_pass/$checks_all
 findings: ${blocking:-0} blocking, ${other:-0} other
 \`\`\`
@@ -105,7 +144,8 @@ EOF
 
 ship_panel() {
   [ -f "$spec_file" ] || fail "no spec.md in task dir: $task_dir"
-  local work_type repo targets
+  local work_type repo targets question
+  question="$(ship_question)"
   work_type="$(fm_get "$spec_file" work_type)"
   repo="$(basename "$(fm_get "$spec_file" repo)")"
   # One line per target of the work type: name<TAB>who sees it<TAB>undo, read by header name from the deliver-task table.
@@ -163,14 +203,14 @@ ship_panel() {
   awk -F'\t' '{ print "| " $1 " | " $2 " | " $3 " |" }' <<<"$rows"
   [ -z "$full_text" ] || printf '\nFull text of a cut step:\n\n%s\n' "$full_text"
   [ -z "$unmatched_steps" ] || printf '\nNon-undoable steps that are not a target:\n\n%s\n' "$unmatched_steps"
-  cat <<'EOF'
+  cat <<EOF
 
-```ask
-Ship this task?
+\`\`\`ask
+$question
 * Deliver | run every target in the table
 - Fix first | back to Execute with your comments
 - Hold | the task waits for you
-```
+\`\`\`
 EOF
 }
 
@@ -207,5 +247,7 @@ case "$subcommand" in
   review) review_head ;;
   ship) ship_panel ;;
   retro) retro_panel ;;
-  *) fail "unknown subcommand: $subcommand. Use spec, review, ship, or retro." ;;
+  "question spec") approve_question ;;
+  "question ship") ship_question ;;
+  *) fail "unknown subcommand: $subcommand. $usage" ;;
 esac

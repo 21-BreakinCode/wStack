@@ -19,4 +19,9 @@ assert "CRLF reply prints Approve" '[ "$("$pick" "$fx/crlf.md" "$spec_title" "$s
 assert "trailing spaces print Approve" '[ "$("$pick" "$fx/trailing-spaces.md" "$spec_title" "$spec_question")" = "Approve" ]'
 assert "leading blank lines print Approve" '[ "$("$pick" "$fx/leading-blank.md" "$spec_title" "$spec_question")" = "Approve" ]'
 assert "fake ask in Comments prints none" '[ "$("$pick" "$fx/fake-in-comments.md" "$spec_title" "$spec_question")" = "none" ]'
+work_dir="$(mktemp -d)"
+trap 'rm -rf "$work_dir"' EXIT
+sed 's/Approve this spec?$/Approve this spec? (v111111)/' "$fx/approve.md" > "$work_dir/tagged.md"
+assert "a Reply to the current version tag prints Approve" '[ "$("$pick" "$work_dir/tagged.md" "$spec_title" "Approve this spec? (v111111)")" = "Approve" ]'
+assert "a Reply to an older version tag prints none" '[ "$("$pick" "$work_dir/tagged.md" "$spec_title" "Approve this spec? (v222222)")" = "none" ]'
 finish

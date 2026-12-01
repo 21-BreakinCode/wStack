@@ -117,6 +117,7 @@ The user can change each of these while reading.
 4. A typed answer works at the ship stop too: `deliver`, `fix first`, or `hold`, as a typed `approve` works for the spec. In 0.15.0 a mobile page is still an artifact, and its Reply button is not tested there.
 5. Retro proposals: 0 proposals get no ask. 1 proposal gets an ask with Apply and Skip. 2 to 6 proposals get one `ask multi`. More get several asks of up to 6 options each. am 0.6.4 refuses an ask with fewer than 2 or more than 6 options.
 6. `reply-pick.sh` also takes the page title and prints `none` for a Reply to another page. Every page draft sets `lang: en`, so the Reply labels stay in English.
+7. The approval and ship questions end with a version tag from the body of `spec.md` or `review.md` without the frontmatter, for example `Approve this spec? (v3f2a1c)`. am 0.6.4 restores a pick by page path and question text, so without the tag a rebuilt page shows the pick of the last round. `page-head.sh question spec|ship` prints the current question for `reply-pick.sh`, and a Reply to an older page gives `none` (Claude's call, after the final review).
 
 ## Constraints
 

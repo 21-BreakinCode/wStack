@@ -155,7 +155,7 @@ If `ship_approved_at` in `report.md` is set, the user picked Deliver on the ship
 
 This rule runs the same way in the same session and in a resumed task. If `status` is `waiting-user`, a target failed. Go to "Retry a failed target". Otherwise find the first remaining target that needs approval and handle only that one. Ask the user about the next one in the same reply when the user has not answered it yet.
 
-- No: keep `status` as `awaiting-deliver-approval`. Ask what to change. If the user wants to drop the target, remove it from the spec's `## Deliver targets` first. A dropped target does not remain. Then go on as in "When no target remains".
+- No: keep `status` as `awaiting-deliver-approval`. Ask what to change. If the user wants to drop the target, remove it from the spec's `## Deliver targets` first. A dropped target does not remain. Then go on as in "When no target remains". If the user wants a change to the work, write a `step` line in `run-log.md` with the change. Set `result` in `review.md` to empty and `status` to `executing`. Make the change as "An edit after the last review" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/verify.md` says. That rule clears `ship_approved_at`. Set `status` to `verifying` before you run the Order of Verify again, so the task stops at a new ship ask.
 - Yes: set `approved_at` in `report.md` to `date -u +%Y-%m-%dT%H:%M:%SZ`. Run the target.
 
 ### Merge
@@ -174,7 +174,7 @@ Run the target. Record its URL and its undo, or `"undo":"none"` if it has none.
 The failed target is the `target` of the last stop item, and `status` is `waiting-user`.
 
 - Yes: set `status` to `verifying`, so a resumed task comes back to Deliver through Verify. For a target that needs approval, set `approved_at` in `report.md`. Never do this for a target that needs no approval. For `open a pull request`, run the steps of "Pull request" again from step 1. For another target, run its steps again. Record the target as usual. If it fails again, stop again as in "Stop".
-- No: keep `status` as `waiting-user`. Ask what to change. If the user wants to drop the target, remove it from the spec's `## Deliver targets` first. Then go on as in "When no target remains".
+- No: keep `status` as `waiting-user`. Ask what to change. If the user wants to drop the target, remove it from the spec's `## Deliver targets` first. Then go on as in "When no target remains". If the user wants a change to the work, write a `step` line in `run-log.md` with the change. Set `result` in `review.md` to empty and `status` to `executing`. Make the change as "An edit after the last review" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/verify.md` says. That rule clears `ship_approved_at`. Set `status` to `verifying` before you run the Order of Verify again, so the task stops at a new ship ask.
 
 ### When no target remains
 
