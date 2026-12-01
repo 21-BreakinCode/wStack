@@ -3,7 +3,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 
-expected_skills="board build-stack build-task-page capture-evidence continue-work create-handover deliver-task draw-contract init-org init-service mode open-contract pause-work phone-link run-retro run-stack start-task wrap-up-handovers"
+expected_skills="build-stack build-task-page capture-evidence continue-work create-handover deliver-task draw-contract init-org init-service mode open-contract pause-work phone-link run-retro run-stack start-task wrap-up-handovers"
 actual_skills="$(ls "$repo_root/skills" | sort | tr '\n' ' ' | sed 's/ $//')"
 assert "skill folders" '[ "$actual_skills" = "$expected_skills" ]'
 
@@ -24,7 +24,7 @@ old_status=0
 old_hits="$(git -C "$repo_root" grep -lE "$old_names" -- . ':!CHANGELOG.md' ':!docs/decisions.md' ':!docs/superpowers' ':!tests/test_skills.sh')" || old_status=$?
 assert "old-name search ran" '[ "$old_status" -le 1 ]'
 assert "no old skill names in current files" '[ -z "$old_hits" ]'
-for skill in board build-stack create-handover init-org init-service mode pause-work phone-link continue-work run-retro run-stack start-task wrap-up-handovers; do
+for skill in build-stack create-handover init-org init-service mode pause-work phone-link continue-work run-retro run-stack start-task wrap-up-handovers; do
   assert "$skill is user-invoked" 'grep -qx "disable-model-invocation: true" "$repo_root/skills/$skill/SKILL.md"'
 done
 for skill in build-task-page capture-evidence deliver-task; do
@@ -33,9 +33,7 @@ done
 assert "open-contract stays model-invocable" '! grep -q "disable-model-invocation" "$repo_root/skills/open-contract/SKILL.md" && grep -qF "contract-open.sh" "$repo_root/skills/open-contract/SKILL.md"'
 assert "draw-contract stays model-invocable" '! grep -q "disable-model-invocation" "$repo_root/skills/draw-contract/SKILL.md" && grep -qF "contract-diagram.sh install" "$repo_root/skills/draw-contract/SKILL.md"'
 assert "diagram-design stays a soft dependency" '! grep -q "diagram-design" "$repo_root/.claude-plugin/plugin.json"'
-assert "board skill lists needs you, stalled, stopped in order" 'grep -qE "needs you.*stalled.*stopped" "$repo_root/skills/board/SKILL.md"'
 assert "start-task holds the wait rule" 'grep -qF "never end a turn to wait" "$repo_root/skills/start-task/SKILL.md"'
-assert "board --watch splits a pane and runs board-watch.sh" 'grep -qF "board-watch.sh" "$repo_root/skills/board/SKILL.md" && grep -qF "herdr pane split --current --direction down --no-focus" "$repo_root/skills/board/SKILL.md" && grep -qF "herdr pane run" "$repo_root/skills/board/SKILL.md"'
 assert "run-retro names the -2 rule for a second retro in a week" 'grep -qF "write \`\$week-2\` instead, then \`\$week-3\`" "$repo_root/skills/run-retro/SKILL.md"'
 assert "run-retro uses retro_name in every retro file path" '! grep -qF "\$retro_dir/\$week" "$repo_root/skills/run-retro/SKILL.md"'
 # Contract drift in run-retro
@@ -249,3 +247,7 @@ assert "start-task defines task_dir as the work folder" 'grep -qF "\`\$task_dir\
 assert "work mode resolves the folder with work_dir_of" 'grep -qF "work_dir_of \"\$vault/\$tasks_dir/<task_id>\"" "$start_skill"'
 assert "no skill derives the task id from basename of task_dir" '! grep -rqF "basename \"\$task_dir\"" "$repo_root/skills" "$repo_root/agents"'
 finish
+
+board_status=0
+board_hits="$(git -C "$repo_root" grep -lF "board.sh" -- . ':!CHANGELOG.md' ':!docs/decisions.md' ':!docs/superpowers' ':!tests/spikes' ':!tests/test_skills.sh')" || board_status=$?
+assert "no file outside CHANGELOG.md and docs/decisions.md names board.sh" '[ "$board_status" -eq 1 ] && [ -z "$board_hits" ]'
