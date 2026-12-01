@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.16.0 - 2026-12-01
+
+PHONE_LINK_BULLETS
+- **change:** The `dev_mode` values in `wStack.yaml` are now `local_only` and `to_remote`. `local_only` keeps every step on this computer, and it replaces `quiet`. `to_remote` lets steps reach the remote (push, pull request, deploy, upload), and it replaces `work`. The default is `to_remote` Mon-Fri 9:00-18:30, else `local_only`.
+- **change:** The old names `quiet` and `work` still work. `/wstack:mode status` shows the new name and asks you to rename the old one, for example `dev_mode: to_remote (wStack.yaml, old name work: rename it)`.
+- **change:** `/wstack:mode set dev_mode` takes only `local_only`, `to_remote`, or `default`. It refuses `work` and `quiet` and names the new value. The quiet-mode hold message now says `/wstack-set dev_mode to_remote`. Quiet mode itself keeps its name: the flag `~/.wstack/quiet` and `/wstack:mode quiet on|off` do not change.
+- **fix:** The spec tag also covers the spec frontmatter and the contract gate patch. The keys that the flow writes while the page is open (`status`, `approved_at`, `session_ids`, `paused_from`) stay out. The ship tag also covers the spec body and the commit of the task repository.
+- **fix:** A failed hash tool makes `page-head.sh` exit 2. Before, it printed a question with an empty tag.
+- **fix:** The goal on the spec page ends at the first sentence again, also before a lowercase word.
+- **fix:** Approve and Deliver ask back only the comments that no earlier Reply of the task holds. answer-me-with-html restores old comments from the browser, and those are not asked again. `scripts/reply-comments.sh` finds the new comments.
+- **feat:** A typed `cancel` at the ship stop writes the retro note and cancels the task, like Cancel at the retry limit.
+- **fix:** A failing loop in `tests/test_skills.sh` no longer ends the whole test file.
+
 ## 0.15.0 - 2026-12-01
 
 - **feat:** Gate is the theme of every page that `scripts/render-page.sh` renders: spec, review, retro, decision, board, and stack report. `themes/notion.json` is gone. `--theme-file` still sets another theme.

@@ -10,7 +10,7 @@ You type `/wstack:start-task <rough idea>`. Then the task goes through six steps
 2. Confirmation: an agent turns your idea into a spec and you approve it with the Reply button or by typing `approve`.
 3. Execute: an agent does the work and writes each step to `run-log.md`. It stops only before a step that you cannot undo.
 4. Verify: an agent runs each check from the spec and records evidence. A reviewer agent then reviews the result. The review page shows the findings.
-5. Ship: every task stops at the ship ask "Ship this task?" on the review page. Pick Deliver, Fix first, or Hold with the Reply button, or type `deliver`, `fix first`, or `hold`. Your Deliver approves every target, a merge included.
+5. Ship: every task stops at the ship ask "Ship this task?" on the review page. Pick Deliver, Fix first, or Hold with the Reply button, or type `deliver`, `fix first`, or `hold`. A typed `cancel` closes the task. Your Deliver approves every target, a merge included.
 6. Deliver: the agent sends the result to the targets in the spec.
 
 If a check fails and the spec is right, the task goes back to Execute. It tries again up to `retry_limit` times, then waits for you. If the spec is wrong, the task goes back to Confirmation.
