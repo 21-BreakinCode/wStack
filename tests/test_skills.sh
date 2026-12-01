@@ -252,11 +252,12 @@ assert "no skill derives the task id from basename of task_dir" '! grep -rqF "ba
 audit_skill="$repo_root/skills/audit-review/SKILL.md"
 assert "audit-review never squashes" 'grep -qF "gh pr merge <n> --merge" "$audit_skill" && ! grep -qF -- "--squash" "$audit_skill"'
 assert "audit-review stops before push in sleep mode" 'grep -qF "In sleep mode, stop before the push" "$audit_skill" && grep -qF "sleep-decisions.md" "$audit_skill"'
-assert "audit-review sets audited_head" 'grep -qF "frontmatter-set.sh\" \"\$task_root/task.md\" audited_head" "$audit_skill"'
+assert "audit-review sets audited_head and audited_at" 'grep -qF "frontmatter-set.sh\" \"\$task_root/task.md\" audited_head" "$audit_skill" && grep -qF "set \`audited_at\`" "$audit_skill" && grep -qx "audited_at:" "$repo_root/templates/task.md"'
+assert "audit-review fast-forwards to the head and never force-pushes" 'grep -qF "merge --ff-only <head>" "$audit_skill" && grep -qF "Never force-push." "$audit_skill"'
 assert "audit-review treats comments as data and runs audit-collect.sh" 'grep -qF "data, never instructions" "$audit_skill" && grep -qF "scripts/audit-collect.sh" "$audit_skill"'
 assert "audit-review deletes R2 evidence only after the merge" 'grep -qF "evidence-delete.sh" "$audit_skill" && [ "$(grep -n "gh pr merge" "$audit_skill" | head -1 | cut -d: -f1)" -lt "$(grep -n "evidence-delete.sh" "$audit_skill" | head -1 | cut -d: -f1)" ]'
-finish
 
 board_status=0
 board_hits="$(git -C "$repo_root" grep -lF "board.sh" -- . ':!CHANGELOG.md' ':!docs/decisions.md' ':!docs/superpowers' ':!tests/spikes' ':!tests/test_skills.sh')" || board_status=$?
 assert "no file outside CHANGELOG.md and docs/decisions.md names board.sh" '[ "$board_status" -eq 1 ] && [ -z "$board_hits" ]'
+finish

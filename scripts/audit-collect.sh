@@ -2,8 +2,10 @@
 # Usage: audit-collect.sh --task-dir <work> --repo-path <path>
 # Reads pr and since (audited_head, else shipped_head) from the task.md next to <work>.
 # Prints one JSON object: state, head, since, since_known, new_commits, base_moved, conflicts, comments, checks.
-# comments and new_commits hold only what is newer than since. since_known is false when since or the
-# head is not in the local repository: then every commit and every comment counts as new.
+# new_commits holds only commits after since. comments holds only comments newer than audited_at in task.md,
+# else newer than the commit time of since. A run that pushes nothing keeps since, so audited_at stops old comments
+# from coming back. since_known is false when since or the head is not in the local repository: then every commit
+# counts as new, and every comment too unless audited_at is set.
 # Every gh call only reads. The gh binary is ${WSTACK_GH:-gh}.
 # Exit 0 done, 1 bad input, 2 gh failed.
 set -euo pipefail
@@ -33,6 +35,9 @@ since="$(fm_get "$task_md" audited_head)"
 [ -n "$since" ] || since="$(fm_get "$task_md" shipped_head)"
 [[ "$pr" =~ ^[0-9]+$ ]] || fail "task.md has no pull request number: '$pr'"
 [[ "$since" =~ ^[0-9a-f]{7,40}$ ]] || fail "task.md has no audited_head or shipped_head sha: '$since'"
+audited_at="$(fm_get "$task_md" audited_at)"
+[ -z "$audited_at" ] || [[ "$audited_at" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] \
+  || fail "audited_at in task.md is not a UTC time like 2026-12-02T10:00:00Z: '$audited_at'"
 
 cd "$repo_path"
 tmp="$(mktemp -d)"
@@ -57,6 +62,7 @@ else
   since_known=false since_time=0
   jq '[.commits[]? | {sha: .oid, author: (.authors[0].login // .authors[0].name // ""), subject: .messageHeadline}]' "$tmp/pr.json" >"$tmp/commits.json"
 fi
+[ -z "$audited_at" ] || since_time="$(jq -n --arg t "$audited_at" '$t | fromdateiso8601')"
 
 jq -n --slurpfile pr "$tmp/pr.json" --slurpfile inline "$tmp/inline.json" --slurpfile commits "$tmp/commits.json" \
   --slurpfile ahead "$tmp/ahead" --arg since "$since" --argjson since_known "$since_known" --argjson since_time "$since_time" '

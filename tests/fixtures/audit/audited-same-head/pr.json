@@ -1,0 +1,8 @@
+{"state":"OPEN","headRefOid":"@HEAD@","baseRefName":"main","mergeable":"MERGEABLE",
+ "commits":[],
+ "comments":[
+  {"id":"IC_handled","author":{"login":"reviewer-b"},"body":"Please add a test.","url":"https://github.com/o/r/pull/7#issuecomment-3","createdAt":"2026-11-26T00:00:00Z"},
+  {"id":"IC_own_reply","author":{"login":"shipper"},"body":"Added in the last commit.","url":"https://github.com/o/r/pull/7#issuecomment-4","createdAt":"2026-11-28T11:00:00Z"},
+  {"id":"IC_after_audit","author":{"login":"reviewer-b"},"body":"One more nit.","url":"https://github.com/o/r/pull/7#issuecomment-5","createdAt":"2026-11-29T00:00:00Z"}],
+ "reviews":[],
+ "statusCheckRollup":[{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"SUCCESS"}]}

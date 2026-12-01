@@ -21,8 +21,8 @@ other_sha="$(commit_as "Other Dev" 2026-11-25T00:00:00Z "fix: tweak by other")"
 
 task_root="$work_dir/2026-11-20-demo"
 mkdir -p "$task_root/work"
-write_task_md() {  # <pr> <shipped_head> <audited_head>
-  printf -- '---\ntask_id: 2026-11-20-demo\nstatus: in-review\npr: %s\nshipped_head: %s\naudited_head: %s\n---\n' "$1" "$2" "$3" >"$task_root/task.md"
+write_task_md() {  # <pr> <shipped_head> <audited_head> [<audited_at>]
+  printf -- '---\ntask_id: 2026-11-20-demo\nstatus: in-review\npr: %s\nshipped_head: %s\naudited_head: %s\naudited_at: %s\n---\n' "$1" "$2" "$3" "${4:-}" >"$task_root/task.md"
 }
 collect() {  # <fixture> <head>
   FAKE_GH_DIR="$fixtures/$1" FAKE_HEAD="$2" bash "$script" --task-dir "$task_root/work" --repo-path "$repo"
@@ -53,6 +53,13 @@ out="$(collect pushed-by-other "$other_sha")"
 assert "unknown since: since_known false, every commit counts" '[ "$(jq -c "[.since_known, (.new_commits | length), .new_commits[1].author]" <<<"$out")" = "[false,2,\"other-dev\"]" ]'
 out="$(collect new-comments "$other_sha")"
 assert "unknown since: every comment counts" '[ "$(jq ".comments | length" <<<"$out")" = 5 ]'
+
+write_task_md 7 "$shipped_sha" "$other_sha" 2026-11-28T12:00:00Z
+out="$(collect audited-same-head "$other_sha")"
+assert "audited earlier at the same head: comments before audited_at are not new" '[ "$(jq -c "[.comments[].id]" <<<"$out")" = "[\"IC_after_audit\"]" ]'
+write_task_md 7 "$shipped_sha" "$other_sha" "yesterday"
+status=0; collect audited-same-head "$other_sha" >/dev/null 2>&1 || status=$?
+assert "audited_at that is not a UTC time: exit 1" '[ "$status" -eq 1 ]'
 
 write_task_md 7 "$shipped_sha" ""
 status=0; FAKE_GH_FAIL=1 collect quiet-pr "$other_sha" >/dev/null 2>&1 || status=$?
