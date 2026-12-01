@@ -18,7 +18,7 @@ A project can also set the modes in `wStack.yaml` at its repository root. `/wsta
 |---|---|---|---|
 | `device` | `laptop`, `mobile` | `mobile` turns on Remote Control for task sessions and publishes the spec, review, and decision pages as artifacts. | `laptop` |
 | `dev_mode` | `work`, `quiet` | `quiet` turns on quiet mode for the project. | `work` Mon-Fri 9:00-18:30, else `quiet` |
-| `decision` | `interact`, `sleep` | `sleep` turns on away mode for the project, and wStack answers its own questions in a table on the review page. `interact` puts the questions on a local page with diagrams. The user answers there, presses Reply, and pastes the reply into the chat. | `sleep` 23:00-9:00, else `interact` |
+| `decision` | `interact`, `sleep` | `sleep` turns on away mode for the project, and wStack answers its own questions in a table on the review page. It also answers the ship ask: Deliver for a passing task with no blocking finding, else Hold. `interact` puts the questions on a local page with diagrams. The user answers there, presses Reply, and pastes the reply into the chat. | `sleep` 23:00-9:00, else `interact` |
 
 The default times use UTC+8. If the env var `WSTACK_TIMEZONE` holds a zone name such as `Asia/Tokyo`, they use that zone. The user sets it in the `env` block of `~/.claude/settings.json` for every project, or of a project's `.claude/settings.local.json` for one project. An unknown zone name prints a warning, and wStack uses UTC+8.
 

@@ -7,10 +7,11 @@ wStack is a Claude Code plugin. It runs one fixed pipeline for development and e
 You type `/wstack:start-task <rough idea>`. Then the task goes through five steps:
 
 1. Trigger: the launcher creates a task folder in your Obsidian vault and opens a new herdr workspace for the task. herdr is a terminal workspace manager.
-2. Confirmation: an agent turns your idea into a spec and you approve it.
+2. Confirmation: an agent turns your idea into a spec and you approve it with the Reply button or by typing `approve`.
 3. Execute: an agent does the work and writes each step to `run-log.md`. It stops only before a step that you cannot undo.
 4. Verify: an agent runs each check from the spec and records evidence. A reviewer agent then reviews the result. The review page shows the findings.
-5. Deliver: the agent sends the result to the targets in the spec. A merge always waits for your approval.
+5. Ship: every task stops at the ship ask "Ship this task?" on the review page. Pick Deliver, Fix first, or Hold with the Reply button, or type `deliver`, `fix first`, or `hold`. Your Deliver approves every target, a merge included.
+6. Deliver: the agent sends the result to the targets in the spec.
 
 If a check fails and the spec is right, the task goes back to Execute. It tries again up to `retry_limit` times, then waits for you. If the spec is wrong, the task goes back to Confirmation.
 
@@ -38,7 +39,7 @@ User commands:
 
 - `/wstack:start-task`: run the pipeline for one task.
 - `/wstack:run-retro`: weekly retro over every finished task that no retro read yet, with a drift check of the service contract of the current repository.
-- `/wstack:board`: show every open task session in groups, the ones that wait for you first. A task session is also called an RD. Each row has its `herdr workspace focus` command. Each row also shows the size of the task's changes, such as `2 files +4 -1`. The command writes a snapshot page `Board/board.html` in a Notion style next to the `Retros` folder. It also offers to close the workspaces of finished tasks. A worktree with changes stays. `/wstack:board --watch` opens a live monitor in a new herdr pane below your session. It refreshes every 3 seconds and shows, for each RD, its stage, the tool it calls now, and each running subagent with its tool. A Bash call shows only its description, never its command text. Outside herdr, the command prints the line to run in another terminal.
+- `/wstack:board`: show every open task session in groups, the ones that wait for you first. A task session is also called an RD. Each row has its `herdr workspace focus` command. Each row also shows the size of the task's changes, such as `2 files +4 -1`. The command writes a snapshot page `Board/board.html` with the Gate theme next to the `Retros` folder. It also offers to close the workspaces of finished tasks. A worktree with changes stays. `/wstack:board --watch` opens a live monitor in a new herdr pane below your session. It refreshes every 3 seconds and shows, for each RD, its stage, the tool it calls now, and each running subagent with its tool. A Bash call shows only its description, never its command text. Outside herdr, the command prints the line to run in another terminal.
 - `/wstack:build-stack [--depth N] [--down] [--forget] [--uninstall-hooks]`: plan, approve, render, and start a local Docker stack of the current service and its contract neighbors. It asks you to approve each branch tree, the substitution table, and the pre-push hook. `--down` stops the stack. `--forget` removes its state. `--uninstall-hooks` removes the pre-push hook.
 - `/wstack:run-stack [--feature <file>] [--scenario <name>]`: run the cross-service scenarios against the stack. It prints the path of the report. A run of every scenario that passes writes the pass stamp. If an app changed since the build, it builds the stack again. If the stack is not up or a tree record is missing, it tells you to run `/wstack:build-stack`.
 - `/wstack:mode away on|off`, `quiet on|off`, `status`, `report`, `personal add <path>`: turn away mode and quiet mode on or off, show them, list the held steps, or add a personal repository. See "Away and quiet modes".

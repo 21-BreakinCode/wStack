@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.15.0 - 2026-12-01
+
+- **feat:** Gate is the theme of every page that `scripts/render-page.sh` renders: spec, review, retro, decision, board, and stack report. `themes/notion.json` is gone. `--theme-file` still sets another theme.
+- **feat:** `templates/page-guide.md` is the one page guide for every page. A page opens with a callout that holds the answer, and a page that needs an answer ends with an ask.
+- **feat:** You approve a spec with the Reply button. `spec.html` ends with the ask "Approve this spec?". A Reply pick of Approve or a typed `approve` approves. An untouched ask never approves.
+- **feat:** Every task stops at the ship ask "Ship this task?" on `review.html`, with the options Deliver, Fix first, and Hold. The new status is `awaiting-ship`, and the new stop stage is `ship`. A typed `deliver`, `fix first`, or `hold` also works. Your Deliver sets `ship_approved_at` in `report.md` and approves every target, a merge included. Claude never sets it.
+- **feat:** With `decision: sleep` or `away: on`, Claude answers the ship ask. It picks Deliver for a passing task with no blocking finding, and Hold otherwise. It records a `ship` row in the Decisions table. The risk judge still judges each target that needs approval. The final reply lists every Decisions row.
+- **feat:** The retro page has an ask that picks the proposals to apply. The vault note holds no ask block.
+- **change:** The stack report starts with a callout "N of M scenarios pass" and shows a status cell for each scenario.
+- **change:** Mobile artifacts stay as they are. Release 0.16.0 removes them.
+
 ## 0.14.6 - 2026-12-01
 
 - **fix:** The test suite passes under `/bin/bash` 3.2. Bash 3.2 brace-expands a quoted JSON object such as `"{\"a\": 1, \"b\": 2}"` inside `"$(...)"`. Because of that, 10 cases in three test files sent split JSON and failed. Some `refused` cases passed only because the split JSON was refused too. The runner and gate tests now turn brace expansion off, and the settings test reuses its `guard_reason` helper. The shipped scripts had no such failure under bash 3.2.

@@ -318,6 +318,7 @@ ASSUME: `spec.md` holds the current status. The worker agent updates it at each 
 | `executing` | Execute: the agent works. |
 | `waiting-user` | The agent stopped and waits for the user: a non-undoable step during Execute, the retry limit, or a wrong spec. |
 | `verifying` | Verify: checks, evidence, and review run. |
+| `awaiting-ship` | Verify: the review page waits for the user's answer to the ship ask "Ship this task?". |
 | `awaiting-deliver-approval` | Deliver: a non-undoable target waits for the user's approval. |
 | `delivered` | All targets are done. |
 | `cancelled` | The user stopped the task, or the launch failed. |
@@ -363,7 +364,7 @@ Purpose: turn the rough idea into one clear spec that the user approves.
    - Contract changes: the planned contract changes, or `None`.
    - Decisions: each choice between named options, with the options and the reason, or `None`.
 3. When the user's Obsidian notes are relevant, the agent reads them as context. The vault is the ground truth.
-4. The agent sets `status: awaiting-approval` and waits. After the user approves, the agent sets `approved_at` and `status: executing`.
+4. The agent sets `status: awaiting-approval` and waits. `spec.html` ends with the ask "Approve this spec?" (Approve is suggested). A Reply pick of Approve or a typed `approve` approves. An untouched ask never approves. After the user approves, the agent sets `approved_at` and `status: executing`.
 5. Pages follow the layout rules in section 10.1. The default is a local HTML file on the Mac. In mobile mode, the agent also publishes the page as a Claude artifact.
 
 Done when: `spec.md` has all its sections (eight, or nine for a `contract` task, with `## Vault docs`) and `approved_at` is set.
@@ -418,6 +419,9 @@ Done when: every check has a pass result with evidence, the undo steps exist, an
 - If every target is undoable, the agent delivers without asking.
 - If a target is non-undoable, the agent sends a short report to the user and waits. After the user approves, the agent performs the action itself.
 - Merge always waits for the user's approval.
+- Every task stops at the ship ask "Ship this task?" on `review.html` (Deliver, Fix first, Hold). The status is `awaiting-ship`, and the stop stage is `ship`. A typed `deliver`, `fix first`, or `hold` also answers it.
+- The user's Deliver sets `ship_approved_at` in `report.md` and approves every target, a merge included. Claude never sets it.
+- With `decision: sleep` or `away: on`, Claude picks Deliver (the result is `pass` and no finding blocks) or Hold. It records a `ship` row in the Decisions table. The risk judge still judges each target that needs approval. The final reply lists every Decisions row.
 - The agent writes `report.md`: what shipped, where, the URLs, and how to undo each target.
 - After a merge, the agent deletes the task's evidence from R2 (section 12.5).
 
@@ -555,6 +559,8 @@ The gate and the write-back keep separate backup lists, so each undo restores on
 - A sticky navbar at the top. No sidebar.
 - The same page works on a phone and on a laptop.
 - ASSUME: maximum content width 760 px, body text at least 16 px, tap targets at least 44 px high.
+- Gate is the theme of every page that `scripts/render-page.sh` renders. `templates/page-guide.md` is the one page guide for every page.
+- A page opens with a callout that holds the answer. A page that needs an answer ends with an `ask` block. The Reply button collects the picks.
 
 ### 10.2 Where the page opens
 
@@ -675,7 +681,7 @@ If an upload fails, the agent keeps the R2 copy and writes the failure in `revie
   - tasks that used more tokens than needed
   - retries and blocking findings that point to weak spots in specs or checks
   - other improvements it finds
-- Output: a list of proposals. Each proposal has the evidence (task ids and numbers), the change, and the expected gain. The page follows the layout rules in 10.1.
+- Output: a list of proposals. Each proposal has the evidence (task ids and numbers), the change, and the expected gain. The page follows the layout rules in 10.1. It ends with an ask that picks the proposals to apply. The vault note holds no ask block.
 - The user chooses which proposals to apply. The agent applies only the chosen ones.
 - ASSUME: the agent saves the retro to `<vault_path>/<tasks_dir>/../Retros/<YYYY-Www>.md`.
 - Drift walk: the retro also checks the service contract of the current repository. It fetches `origin/<base_branch>`, resolves the pending items of the contract as the gate does, and runs `contract-check.sh`. A repository with no mapping or no contract gets a `Contract:` status line, and the retro goes on.
@@ -694,7 +700,7 @@ The name is `retro`, not `review`, because "review" already means the final revi
 - The user runs it by hand. It shows every open RD and needs no argument.
 - `scripts/board.sh` prints one JSON row per open task: group, task id, status, herdr state, workspace id, goal, last `## Steps` line of `run-log.md`, age, and `changes`. The `changes` field has the form `<n> files +<ins> -<del>`. It comes from `git diff-index --shortstat` against the merge base with `origin/HEAD` (or `origin/main`). If `workspace_cwd` is empty, is no git folder, or has no merge base, the field is `-`. Outside herdr the herdr fields are `n/a` and no finished row shows.
 - The groups, in order. A row goes in the first group that matches.
-  1. needs you: herdr `blocked`, a status of `awaiting-approval`, `waiting-user`, or `awaiting-deliver-approval`, or `drafting` with herdr `idle` or `done`.
+  1. needs you: herdr `blocked`, a status of `awaiting-approval`, `awaiting-ship`, `waiting-user`, or `awaiting-deliver-approval`, or `drafting` with herdr `idle` or `done`.
   2. stalled: status `executing` or `verifying` with herdr `idle` or `done`, and an empty `subagents` list. The RD stopped mid-stage and waits for nothing. The row adds `idle_minutes`. It holds the whole minutes since `last_tool.at`. If `last_tool` is missing or has no readable time, it holds `-`.
   3. stopped: herdr `none` and the status is not `paused`. The RD process is gone.
   4. working: herdr `working` or `unknown`, or a row that matches stalled except that its `subagents` list is not empty. A background subagent still runs.
@@ -705,7 +711,7 @@ The name is `retro`, not `review`, because "review" already means the final revi
 - It asks once which finished workspaces to close. A workspace with a worktree closes with `herdr worktree remove --workspace <id>`. If `git status --porcelain` in the worktree prints anything, the skill skips the task. Other workspaces close with `herdr workspace close <id>`.
 - Each row also has `last_tool` (`{tool, hint, at}` or `null`) and `subagents` (a list of `{type, description, idle_seconds, last_tool}`). They come from the last 200 lines of the newest transcript in `session_ids`, found with `scripts/lib/transcripts.sh`. The hint is the first set of: `description`, the base name of `file_path`, `pattern` cut to 40 characters. It has 60 characters at most. A Bash call shows only its description, never its command text, because a command can hold a secret. A Bash call with no description has an empty hint. If the `.meta.json` of a subagent has no `finished: true` and its file changed in the last `WSTACK_BOARD_ACTIVE_MINUTES` minutes (default 15), the list holds it. A task with no session or no transcript has `last_tool: null` and `subagents: []`.
 - `/wstack:board --watch` opens the live monitor. Inside herdr, it runs `herdr pane split --current --direction down --no-focus` and `herdr pane run <pane id> "bash scripts/board-watch.sh ..."`, then prints the pane id and `herdr pane close <pane id>`. Outside herdr, it prints the command to run in another terminal. `board-watch.sh --vault <abs> --tasks-dir <rel> [--interval <seconds>] [--once]` clears the screen and prints one frame every `--interval` seconds (default 3). A frame has one header line (with `changes:`), one tool line, and one line per running subagent for each RD. A stalled RD adds `idle <n>m` to its header line. `--once` prints one frame without clearing and exits.
-- `render-page.sh` takes an optional `--theme-file <path>`. The review and retro pages keep their default theme.
+- `render-page.sh` takes an optional `--theme-file <path>`. Without it, every page uses the Gate theme.
 
 ## 14. Approval rules, in one place
 

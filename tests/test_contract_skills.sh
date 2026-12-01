@@ -68,7 +68,7 @@ assert "existing contract project never writes None under Contract changes" 'has
 assert "a work_type change runs the gate again, then step 1" 'printf "%s\n" "$write_part" | grep "^3\. " | grep -qF "run \"Contract gate\" again from G1, and go back to step 1."'
 assert "G5: set up the contract first is a gate stop" 'has "$g5_part" "the reason \`contract gate: set up the contract first\`"'
 assert "confirmation names contract-verify-draft.sh in a contract verification plan" 'printf "%s\n" "$write_part" | grep -F "## Verification plan" | grep -qF "For a \`contract\` task, write these two checks:" && has "$write_part" "contract-verify-draft.sh" && has "$write_part" "check-undo-rehearsal.txt" && has "$write_part" "claim review"'
-assert "spec page puts the gate patch right after the title line" 'has "$show_part" "right after the title line, under the heading \`# Contract changes from the gate\`"'
+assert "spec page puts the gate patch right after the page head" 'has "$show_part" "right after the output of \`page-head.sh\`, under the heading \`# Contract changes from the gate\`"'
 
 # After approval, step 9
 lock_line="$(line_in "$step9_part" 'contract-edit.sh" lock')"
