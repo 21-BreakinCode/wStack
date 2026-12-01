@@ -116,9 +116,10 @@ wstack/
 │   ├── init-service/SKILL.md      user command: /wstack:init-service
 │   ├── create-handover/SKILL.md   user command: /wstack:create-handover
 │   ├── wrap-up-handovers/SKILL.md user command: /wstack:wrap-up-handovers
+│   ├── audit-review/SKILL.md      user command: /wstack:audit-review
 │   ├── open-contract/SKILL.md     command: /wstack:open-contract (model can run it too)
 │   ├── draw-contract/SKILL.md     command: /wstack:draw-contract (model can run it too)
-│   ├── build-review-page/SKILL.md helper: build review.html
+│   ├── build-review-page/SKILL.md helper: build the Review points of task.html
 │   ├── capture-evidence/SKILL.md  helper: capture, compress, upload evidence
 │   └── deliver-task/SKILL.md      helper: deliver rules and approval gate
 ├── agents/
@@ -317,6 +318,7 @@ ASSUME: `spec.md` holds the current status. The worker agent updates it at each 
 | `verifying` | Verify: checks, evidence, and review run. |
 | `awaiting-ship` | Verify: the review page waits for the user's answer to the ship ask "Ship this task?". |
 | `awaiting-deliver-approval` | Deliver: a non-undoable target waits for the user's approval. |
+| `in-review` | Deliver opened the pull request. The task waits for `/wstack:audit-review`. |
 | `delivered` | All targets are done. |
 | `cancelled` | The user stopped the task, or the launch failed. |
 | `paused` | The user ran `/wstack:pause-work` for the task. `paused_from` in `spec.md` holds the old status, and the job folder `pause/` in the task folder holds where the task stopped. `/wstack:continue-work` restores the status and renames the folder to `pause-<time>/`. A pause outside a task writes the job folder `~/.wstack/jobs/<folder name>-<YYYYMMDD-HHMMSS>/`. An old note `pause.md` from before 0.13.0 becomes `pause-<time>.md`. |

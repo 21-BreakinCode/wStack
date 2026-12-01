@@ -36,6 +36,7 @@ Add `--mobile` to the idea to get a phone link for the spec page, the review pag
 User commands:
 
 - `/wstack:start-task`: run the pipeline for one task.
+- `/wstack:audit-review [task]`: bring the pull request of a task back into the task. It reads the new commits, base moves, new comments, and CI checks, and runs the reviewer in audit mode. It rebuilds the Review points on `task.html`. It asks you what to do with each mismatch (fix the code to the design, or update the design to the code) and each comment (fix, reply, or skip). It asks before it pushes, replies, or merges. When the pull request is merged the task is `delivered`. When it is closed the task is `cancelled`.
 - `/wstack:run-retro`: weekly retro over every finished task that no retro read yet, with a drift check of the service contract of the current repository.
 - `/wstack:build-stack [--depth N] [--down] [--forget] [--uninstall-hooks]`: plan, approve, render, and start a local Docker stack of the current service and its contract neighbors. It asks you to approve each branch tree, the substitution table, and the pre-push hook. `--down` stops the stack. `--forget` removes its state. `--uninstall-hooks` removes the pre-push hook.
 - `/wstack:run-stack [--feature <file>] [--scenario <name>]`: run the cross-service scenarios against the stack. It prints the path of the report. A run of every scenario that passes writes the pass stamp. If an app changed since the build, it builds the stack again. If the stack is not up or a tree record is missing, it tells you to run `/wstack:build-stack`.
@@ -61,7 +62,7 @@ A handover document carries the state of a piece of work to the next session. Th
 3. Run `/wstack:create-handover` to write a handover document under `./handover/`, seeded from the conversation.
 4. Run `/wstack:wrap-up-handovers` to wrap up. It finds the active handovers in the vault. It asks you for one batch of decisions, then archives, updates, or suspends each handover. Archived files go to `<vault>/04Archive/<ORG>/`. The archive root is fixed at `04Archive`.
 
-The commands read the vault path from the `vault_path` setting. The resolvers find the org from the git remote, including `github_orgs` as a block list. They work inside herdr worktrees, because they look up the mapping row of the main checkout.
+The commands read the vault path from the `vault_path` setting. The resolvers find the org from the git remote, including `github_orgs` as a block list. They work inside task worktrees, because they look up the mapping row of the main checkout.
 
 ## Service contract
 
@@ -71,6 +72,8 @@ The vault files:
 
 - `<app_name>.contract.yaml`: the contract. It is the only source of truth. The top keys are `app_name`, `repo`, `base_branch`, `verified_commit`, `verified_at`, `pending`, `ignore`, `tags`, `summary`, `sections`, and `planned`. `sections` has seven fixed keys: `team_docs`, `abilities`, `interfaces`, `depends_on`, `consumers`, `gotchas`, and `open_questions`. `team_docs`, `abilities`, `interfaces`, and `depends_on` list their `sources` globs. Each claim carries refs such as `api/routes.go:10-20`, or `owner/repo@<commit>:path:lines` for another repository. `planned` holds the plan items that are not built yet.
 - `<app_name>.md`: a generated note for Obsidian. Do not edit it.
+- `$HOME/.wstack/pages/<task_id>/task.html`: the one page of a task, with a sticky navbar: Design, Develop details, Review points, Decisions. Every stage writes it. Do not edit it.
+- `<tasks_dir>/<date>-<slug>/task.md` and `work/`: the vault task folder. `task.md` at the root holds the status, the page link, the branch, the pull request, and the audit marks (`shipped_head`, `audited_head`, `audited_at`). Every other task file is in `work/`.
 - `$HOME/.wstack/pages/contracts/<app_name>.html`: a generated page. Do not edit it.
 - `decisions/`: one file for each decision, named `NNNN-<slug>.md`. A team ADR folder is a `team_docs` glob. It is not copied into decision files.
 - `_archive/<task_id>/`: old vault files that a `contract` task moved.

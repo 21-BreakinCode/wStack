@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.17.0 - 2026-12-02
+
+- **feat:** A task has one page, `$HOME/.wstack/pages/<task_id>/task.html`, with a sticky navbar: Design, Develop details, Review points, Decisions. It replaces `spec.html`, `review.html`, and `decision-<n>.html`. Every stage writes its section.
+- **feat:** The vault task folder holds `task.md` at its root (status, page link, branch, pr, `shipped_head`, `audited_head`, `audited_at`). Every other task file is in `work/`.
+- **feat:** `/wstack:start-task` runs in the current session. A `code` task gets a git worktree and the session enters it with `EnterWorktree`. If Claude Code refuses, it prints a `cd ... && claude ...` line.
+- **feat:** `/wstack:audit-review [task]` reads the task files and the pull request: new commits, base moves, new comments since `audited_at`, and CI checks. It runs the reviewer in audit mode and rebuilds Review points. It asks per mismatch (fix the code to the design, or update the design to the code) and per comment (fix, reply, or skip). It asks before it pushes, replies, and merges (`gh pr merge --merge`). Then the task is `delivered` (merged) or `cancelled` (closed).
+- **feat:** Deliver opens the pull request and sets the new status `in-review`.
+- **change:** The sleep Decisions table reads `| Topic | Decision | Options with pros and cons | Impact scope |`, sorted high, medium, low.
+- **breaking:** `/wstack:board`, its `--watch` option, and the board snapshot page are gone.
+- **breaking:** `resume-task.sh`, the herdr task workspace, the per-task Claude session, the task-session Remote Control names, `scripts/lib/herdr.sh`, and the herdr preflight warning are gone. Run another Claude session to work on tasks in parallel.
+- **breaking:** The `merge` deliver target is gone. Merge in `/wstack:audit-review`.
+
 ## 0.16.1 - 2026-12-01
 
 - **change:** The `dev_mode` value `local_only` is now `only_local`, the name you picked. `only_local` keeps every step on this computer. `to_remote` stays.

@@ -63,6 +63,7 @@ setup_world() {  # <name>: a fresh world in $work_dir/<name>
 }
 write_brief() {  # <task folder> <stale_sections JSON>
   mkdir -p "$1"
+  printf -- '---\ntask_id: %s\n---\n' "$(basename "$1")" >"$1/spec.md"
   printf -- '---\ncontract_file: %s\nbase_branch: main\nchecked_commit: 12e4567\nstale_sections: %s\n---\n\nBrief\n' "$CONTRACT" "$2" >"$1/contract-brief.md"
 }
 write_gate_patch() {  # <task folder> <interfaces item text, or empty for no section> [plan id to remove]
