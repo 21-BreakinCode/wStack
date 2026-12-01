@@ -4,7 +4,7 @@ Goal: one clear spec that the user approves. When `spec.md` holds all its sectio
 
 Set `$task_dir`, `$vault`, and `$scripts` as in `SKILL.md`. Change every frontmatter field with `bash "$scripts/frontmatter-set.sh" "$task_dir/spec.md" <key> <value>`.
 
-If `status` is `awaiting-approval` on entry, the page exists and the user is answering it. Go straight to "The answer". Do not run the gate or the spec write again.
+If `status` is `awaiting-approval` on entry, the page exists and the user is answering it. Do not run the gate or the spec write again. Set `page` to `$HOME/.wstack/pages/<task_id>/spec.html`. If `[ -f "$page" ] && [ ! "$task_dir/spec.md" -nt "$page" ]` fails, the page is missing or older than `spec.md`. Then run steps 5 to 8 and end the reply there, so a Reply pasted later is answered against the new page. Otherwise go straight to "The answer".
 
 ## Contract gate
 
@@ -63,7 +63,7 @@ Status stays `drafting` until the page exists.
 
 ## The answer
 
-The user answers in one of two ways.
+The user answers in one of three ways.
 
 - A typed `approve` in the chat approves the spec.
 - Any other chat reply that does not clearly ask for a change is not an approval. Ask once: approve, change, or stop. Keep `status` at `awaiting-approval`. End the reply. Wait.
