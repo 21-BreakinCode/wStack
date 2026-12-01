@@ -3,7 +3,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 
-expected_skills="board build-review-page build-stack capture-evidence continue-work create-handover deliver-task draw-contract init-org init-service mode open-contract pause-work run-retro run-stack start-task wrap-up-handovers"
+expected_skills="board build-review-page build-stack capture-evidence continue-work create-handover deliver-task draw-contract init-org init-service mode open-contract pause-work phone-link run-retro run-stack start-task wrap-up-handovers"
 actual_skills="$(ls "$repo_root/skills" | sort | tr '\n' ' ' | sed 's/ $//')"
 assert "skill folders" '[ "$actual_skills" = "$expected_skills" ]'
 
@@ -24,7 +24,7 @@ old_status=0
 old_hits="$(git -C "$repo_root" grep -lE "$old_names" -- . ':!CHANGELOG.md' ':!docs/decisions.md' ':!docs/superpowers' ':!tests/test_skills.sh')" || old_status=$?
 assert "old-name search ran" '[ "$old_status" -le 1 ]'
 assert "no old skill names in current files" '[ -z "$old_hits" ]'
-for skill in board build-stack create-handover init-org init-service mode pause-work continue-work run-retro run-stack start-task wrap-up-handovers; do
+for skill in board build-stack create-handover init-org init-service mode pause-work phone-link continue-work run-retro run-stack start-task wrap-up-handovers; do
   assert "$skill is user-invoked" 'grep -qx "disable-model-invocation: true" "$repo_root/skills/$skill/SKILL.md"'
 done
 for skill in build-review-page capture-evidence deliver-task; do
@@ -196,6 +196,11 @@ assert "confirmation.md renders the spec page outside the vault" 'grep -qF "\$HO
 assert "build-review-page skill passes --page under ~/.wstack/pages" 'grep -qF -- "--page \"\$HOME/.wstack/pages/<task_id>/review.html\"" "$repo_root/skills/build-review-page/SKILL.md" && ! grep -qF "\$task_dir/review.html" "$repo_root/skills/build-review-page/SKILL.md"'
 assert "verify.md names both guard scripts" 'grep -qF "find-test-skips.sh" "$repo_root/skills/start-task/references/verify.md" && grep -qF "find-stale-refs.sh" "$repo_root/skills/start-task/references/verify.md"'
 assert "confirmation.md fills Moves and renames" 'grep -qF "## Moves and renames" "$repo_root/skills/start-task/references/confirmation.md"'
+for phone_caller in skills/start-task/references/confirmation.md skills/build-review-page/SKILL.md skills/start-task/references/decisions.md; do
+  assert "$phone_caller gives a phone link and never stops on it" 'grep -qF "phone-link.sh" "$repo_root/$phone_caller" && grep -qF "The task never stops because of the phone link." "$repo_root/$phone_caller" && ! grep -qF "mobile.md" "$repo_root/$phone_caller"'
+done
+assert "phone-link skill runs phone-link.sh" 'grep -qF "scripts/phone-link.sh" "$repo_root/skills/phone-link/SKILL.md"'
+assert "CLAUDE.md lists phone-link as user-invoked" 'grep -F "disable-model-invocation" "$repo_root/CLAUDE.md" | grep -qF "\`phone-link\`"'
 mode_skill="$repo_root/skills/mode/SKILL.md"
 assert "mode skill runs wstack-mode.sh and names every subcommand" 'grep -qF "scripts/wstack-mode.sh" "$mode_skill" && grep -qF "away on|off" "$mode_skill" && grep -qF "quiet on|off" "$mode_skill" && grep -qF "personal add" "$mode_skill" && grep -qF "status" "$mode_skill" && grep -qF "report" "$mode_skill"'
 assert "mode skill: only the user turns on away, turns off quiet, or adds a personal repo" 'grep -qF "own request in the current turn" "$mode_skill"'

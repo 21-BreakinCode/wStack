@@ -31,7 +31,7 @@ Outside herdr, the launcher opens no workspace. A `code` task gets a worktree at
 
 To resume an open task, run `/wstack:start-task` with no arguments. It lists the open tasks and asks which one to resume.
 
-Add `--mobile` to the idea to publish the spec page and the review page as Claude artifacts, so you can read them on a phone.
+Add `--mobile` to the idea to get a phone link for the spec page, the review page, and each decision page. `device: mobile` in `wStack.yaml` does the same. The link opens the page on your phone through `am serve --tailscale` of answer-me-with-html on the Mac. Tailscale must run on the Mac and on the phone. wStack never starts the server. If no server runs, the task tells you the start command once and goes on.
 
 ## Commands
 
@@ -43,6 +43,7 @@ User commands:
 - `/wstack:build-stack [--depth N] [--down] [--forget] [--uninstall-hooks]`: plan, approve, render, and start a local Docker stack of the current service and its contract neighbors. It asks you to approve each branch tree, the substitution table, and the pre-push hook. `--down` stops the stack. `--forget` removes its state. `--uninstall-hooks` removes the pre-push hook.
 - `/wstack:run-stack [--feature <file>] [--scenario <name>]`: run the cross-service scenarios against the stack. It prints the path of the report. A run of every scenario that passes writes the pass stamp. If an app changed since the build, it builds the stack again. If the stack is not up or a tree record is missing, it tells you to run `/wstack:build-stack`.
 - `/wstack:mode away on|off`, `quiet on|off`, `status`, `report`, `personal add <path>`: turn away mode and quiet mode on or off, show them, list the held steps, or add a personal repository. See "Away and quiet modes".
+- `/wstack:phone-link [page]`: print a phone link for a wStack page. With no page, it takes the newest page under `~/.wstack/pages/`. If `am serve` does not run, it prints the command that starts it.
 - `/wstack:pause-work`: pause the work of any session. It writes a job folder that any agent can continue. Then it asks each background agent of the session for a checkpoint and stops the agents, shells, and processes of the session. Run it before you close the computer.
 - `/wstack:continue-work`: continue from the newest job folder or old pause note of the current folder. For a task, it prints `cd "<workspace_cwd>" && claude "/wstack:start-task --task <task_id>"`, so the task resumes in its own folder with its configuration values.
 - `/wstack:init-org`: scaffold the handover initiation file for an org. Run it once per org.

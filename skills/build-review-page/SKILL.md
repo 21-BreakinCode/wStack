@@ -24,7 +24,7 @@ Set `$task_dir` to the task folder and `$work_dir` to `/tmp/wstack-evidence/<tas
    ```
 
 4. Read the exit code.
-   - Exit 0: the page is at `$HOME/.wstack/pages/<task_id>/review.html` and fits at 375 px. If `mobile` is `true` in `spec.md`, publish it as a Claude artifact. Follow `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/mobile.md` with `$page` set to `$HOME/.wstack/pages/<task_id>/review.html`.
+   - Exit 0: the page is at `$HOME/.wstack/pages/<task_id>/review.html` and fits at 375 px. If `mobile` is `true` in `spec.md`, run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/phone-link.sh" "$HOME/.wstack/pages/<task_id>/review.html"`. Exit 0: put its `link:` line in the next reply. Exit 3: tell the user the start command from its output once, and go on. Any other exit: tell the user the stderr line, and go on. The task never stops because of the phone link.
    - Exit 1 with a message about the diagram: `diagram.excalidraw` is broken. Fix the JSON and run step 3 again.
    - Exit 1 with a number on the last line: the page is wider than 375 px. Find the wide table or code block in `review.md`. Shorten it and run step 3 again.
    - Exit 2: a tool is missing or failed. Read the message, then stop with that reason, as in "Stop for the user" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/verify.md`.
