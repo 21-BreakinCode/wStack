@@ -44,7 +44,29 @@ bash "$repo_root/scripts/frontmatter-set.sh" "$work_dir/base/spec.md" status awa
 assert "a status write keeps the spec tag" '[ "$(bash "$head_script" question spec "$work_dir/base")" = "$approve_question" ]'
 new_task changed
 printf -- '- worker/extra.py\n' >> "$work_dir/changed/spec.md"
-assert "a body change gives a new spec tag" '[ "$(bash "$head_script" question spec "$work_dir/changed")" != "$approve_question" ]'
+assert "a body change gives a new spec tag" '[ "$(bash "$head_script" question spec "$work_dir/base")" != "$(bash "$head_script" question spec "$work_dir/changed")" ]'
+bash "$repo_root/scripts/session-id-add.sh" "$work_dir/base/spec.md" 11111111-2222-3333-4444-555555555555 >/dev/null
+bash "$repo_root/scripts/frontmatter-set.sh" "$work_dir/base/spec.md" paused_from awaiting-approval
+assert "a session id or paused_from write keeps the spec tag" '[ "$(bash "$head_script" question spec "$work_dir/base")" = "$approve_question" ]'
+bash "$repo_root/scripts/frontmatter-set.sh" "$work_dir/base/spec.md" paused_from ""
+new_task spec_front
+bash "$repo_root/scripts/frontmatter-set.sh" "$work_dir/spec_front/spec.md" work_type docs
+new_task gate_patch
+printf 'sections:\n  api: new text\n' > "$work_dir/gate_patch/contract.gate-patch.yaml"
+assert "a spec frontmatter change or a gate patch gives a new spec tag" '[ "$(bash "$head_script" question spec "$work_dir/spec_front")" != "$approve_question" ] && [ "$(bash "$head_script" question spec "$work_dir/gate_patch")" != "$approve_question" ]'
+fake_bin="$work_dir/fake-bin"
+mkdir -p "$fake_bin"
+printf '#!/bin/sh\nexit 1\n' > "$fake_bin/sha256sum"
+cp "$fake_bin/sha256sum" "$fake_bin/shasum"
+chmod +x "$fake_bin/sha256sum" "$fake_bin/shasum"
+for page in spec ship; do
+  hash_out="" hash_exit=0
+  hash_out="$(PATH="$fake_bin:$PATH" bash "$head_script" question "$page" "$work_dir/base" 2>/dev/null)" || hash_exit=$?
+  assert "a failed hash tool makes question $page exit 2 with no question" '[ "$hash_exit" -eq 2 ] && [ -z "$hash_out" ]'
+done
+hash_exit=0
+PATH="$fake_bin:$PATH" bash "$head_script" spec "$work_dir/base" >/dev/null 2>&1 || hash_exit=$?
+assert "a failed hash tool makes the spec head exit 2" '[ "$hash_exit" -eq 2 ]'
 if [ "$can_render" -eq 1 ]; then
   assert "rendered spec page shows the tagged question" 'grep -qF "$approve_question" "$work_dir/spec-head.html"'
 fi
@@ -105,8 +127,17 @@ assert "ship panel holds the exact current question once" '[ "$(grep -cxF "$ship
 bash "$repo_root/scripts/frontmatter-set.sh" "$work_dir/base/review.md" result fail
 assert "a result write keeps the ship tag" '[ "$(bash "$head_script" question ship "$work_dir/base")" = "$ship_question" ]'
 bash "$repo_root/scripts/frontmatter-set.sh" "$work_dir/base/review.md" result pass
-printf -- '- docs check → logs/docs.txt → pass\n' >> "$work_dir/changed/review.md"
-assert "a review body change gives a new ship tag" '[ "$(bash "$head_script" question ship "$work_dir/changed")" != "$ship_question" ]'
+new_task review_changed
+printf -- '- docs check → logs/docs.txt → pass\n' >> "$work_dir/review_changed/review.md"
+assert "a review body change gives a new ship tag" '[ "$(bash "$head_script" question ship "$work_dir/review_changed")" != "$ship_question" ]'
+assert "a spec body change gives a new ship tag" '[ "$(bash "$head_script" question ship "$work_dir/changed")" != "$ship_question" ]'
+new_task with_repo
+git init -q "$work_dir/with_repo/repo"
+git -C "$work_dir/with_repo/repo" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -q --allow-empty -m one
+bash "$repo_root/scripts/frontmatter-set.sh" "$work_dir/with_repo/spec.md" workspace_cwd "$work_dir/with_repo/repo"
+repo_ship_question="$(bash "$head_script" question ship "$work_dir/with_repo")"
+git -C "$work_dir/with_repo/repo" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -q --allow-empty -m two
+assert "a new commit in workspace_cwd gives a new ship tag" '[ "$repo_ship_question" != "$ship_question" ] && [ "$(bash "$head_script" question ship "$work_dir/with_repo")" != "$repo_ship_question" ]'
 printf -- '---\ntitle: demo-task review\nlang: en\n---\n\n%s\n' "$ship" > "$work_dir/ship-page.md"
 render_ok "ship panel" ship-page "$work_dir/ship-page.md"
 
