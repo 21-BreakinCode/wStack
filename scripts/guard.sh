@@ -446,7 +446,7 @@ if [ -n "$held_category" ]; then
     quiet_override=" Quiet comes from ~/.wstack/quiet. To let the step through, the user approves wstack-mode.sh quiet off."
   else  # the schedule or the file holds quiet, and quiet off cannot change either
     quiet_source="$(project_setting_with_source dev_mode "$cwd")"
-    quiet_override=" Quiet comes from dev_mode in wStack.yaml (${quiet_source#* }). To let the step through, the user types /wstack-set dev_mode work, or approves wstack-mode.sh set dev_mode work. /wstack-set dev_mode default brings the schedule back."
+    quiet_override=" Quiet comes from dev_mode in wStack.yaml (${quiet_source#* }). To let the step through, the user types /wstack-set dev_mode to_remote, or approves wstack-mode.sh set dev_mode to_remote. /wstack-set dev_mode default brings the schedule back."
   fi
   held_reason="wStack quiet mode: held $held_category. It waits in the held list: run wstack-mode.sh report.$quiet_override"
   bash "$scripts_dir/risk-record.sh" --source quiet --cwd "$cwd" --command "$command_text" --category "$held_category" \

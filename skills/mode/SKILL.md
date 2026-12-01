@@ -17,12 +17,12 @@ A project can also set the modes in `wStack.yaml` at its repository root. `/wsta
 | Key | Values | Effect | Default (UTC+8) |
 |---|---|---|---|
 | `device` | `laptop`, `mobile` | `mobile` turns on Remote Control for task sessions and publishes the spec, review, and decision pages as artifacts. | `laptop` |
-| `dev_mode` | `work`, `quiet` | `quiet` turns on quiet mode for the project. | `work` Mon-Fri 9:00-18:30, else `quiet` |
+| `dev_mode` | `to_remote`, `local_only` | `local_only` turns on quiet mode for the project: every step stays on this computer. `to_remote` lets steps reach the remote (push, pull request, deploy, upload). | `to_remote` Mon-Fri 9:00-18:30, else `local_only` |
 | `decision` | `interact`, `sleep` | `sleep` turns on away mode for the project, and wStack answers its own questions in a table on the review page. It also answers the ship ask: Deliver for a passing task with no blocking finding, else Hold. `interact` puts the questions on a local page with diagrams. The user answers there, presses Reply, and pastes the reply into the chat. | `sleep` 23:00-9:00, else `interact` |
 
 The default times use UTC+8. If the env var `WSTACK_TIMEZONE` holds a zone name such as `Asia/Tokyo`, they use that zone. The user sets it in the `env` block of `~/.claude/settings.json` for every project, or of a project's `.claude/settings.local.json` for one project. An unknown zone name prints a warning, and wStack uses UTC+8.
 
-`set <key> <value>` writes one key for the current project, and the value `default` comments it out again. To let visible steps through while the schedule says quiet, the user sets `dev_mode work`. A key that is commented out uses its default. Outside a wStack task, a project without the file uses only the flags that this skill sets. The flags `away on` and `quiet on` still turn a mode on for every project. `status` shows each setting and where its value comes from.
+`set <key> <value>` writes one key for the current project, and the value `default` comments it out again. To let visible steps through while the schedule says quiet, the user sets `dev_mode to_remote`. The old names `work` and `quiet` still read as `to_remote` and `local_only`, and `status` asks to rename them. `set` takes only the new names. A key that is commented out uses its default. Outside a wStack task, a project without the file uses only the flags that this skill sets. The flags `away on` and `quiet on` still turn a mode on for every project. `status` shows each setting and where its value comes from.
 
 ## Steps
 

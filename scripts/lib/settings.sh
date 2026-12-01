@@ -60,22 +60,25 @@ settings_default() {  # <key>: the value for a key that wStack.yaml leaves unset
   day_minute=$((hour * 60 + ${minute:-0}))
   case "$1" in
     device) echo laptop ;;
-    dev_mode) if [ "$weekday" -le 5 ] && [ "$day_minute" -ge "$work_start_minute" ] && [ "$day_minute" -lt "$work_end_minute" ]; then echo work; else echo quiet; fi ;;
+    dev_mode) if [ "$weekday" -le 5 ] && [ "$day_minute" -ge "$work_start_minute" ] && [ "$day_minute" -lt "$work_end_minute" ]; then echo to_remote; else echo local_only; fi ;;
     decision) if [ "$hour" -ge 23 ] || [ "$hour" -lt 9 ]; then echo sleep; else echo interact; fi ;;
   esac
 }
 
 # project_setting_with_source <key> [dir] prints "<value> <source>". The source is wStack.yaml, default, or invalid.
-# An invalid value counts as the value that shows the least to other people and asks the user: laptop, quiet, interact.
+# An invalid value counts as the value that shows the least to other people and asks the user: laptop, local_only, interact.
+# The old dev_mode names still read: work as to_remote and quiet as local_only, with a rename note in the source.
 project_setting_with_source() {
   local key="$1" file raw
   file="$(settings_file "${2:-$PWD}")" || return 0
   raw="$(settings_raw_value "$file" "$key")"
   case "$key:$raw" in
     *:) echo "$(settings_default "$key") default" ;;
-    device:laptop|device:mobile|dev_mode:work|dev_mode:quiet|decision:sleep|decision:interact) echo "$raw wStack.yaml" ;;
+    device:laptop|device:mobile|dev_mode:to_remote|dev_mode:local_only|decision:sleep|decision:interact) echo "$raw wStack.yaml" ;;
+    dev_mode:work) echo "to_remote wStack.yaml, old name work: rename it" ;;
+    dev_mode:quiet) echo "local_only wStack.yaml, old name quiet: rename it" ;;
     device:*) echo "laptop invalid" ;;
-    dev_mode:*) echo "quiet invalid" ;;
+    dev_mode:*) echo "local_only invalid" ;;
     decision:*) echo "interact invalid" ;;
   esac
 }
@@ -85,13 +88,15 @@ project_setting_with_source() {
 settings_set() {
   local file="$1" key="$2" value="$3" new_line temp_file
   case "$key:$value" in
-    device:laptop|device:mobile|dev_mode:work|dev_mode:quiet|decision:sleep|decision:interact) new_line="$key: $value" ;;
+    device:laptop|device:mobile|dev_mode:to_remote|dev_mode:local_only|decision:sleep|decision:interact) new_line="$key: $value" ;;
     device:default|dev_mode:default|decision:default) new_line="# $key: $(settings_default "$key")" ;;
+    dev_mode:work) echo "settings: dev_mode work is now to_remote: set dev_mode to_remote" >&2; return 1 ;;
+    dev_mode:quiet) echo "settings: dev_mode quiet is now local_only: set dev_mode local_only" >&2; return 1 ;;
     *) echo "settings: unknown key or value: $key $value" >&2; return 1 ;;
   esac
   temp_file="$(mktemp "$file.XXXXXX")"
   awk -v key="$key" -v new_line="$new_line" '
-    !done && $0 ~ ("^(# )?" key ": [a-z]+[[:space:]]*$") { print new_line; done = 1; next }  # never a help line
+    !done && $0 ~ ("^(# )?" key ": [a-z_]+[[:space:]]*$") { print new_line; done = 1; next }  # never a help line
     { print }
     END { if (!done) print new_line }' "$file" >"$temp_file" && mv "$temp_file" "$file"
 }

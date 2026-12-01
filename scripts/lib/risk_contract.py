@@ -48,7 +48,7 @@ def decision_for(source: str, level: int, quiet: bool) -> str:
 
 
 def quiet_on(cwd: str) -> bool:
-    """The quiet_on of modes.sh: the ~/.wstack/quiet flag, or dev_mode quiet in the wStack.yaml of cwd."""
+    """The quiet_on of modes.sh: the ~/.wstack/quiet flag, or dev_mode local_only in the wStack.yaml of cwd."""
     modes_sh = Path(__file__).resolve().parent / "modes.sh"
     check = 'source "$1"; settings_dir="$2"; quiet_on'
     return subprocess.run(["bash", "-c", check, "_", str(modes_sh), cwd], check=False).returncode == 0

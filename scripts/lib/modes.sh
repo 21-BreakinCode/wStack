@@ -5,5 +5,5 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/settings.sh"
 
 away_on() { [ -e "$HOME/.wstack/away" ] || [ "$(project_setting decision "${settings_dir:-$PWD}")" = sleep ]; }
-quiet_on() { [ -e "$HOME/.wstack/quiet" ] || [ "$(project_setting dev_mode "${settings_dir:-$PWD}")" = quiet ]; }
+quiet_on() { [ -e "$HOME/.wstack/quiet" ] || [ "$(project_setting dev_mode "${settings_dir:-$PWD}")" = local_only ]; }
 guard_off() { [ -e "$HOME/.wstack/guard-off" ]; }
