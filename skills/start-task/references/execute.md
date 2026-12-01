@@ -27,7 +27,7 @@ Iterate on your own. Test your work as you go.
 
 A non-undoable step is one the spec lists under `## Non-undoable steps`. A merge, a push to the default branch, a force push, a delete, and a deploy are always non-undoable.
 
-Execute never pushes the task branch and never opens the pull request. The Deliver stage does both. When the spec lists `open a pull request` under `## Deliver targets`, the user's approval of the spec removes the stop of Deliver for those two actions. A merge always asks.
+Execute never pushes the task branch and never opens the pull request. The Deliver stage does both. When the spec lists `open a pull request` under `## Deliver targets`, the user's approval of the spec removes the stop of Deliver for those two actions. A merge needs the user's Deliver on the ship ask. In away mode, a `proceed` from the risk judge counts instead.
 
 Read the mode once: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh" status` and read its `away:` and `quiet:` lines.
 
