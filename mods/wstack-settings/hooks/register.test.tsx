@@ -106,6 +106,7 @@ test('a click on the band writes the other value and the band drops (auto)', asy
   const fake = fakeModeScript({ decision: 'sleep' }, { device: 'laptop', dev_mode: 'to_remote', decision: 'sleep' })
   on('session.root', () => ({ value: '/repo' }))
   on('process.run', fake.handler)
+  on('ui.toast', () => ({ value: undefined }))
   await $.command.run(SHOW)
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect((await ui.find({ key: 'dev_mode' }))?.text).toContain('dev_mode: to_remote (auto)')
@@ -122,18 +123,23 @@ test('a click on the band writes the other value and the band drops (auto)', asy
   await ui.unmount()
 })
 
-test('a click reads the file again, so a stale band does not undo a hand edit', async ($, on) => {
+test('a click on a stale band writes the other value of what it shows', async ($, on) => {
   const file: Record<string, string> = {}
-  const fake = fakeModeScript(file, { device: 'laptop', dev_mode: 'to_remote', decision: 'interact' })
+  const defaults = { device: 'laptop', dev_mode: 'to_remote', decision: 'sleep' }
+  const fake = fakeModeScript(file, defaults)
   on('session.root', () => ({ value: '/repo' }))
   on('process.run', fake.handler)
+  on('ui.toast', () => ({ value: undefined }))
   await $.command.run(SHOW)
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  file.device = 'mobile'  // changed by hand after the band was drawn
 
+  defaults.decision = 'interact'  // 9:00 passed after the band showed sleep (auto)
+  await ui.press({ key: 'decision' })
+  file.device = 'mobile'  // a hand edit after the band showed laptop (auto)
   await ui.press({ key: 'device' })
 
-  expect(fake.sets).toEqual(['device laptop'])
+  expect(fake.sets).toEqual(['decision interact', 'device mobile'])
+  expect((await ui.find({ key: 'decision' }))?.text).toContain('decision: interact')
   await ui.unmount()
 })
 

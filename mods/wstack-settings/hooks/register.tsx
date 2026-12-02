@@ -71,10 +71,9 @@ async function setValue($: EngineInterface, key: string, value: string): Promise
   return result.exitCode === 0 ? result.stdout.trim() : result.stderr.trim() || USAGE
 }
 
-async function clickSetting($: EngineInterface, key: SettingKey): Promise<void> {
-  const current = (await refresh($))?.rows.find(row => row.key === key)  // the drawn row can be older than the file
-  if (!current) return $.ui.toast(`wStack: cannot read ${key}. Run /${COMMAND} to see why.`)
-  $.ui.toast(await setValue($, key, nextValue(current)))
+async function clickSetting($: EngineInterface, shownRow: SettingRow): Promise<void> {
+  // The other value of what the person saw, even when the file or the time default changed after the draw.
+  $.ui.toast(await setValue($, shownRow.key, nextValue(shownRow)))
 }
 
 export const register: Register = on => {
@@ -109,7 +108,7 @@ export const register: Register = on => {
       <Box>
         <Text dimColor>wStack </Text>
         {settings.rows.map(row => (
-          <Button key={row.key} label={buttonLabel(row)} onPress={() => clickSetting($, row.key)} />
+          <Button key={row.key} label={buttonLabel(row)} onPress={() => clickSetting($, row)} />
         ))}
       </Box>
     )
