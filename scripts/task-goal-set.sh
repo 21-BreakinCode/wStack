@@ -3,7 +3,8 @@
 # Writes the first sentence of "## Goal" in <task_dir>/spec.md into the "Goal: " line of task.md in the task root.
 # Confirmation runs it after the approval, so task.md shows the approved goal, not the rough idea from the launch.
 # An old task with no task.md has nothing to update: exit 0.
-# Exit 0 done, 1 spec.md has no Goal sentence (task.md stays as it is), 2 bad call.
+# Exit 0 done, 1 spec.md has no Goal sentence or task.md cannot be rewritten (task.md stays as it is, no temp file
+# stays), 2 bad call.
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -20,5 +21,6 @@ goal="$(bash "$script_dir/page-head.sh" goal "$task_dir")"
 [ -n "$goal" ] || fail "spec.md has no Goal sentence: $task_dir/spec.md"
 updated="$(mktemp "$task_md.XXXXXX")"
 # ENVIRON keeps backslashes and & literal, unlike sed replacement or awk -v
-GOAL="$goal" awk '!done && /^Goal: / { $0 = "Goal: " ENVIRON["GOAL"]; done = 1 } { print }' "$task_md" >"$updated"
+GOAL="$goal" awk '!done && /^Goal: / { $0 = "Goal: " ENVIRON["GOAL"]; done = 1 } { print }' "$task_md" >"$updated" \
+  || { rm -f "$updated"; fail "could not write the goal line of $task_md"; }
 fm_replace "$updated" "$task_md"

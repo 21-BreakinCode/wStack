@@ -95,6 +95,10 @@ assert "task-goal-set writes the first Goal sentence into the Goal line of task.
 cp "${plain_folder%/work}/task.md" "$work_dir/plain-task.md"
 goal_rc=0; bash "$goal_set" "$plain_folder" 2>/dev/null || goal_rc=$?
 assert "task-goal-set with no Goal sentence exits 1 and leaves task.md as it is" '[ "$goal_rc" = 1 ] && cmp -s "$work_dir/plain-task.md" "${plain_folder%/work}/task.md"'
+chmod 000 "${goal_folder%/work}/task.md"
+goal_rc=0; bash "$goal_set" "$goal_folder" 2>/dev/null || goal_rc=$?
+chmod 644 "${goal_folder%/work}/task.md"
+assert "task-goal-set that cannot read task.md exits 1 and leaves no temp file in the vault" '[ "$goal_rc" = 1 ] && [ -z "$(find "${goal_folder%/work}" -maxdepth 1 -name "task.md.*")" ]'
 old_task="$work_dir/old-task"; mkdir -p "$old_task"; cp "$goal_folder/spec.md" "$old_task/"
 goal_rc=0; bash "$goal_set" "$old_task" || goal_rc=$?
 assert "task-goal-set on an old task with no task.md exits 0 and writes nothing" '[ "$goal_rc" = 0 ] && [ ! -e "$old_task/task.md" ]'

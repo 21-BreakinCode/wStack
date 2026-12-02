@@ -2,7 +2,7 @@
 
 ## 0.17.3 - 2026-12-02
 
-- **fix:** `/wstack:audit-review` reads `blocking_findings` in `review.md` before the push and before the merge ask. A blocking finding from an earlier run now stops both, as a new one does.
+- **fix:** `/wstack:audit-review` reads `blocking_findings` in `review.md` before the push and before the merge ask. A blocking finding from an earlier run now stops both, as a new one does. The audit lists it as a mismatch with the pick `fix code to design`, so a fix and its review can clear it.
 - **fix:** `/wstack:audit-review` shows a comment from the same second as the last collect again. Before, such a comment never came back.
 - **fix:** The Review points section of the task page keeps the labels Alignment, Mismatches, Comments, and Checks. `audit.md` now starts with a short `## Review points` summary.
 - **fix:** After you approve the spec, the goal line of `task.md` holds the first sentence of the approved Goal. Before, it kept the rough idea from the launch. The new script `scripts/task-goal-set.sh` writes the line.
