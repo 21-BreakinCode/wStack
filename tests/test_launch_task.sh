@@ -38,6 +38,7 @@ assert "code task: a second launch reuses the worktree" '[ "$rc" = 0 ] && [ "$(f
 bad_code_dir="$(new_task bad-code code)"
 rc=0; (cd "$outside_dir" && bash "$script" --task-dir "$bad_code_dir" --repo-path "$plain_dir" >/dev/null 2>"$work_dir/err") || rc=$?
 assert "code task: not a git repository exits 6 and cancels" '[ "$rc" = 6 ] && grep -q "could not create worktree" "$work_dir/err" && [ "$(fm_get "$bad_code_dir/spec.md" status)" = cancelled ]'
+assert "a cancelled launch mirrors cancelled into task.md" '[ "$(fm_get "${bad_code_dir%/work}/task.md" status)" = cancelled ]'
 git -C "$real_repo" branch wstack/left-over
 left_over_dir="$(new_task left-over code)"
 rc=0; (cd "$outside_dir" && bash "$script" --task-dir "$left_over_dir" --repo-path "$real_repo" >/dev/null 2>"$work_dir/err") || rc=$?
@@ -71,7 +72,7 @@ assert "contract task: workspace_cwd is the repository" '[ "$rc" = 0 ] && [ "$(f
 no_file_repo="$work_dir/no file repo"; git init -q -b main "$no_file_repo"
 no_file_dir="$(new_task no-file code)"
 rc=0; (cd "$outside_dir" && bash "$script" --task-dir "$no_file_dir" --repo-path "$no_file_repo" >/dev/null 2>"$work_dir/err") || rc=$?
-assert "no wStack.yaml: exit 7" '[ "$rc" = 7 ] && grep -q "run /wstack:init-service" "$work_dir/err" && [ "$(fm_get "$no_file_dir/spec.md" status)" = cancelled ]'
+assert "no wStack.yaml: exit 7" '[ "$rc" = 7 ] && grep -q "run /wstack:init-service" "$work_dir/err" && [ "$(fm_get "$no_file_dir/spec.md" status)" = cancelled ] && [ "$(fm_get "${no_file_dir%/work}/task.md" status)" = cancelled ]'
 
 rc=0; bash "$script" --task-dir "$ops_dir" --mobile >/dev/null 2>&1 || rc=$?
 assert "an unknown argument exits 1" '[ "$rc" = 1 ]'

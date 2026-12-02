@@ -101,12 +101,13 @@ assert "vault folder has no svg" '[ -z "$(find "$develop" -name "*.svg")" ]'
 
 # review points: audit.md, --ask, a head-only sleep file
 review="$(make_task review code yes no)"
-printf -- '---\ntask_id: 2026-01-01-sample\n---\n\n## Alignment\n\nThe pull request matches the spec.\n' > "$review/audit.md"
+printf -- '---\ntask_id: 2026-01-01-sample\n---\n\n## Review points\n\nHead abc1234: 0 mismatches, 0 comments, 0 failed checks.\n\n## Alignment\n\nThe pull request matches the spec.\n\n## Mismatches\n\nNone.\n' > "$review/audit.md"
 printf '| Topic | Decision | Options with pros and cons | Impact scope |\n|---|---|---|---|\n' > "$review/sleep-decisions.md"
 printf '## Merge\n\n```ask\nMerge this pull request? (v123abc)\n* Merge | merge it\n- Hold | wait\n```\n' > "$work_root/ask.md"
 fake_build review "$review" --active review --ask "$work_root/ask.md"
 page="$(page_for review)"
 assert "audit.md adds Review points" '[ "$(nav_anchors_of "$page" | tr "\n" " ")" = "design develop-details review-points " ] && grep -q "The pull request matches the spec." "$page"'
+assert "audit.md keeps its Alignment and Mismatches labels under the Review points marker" '[ "$(grep -c "<h2[^>]*>Review points</h2>" "$page")" -eq 1 ] && in_section "$page" "$(line_of "$page" "<h2>Alignment</h2>")" review-points "" && grep -q "<h2>Mismatches</h2>" "$page"'
 assert "empty sleep-decisions.md: no Decisions link" '! grep -q "href=\"#decisions\"" "$page" && ! grep -q "<h2[^>]*>Decisions</h2>" "$page"'
 assert "--ask text lands in the active section" 'in_section "$page" "$(line_of "$page" "Merge this pull request?")" review-points ""'
 assert "only the active section has an ask, with --ask" '[ "$(ask_count "$page")" -eq 1 ]'
@@ -125,6 +126,26 @@ done
 assert "no empty marker card" '[ "$empty_markers" -eq 0 ]'
 assert "inactive design section has no Approve the spec heading" '! grep -q "Approve the spec" "$(page_for develop)" && ! grep -q "Approve the spec" "$(page_for review)"'
 assert "css has position: sticky for the navbar" 'grep -q "position: sticky" "$page"'
+
+# after Deliver: the status is in-review or delivered, so the rebuilt page has no ship ask and a current status line
+for shipped_status in in-review delivered; do
+  shipped="$(make_task "shipped-$shipped_status" code yes no)"
+  bash "$repo_root/scripts/frontmatter-set.sh" "$shipped/spec.md" status "$shipped_status"
+  fake_build "shipped-$shipped_status" "$shipped" --active develop
+  page="$(page_for "shipped-$shipped_status")"
+  assert "status $shipped_status: develop build has no ship ask and shows the status" '[ "$build_exit" -eq 0 ] && [ "$(ask_count "$page")" -eq 0 ] && ! grep -q "Ship this task?" "$page" && grep -qF "Status: $shipped_status" "$page" && grep -qF "Ready to deliver" "$page"'
+done
+
+# an open interact question: a build with no --ask shows the newest open ask-<n>.md, never an answered .done.md
+asked="$(make_task asked code yes no)"
+printf '## Old topic\n\n```ask\nOld question answered?\n* Yes | done\n- No | not done\n```\n' > "$asked/ask-1.done.md"
+printf '## Retry path\n\n```ask\nWhich path does the retry take?\n* Worker | fast API\n- API | simpler\n```\n' > "$asked/ask-2.md"
+fake_build asked "$asked" --active develop
+page="$(page_for asked)"
+assert "no --ask: the open ask-2.md lands in the active section" 'in_section "$page" "$(line_of "$page" "Which path does the retry take?")" develop-details ""'
+assert "no --ask: the answered ask-1.done.md is not on the page" '! grep -q "Old question answered?" "$page"'
+fake_build asked-explicit "$asked" --active develop --ask "$work_root/ask.md"
+assert "--ask wins over an open ask-<n>.md" 'grep -q "Merge this pull request?" "$(page_for asked-explicit)" && ! grep -q "Which path does the retry take?" "$(page_for asked-explicit)"'
 
 # real am.mjs: the heading ids of the installed am version, the diagram, and the layout at 375 and 1280 px
 if [ -z "$real_amjs" ]; then

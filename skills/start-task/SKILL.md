@@ -72,7 +72,7 @@ The argument is a rough idea. Run these steps in order.
 
 The argument is `--task <task_id>`. The task root is `$vault/$tasks_dir/<task_id>`. `$task_dir` is `$(source "$scripts/lib/task-dir.sh" && work_dir_of "$vault/$tasks_dir/<task_id>")`. If that root does not exist and `(source "$scripts/lib/task-dir.sh" && task_dir_of "$vault" "$tasks_dir" <task_id>)` prints a path, tell the user that the task is archived, give the path, and stop.
 
-Enter the task worktree first. Read `work_type` and `workspace_cwd` from `$task_dir/spec.md`. For a `code` task whose `workspace_cwd` is not `pwd`, run steps 5 and 6 of "Resume mode".
+Enter the task worktree first. Read `work_type` and `workspace_cwd` from `$task_dir/spec.md`. For a `code` task, run steps 5 and 6 of "Resume mode". If this session already runs inside `workspace_cwd`, step 5 skips both.
 
 1. Record this session on the task: `bash "$scripts/session-id-add.sh" "$task_dir/spec.md" "${CLAUDE_SESSION_ID}"`. If it exits 3, write the `step` line `session id not available` in `run-log.md`. If it exits with any other non-zero code, write the `step` line `session id not recorded: <first stderr line>`. Go on in every case.
 2. Read the status from the frontmatter only: `(source "$scripts/lib/frontmatter.sh" && fm_get "$task_dir/spec.md" status)`.
@@ -124,6 +124,6 @@ No arguments.
 2. If there are no lines, tell the user there is no open task. Stop.
 3. Pick the task. Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh" status` and read its `decision:` line. With `decision: sleep` or `away: on`, read `stopped_for_user` in `run-log.md` of `work_dir_of` of each `folder`, from `$scripts/lib/task-dir.sh`. Pick the task with the oldest `at` time. A task with no item comes last. Write the `step` line `resume pick: <task_id>, oldest stop item` in its `run-log.md`. In every other setting, ask the user which task to resume. Show the task id and the status of each.
 4. If `workspace_cwd` of the task does not exist, tell the user that the working folder of the task is gone. Stop.
-5. If this session entered a worktree with `EnterWorktree`, call `ExitWorktree` with `action: "keep"`.
+5. Compare real paths, so a symlink or a subfolder does not count as another folder. The real path of `workspace_cwd` is the output of `cd "<workspace_cwd>" && pwd -P`. If the output of `pwd -P` is that path, or starts with that path and a `/`, this session already runs inside `workspace_cwd`. Then skip this step and step 6. If this session runs outside `workspace_cwd` and entered a worktree with `EnterWorktree`, call `ExitWorktree` with `action: "keep"`.
 6. For a `code` task (`work_type` in its `spec.md`), call `EnterWorktree` with `path` set to `workspace_cwd`. If the tool refuses, print `cd "<repo path>" && claude "/wstack:start-task --task <task_id>"` and stop. `<repo path>` is the path on the first `worktree` line of `git -C "<workspace_cwd>" worktree list --porcelain`.
 7. Run work mode for the task in this session.

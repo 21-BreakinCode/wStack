@@ -35,7 +35,7 @@ Run the six steps in this order. If `result` in `review.md` is already `pass` wh
 
 After step 4, go to "A check fails" for each open blocking finding. A blocking finding is a spec mismatch, a correctness bug, a security problem, or a contract mismatch. A non-blocking finding (design or test coverage) does not stop the task. If you fix it, follow "An edit after the last review".
 
-When all six steps pass, run `bash "$scripts/review-check.sh" gate "$task_dir"`. It recounts the findings. It needs a pass on every `## Evidence` line, 0 blocking findings, undo steps under `## Decisions`, and `task.html`. Act on its exit code:
+When all six steps pass, run `bash "$scripts/review-check.sh" gate "$task_dir"`. It recounts the findings. It needs a pass on every `## Evidence` line, 0 blocking findings, and undo steps under `## Decisions`. It also needs the Develop details section of step 6 in `task.html`. Act on its exit code:
 
 - 0: it set `result` to `pass` in `review.md`. Write a `step` line in `run-log.md`. Then go to "Ship stop". It builds the page again, so the page shows the result.
 - 1: a condition failed, and stderr names it. Go to "A check fails".

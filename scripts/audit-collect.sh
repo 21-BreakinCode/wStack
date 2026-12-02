@@ -4,10 +4,11 @@
 # Prints one JSON object: state, head, since, since_known, new_commits, base_moved, conflicts, review_decision,
 # collected_at, comments, checks. collected_at is the UTC time before the first gh call. review_decision is the
 # reviewDecision of the pull request, or "" when the repository has no review rule.
-# new_commits holds only commits after since. comments holds only comments newer than audited_at in task.md,
-# else newer than the commit time of since. A run that pushes nothing keeps since, so audited_at stops old comments
-# from coming back. since_known is false when since or the head is not in the local repository: then every commit
-# counts as new, and every comment too unless audited_at is set. comments leaves out the comments of the gh login
+# new_commits holds only commits after since. comments holds only comments at or after audited_at in task.md,
+# else at or after the commit time of since. A comment in the same second as the cutoff shows again, never lost.
+# A run that pushes nothing keeps since, so audited_at stops old comments from coming back. since_known is false
+# when since or the head is not in the local repository: then every commit counts as new, and every comment too
+# unless audited_at is set. comments leaves out the comments of the gh login
 # (the user's own posted replies) and pending reviews (no submittedAt).
 # Every gh call only reads. The gh binary is ${WSTACK_GH:-gh}.
 # Exit 0 done, 1 bad input, 2 gh failed.
@@ -74,7 +75,7 @@ jq -n --slurpfile pr "$tmp/pr.json" --slurpfile inline "$tmp/inline.json" --slur
   --slurpfile ahead "$tmp/ahead" --arg since "$since" --argjson since_known "$since_known" --argjson since_time "$since_time" \
   --arg collected_at "$collected_at" --arg login "$login" '
   $pr[0] as $p
-  | def newer: fromdateiso8601 > $since_time;
+  | def newer: fromdateiso8601 >= $since_time;
   {state: $p.state, head: $p.headRefOid, since: $since, since_known: $since_known,
    new_commits: $commits[0],
    base_moved: (($ahead[0] // 0) > 0),

@@ -77,8 +77,27 @@ assert "task.md goal line is the idea" 'grep -qxF "Goal: 修 login 逾時!" "${i
 assert "task.md goal line keeps special chars literal" 'grep -qxF "Goal: $nasty_idea" "${nasty_folder%/work}/task.md"'
 assert "task.md goal line is the first idea line" 'grep -qxF "Goal: line one" "${multi_folder%/work}/task.md"'
 assert "no idea: task.md goal line points at spec.md" 'grep -qxF "Goal: see work/spec.md." "${plain_folder%/work}/task.md" && grep -qxF "Goal: see work/spec.md." "${empty_folder%/work}/task.md"'
+odd_home="$work_dir/home & a|b"
+odd_folder="$(HOME="$odd_home" bash "$script" --vault "$vault" --tasks-dir Workflow/Tasks --slug odd-home --date 2026-11-18 | tail -n 1)"
+odd_page="$odd_home/.wstack/pages/2026-11-18-odd-home/task.html"
+assert "a HOME with & and | stays literal in the page key and the page link of task.md" '[ "$(fm_get "${odd_folder%/work}/task.md" page)" = "$odd_page" ] && grep -qxF "[Task page](file://$odd_page)" "${odd_folder%/work}/task.md" && [ "$(fm_get "${odd_folder%/work}/task.md" status)" = drafting ]'
 assert "no idea: Goal empty" '! grep -q "Rough idea" "$plain_folder/spec.md" && [ "$(sed -n "/^## Goal$/,/^## Scope$/p" "$plain_folder/spec.md" | wc -l | tr -d " ")" = "3" ]'
 assert "empty idea equals no idea" 'diff <(sed "/^created_at:/d;/^task_id:/d" "$plain_folder/spec.md") <(sed "/^created_at:/d;/^task_id:/d" "$empty_folder/spec.md") >/dev/null'
+
+# after the approval, task-goal-set.sh replaces the rough idea in task.md with the first Goal sentence of spec.md
+goal_set="$repo_root/scripts/task-goal-set.sh"
+goal_folder="$(bash "$script" --vault "$vault" --tasks-dir Workflow/Tasks --slug goal-set --date 2026-11-18 --idea 'rough launch idea' | tail -n 1)"
+approved_goal='Fix the login timeout & keep a|b \1 literal, e.g. for SSO.'
+APPROVED="$approved_goal" awk '/^Rough idea from launch: / { $0 = ENVIRON["APPROVED"] " Then log each retry." } { print }' "$goal_folder/spec.md" > "$work_dir/goal-spec.md"
+mv "$work_dir/goal-spec.md" "$goal_folder/spec.md"
+goal_rc=0; bash "$goal_set" "$goal_folder" || goal_rc=$?
+assert "task-goal-set writes the first Goal sentence into the Goal line of task.md" '[ "$goal_rc" = 0 ] && grep -qxF "Goal: $approved_goal" "${goal_folder%/work}/task.md" && ! grep -q "rough launch idea" "${goal_folder%/work}/task.md" && [ "$(fm_get "${goal_folder%/work}/task.md" status)" = drafting ]'
+cp "${plain_folder%/work}/task.md" "$work_dir/plain-task.md"
+goal_rc=0; bash "$goal_set" "$plain_folder" 2>/dev/null || goal_rc=$?
+assert "task-goal-set with no Goal sentence exits 1 and leaves task.md as it is" '[ "$goal_rc" = 1 ] && cmp -s "$work_dir/plain-task.md" "${plain_folder%/work}/task.md"'
+old_task="$work_dir/old-task"; mkdir -p "$old_task"; cp "$goal_folder/spec.md" "$old_task/"
+goal_rc=0; bash "$goal_set" "$old_task" || goal_rc=$?
+assert "task-goal-set on an old task with no task.md exits 0 and writes nothing" '[ "$goal_rc" = 0 ] && [ ! -e "$old_task/task.md" ]'
 
 # the slug is no longer an agent name: a live herdr agent of the same name does not take it
 mkdir -p "$work_dir/bin"

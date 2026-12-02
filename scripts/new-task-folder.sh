@@ -65,9 +65,13 @@ for name in spec run-log review report; do
       -e "s|{{mobile}}|$mobile|g" -e "s|{{created_at}}|$created_at|g" \
       "$templates_dir/$name.md" >"$work_folder/$name.md"
 done
+# page holds HOME, which can hold "|" or "&", so it goes through ENVIRON, not a sed replacement.
 sed -e "s|{{task_id}}|$task_id|g" -e "s|{{status}}|drafting|g" -e "s|{{work_type}}|$work_type|g" -e "s|{{repo}}|$repo|g" \
-    -e "s|{{page}}|$page|g" "$templates_dir/task.md" \
-  | GOAL="${idea%%$'\n'*}" awk '/^Goal: / && ENVIRON["GOAL"] != "" { $0 = "Goal: " ENVIRON["GOAL"] } { print }' >"$folder/task.md"
+    "$templates_dir/task.md" \
+  | GOAL="${idea%%$'\n'*}" PAGE="$page" awk '
+    { line = ""; rest = $0; while ((at = index(rest, "{{page}}"))) { line = line substr(rest, 1, at - 1) ENVIRON["PAGE"]; rest = substr(rest, at + 8) }; $0 = line rest }
+    /^Goal: / && ENVIRON["GOAL"] != "" { $0 = "Goal: " ENVIRON["GOAL"] }
+    { print }' >"$folder/task.md"
 if [ -n "$idea" ]; then
   # ENVIRON keeps backslashes and & literal, unlike sed replacement or awk -v
   IDEA_TEXT="${idea//$'\n'/ }" awk '{ print } /^## Goal$/ && !done { print ""; print "Rough idea from launch: " ENVIRON["IDEA_TEXT"]; done = 1 }' \

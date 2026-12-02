@@ -65,7 +65,8 @@ assert "unknown since: every comment counts" '[ "$(jq ".comments | length" <<<"$
 
 write_task_md 7 "$shipped_sha" "$other_sha" 2026-11-28T12:00:00Z
 out="$(collect audited-same-head "$other_sha")"
-assert "audited earlier at the same head: comments before audited_at are not new" '[ "$(jq -c "[.comments[].id]" <<<"$out")" = "[\"IC_after_audit\"]" ]'
+assert "audited earlier at the same head: comments before audited_at are not new" '[ "$(jq -c "[.comments[].id]" <<<"$out")" = "[203,\"IC_after_audit\"]" ]'
+assert "a comment in the same second as audited_at shows again" '[ "$(jq -c "[.comments[] | select(.id == 203) | .line]" <<<"$out")" = "[6]" ]'
 write_task_md 7 "$shipped_sha" "$other_sha" "yesterday"
 status=0; collect audited-same-head "$other_sha" >/dev/null 2>&1 || status=$?
 assert "audited_at that is not a UTC time: exit 1" '[ "$status" -eq 1 ]'
