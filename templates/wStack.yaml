@@ -4,14 +4,14 @@
 # (for example Asia/Tokyo).
 #
 # device: laptop | mobile.  (Default: laptop)
-#      - mobile turns on Remote Control and publishes the spec, review, and decision pages as artifacts.
-# dev_mode: work | quiet (Default: work Mon-Fri 9:00-18:30, else quiet.)
-#      - quiet holds each step that other people can see (push, pull request, deploy, upload).
-#      - The task then ends with a green stack run and the review page.
+#      - mobile prints a phone link for the task page.
+# dev_mode: to_remote | only_local (Default: to_remote Mon-Fri 9:00-18:30, else only_local.)
+#      - only_local holds each step that other people can see (push, pull request, deploy, upload).
+#      - The task then ends with a green stack run and the Develop details section of the task page.
 # decision: interact | sleep. (Default: sleep 23:00-9:00, else interact.)
-#      - sleep lets wStack answer its own questions and list each answer on the review page.
-#      - interact puts the questions on a local page with diagrams. You answer there, press Reply, and paste the reply into the chat.
+#      - sleep lets wStack answer its own questions and list each answer in the Decisions section of the task page.
+#      - interact puts the questions in the active section of the task page. You answer there, press Reply, and paste the reply into the chat.
 
 # device: laptop
-# dev_mode: work
+# dev_mode: to_remote
 # decision: interact

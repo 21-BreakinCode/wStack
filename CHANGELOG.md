@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.1 - 2026-12-02
+
+- **fix:** The settings template that `/wstack:init-service` writes now describes 0.17.0. `mobile` prints a phone link for the task page. `dev_mode` takes `to_remote` or `only_local`. `decision` names the Decisions section and the active section of the task page.
+
 ## 0.17.0 - 2026-12-02
 
 - **feat:** A task has one page, `$HOME/.wstack/pages/<task_id>/task.html`, with a sticky navbar: Design, Develop details, Review points, Decisions. It replaces `spec.html`, `review.html`, and `decision-<n>.html`. Every stage writes its section.
