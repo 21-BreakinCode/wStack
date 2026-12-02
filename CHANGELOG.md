@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.2 - 2026-12-02
+
+- **fix:** `/wstack:audit-review` names each reply draft by the GitHub id of its comment, `audit-reply-<comment id>.md`. Before, the name was the place of the comment in the run, so a later run showed an older draft for another comment. If you pick Reply on a comment that had no draft, the audit writes the draft first.
+
 ## 0.17.1 - 2026-12-02
 
 - **fix:** The settings template that `/wstack:init-service` writes now describes 0.17.0. `mobile` prints a phone link for the task page. `dev_mode` takes `to_remote` or `only_local`. `decision` names the Decisions section and the active section of the task page.
