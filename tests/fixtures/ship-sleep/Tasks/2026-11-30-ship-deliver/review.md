@@ -1,5 +1,5 @@
 ---
-task_id: 2026-11-30-ship-merge
+task_id: 2026-11-30-ship-deliver
 result: pass
 blocking_findings: 0
 non_blocking_findings: 0

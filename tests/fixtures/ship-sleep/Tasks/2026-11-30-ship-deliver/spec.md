@@ -1,11 +1,11 @@
 ---
-task_id: 2026-11-30-ship-merge
+task_id: 2026-11-30-ship-deliver
 work_type: code
 repo: acme/demo-api
 mobile: false
 status: verifying
 workspace_cwd:
-task_branch: wstack/ship-merge
+task_branch: wstack/ship-deliver
 session_ids: []
 approved_at: 2026-11-30T15:10:00Z
 retro_read:
