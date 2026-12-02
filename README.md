@@ -128,6 +128,12 @@ claude plugin marketplace add cathrynlavery/diagram-design
 claude plugin install diagram-design@diagram-design
 ```
 
+The `wstack-settings` plugin shows the `device`, `dev_mode`, and `decision` values of the project above the prompt. Press a value to write its other choice to `wStack.yaml`. `(auto)` marks a value that comes from the time default. `/wstack-set <key> default` brings the time default back. The plugin is optional. To install it:
+
+```
+claude plugin install wstack-settings@wstack
+```
+
 `/wstack:start-task` checks the base tools first. To run the same check yourself from a clone of this repository, run:
 
 ```
