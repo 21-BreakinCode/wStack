@@ -138,6 +138,10 @@ for hand_line in 'dev_mode: only_local  # my note' 'dev_mode: "only_local"' 'dev
   (source "$repo_root/scripts/lib/settings.sh"; settings_set "$work_dir/hand.yaml" dev_mode to_remote)
   assert "set: replaces the hand line '$hand_line'" '[ "$(source "$repo_root/scripts/lib/settings.sh"; settings_raw_value "$work_dir/hand.yaml" dev_mode)" = to_remote ] && [ "$(grep -c "^dev_mode:" "$work_dir/hand.yaml")" = 1 ] && grep -qx "# dev_mode: only_local" "$work_dir/hand.yaml"'
 done
+# Before 0.18.0, set could append a second key line. set drops the later ones, so default still brings the time default back.
+printf 'dev_mode: only_local  # my note\ndev_mode: to_remote\n' >"$work_dir/twice.yaml"
+(source "$repo_root/scripts/lib/settings.sh"; settings_set "$work_dir/twice.yaml" dev_mode default)
+assert "set default: drops a second key line" '[ -z "$(source "$repo_root/scripts/lib/settings.sh"; settings_raw_value "$work_dir/twice.yaml" dev_mode)" ] && [ "$(grep -c "^dev_mode:" "$work_dir/twice.yaml")" = 0 ]'
 rc=0; (cd "$no_repo" && bash "$repo_root/scripts/wstack-mode.sh" set device mobile 2>/dev/null) || rc=$?
 assert "set: no file exits 1" '[ "$rc" = 1 ]'
 assert "guard: set from Claude asks" '[ "$(guard_decision "$plain_repo" Bash "bash /p/scripts/wstack-mode.sh set dev_mode to_remote")" = ask ]'

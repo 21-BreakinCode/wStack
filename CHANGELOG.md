@@ -6,7 +6,7 @@
 - **fix:** A press on a key in the band above the prompt now sticks. It always writes the other value to `wStack.yaml`. Before, a press on `dev_mode` sent the old names `work` and `quiet`, which `wstack-mode.sh set` refuses. A press on a value from the file went back to the time default, so the band showed `(auto)` again.
 - **fix:** The band shows `(auto)` only for a time default. A `dev_mode` with an old name in the file shows without `(auto)`, and a press writes the new name. An invalid value shows `(invalid)`.
 - **fix:** A press writes the other value of what the band shows. A hand edit of `wStack.yaml` or a new time default after the draw does not change that.
-- **fix:** `wstack-mode.sh set` replaces the line that wStack reads. Before, a hand-written line with a comment, quotes, no space after the colon, or an invalid value stayed in place. The command then added a second line that wStack never read, so the value did not change.
+- **fix:** `wstack-mode.sh set` replaces the line that wStack reads. Before, a hand-written line with a comment, quotes, no space after the colon, or an invalid value stayed in place. The command then added a second line that wStack never read, so the value did not change. Now the command also removes such a second line.
 
 ## 0.17.3 - 2026-12-02
 

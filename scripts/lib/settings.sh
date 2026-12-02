@@ -85,7 +85,7 @@ project_setting_with_source() {
 
 # settings_set <file> <key> <value> sets one key. The value "default" comments the key out, so its default applies.
 # It replaces the line that settings_raw_value reads (the first one that starts with "<key>:"), else the first "# <key>: <word>"
-# line (never a help line), else appends one. Fails on an unknown key or value.
+# line (never a help line), else appends one. It drops each later "<key>:" line. Fails on an unknown key or value.
 settings_set() {
   local file="$1" key="$2" value="$3" new_line temp_file
   case "$key:$value" in
@@ -103,6 +103,7 @@ settings_set() {
       next
     }
     FNR == (read_line ? read_line : template_line) { print new_line; done = 1; next }
+    done && index($0, key ":") == 1 { next }  # a later key line is never read, and it would come back after a default
     { print }
     END { if (!done) print new_line }' "$file" "$file" >"$temp_file" && mv "$temp_file" "$file"
 }
