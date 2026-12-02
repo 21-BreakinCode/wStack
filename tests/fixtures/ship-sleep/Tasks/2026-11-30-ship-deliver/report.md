@@ -1,5 +1,5 @@
 ---
-task_id: 2026-11-30-ship-merge
+task_id: 2026-11-30-ship-deliver
 delivered_at:
 targets: [{"target":"open a pull request","url":"https://github.com/acme/demo-api/pull/7","undo":"gh pr close 7"}]
 held: []

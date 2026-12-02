@@ -19,8 +19,8 @@ source "$script_dir/lib/frontmatter.sh"
 source "$script_dir/lib/settings.sh"
 source "$script_dir/lib/task-dir.sh"
 fail() { echo "launch-task: $1" >&2; exit "${2:-1}"; }
-cancel_and_fail() {  # <message> <exit code>
-  fm_set "$task_dir/spec.md" status cancelled
+cancel_and_fail() {  # <message> <exit code>: frontmatter-set.sh also mirrors the status into task.md
+  bash "$script_dir/frontmatter-set.sh" "$task_dir/spec.md" status cancelled
   fail "$1" "$2"
 }
 

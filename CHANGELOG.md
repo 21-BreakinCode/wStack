@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.17.3 - 2026-12-02
+
+- **fix:** `/wstack:audit-review` reads `blocking_findings` in `review.md` before the push and before the merge ask. A blocking finding from an earlier run now stops both, as a new one does. The audit lists it as a mismatch with the pick `fix code to design`, so a fix and its review can clear it.
+- **fix:** `/wstack:audit-review` shows a comment from the same second as the last collect again. Before, such a comment never came back.
+- **fix:** The Review points section of the task page keeps the labels Alignment, Mismatches, Comments, and Checks. `audit.md` now starts with a short `## Review points` summary.
+- **fix:** After you approve the spec, the goal line of `task.md` holds the first sentence of the approved Goal. Before, it kept the rough idea from the launch. The new script `scripts/task-goal-set.sh` writes the line.
+- **fix:** A launch that fails with exit 6 or 7 now also sets `task.md` to `cancelled`. Before, `task.md` stayed at `drafting`.
+- **fix:** At the end of Deliver, the task page is built again. It shows the current status, and the ship ask is gone for the status `in-review` or `delivered`.
+- **fix:** The review gate needs the Develop details section in `task.html`. The page of the spec step alone no longer passes.
+- **fix:** A page build with no ask file keeps the open interact question on the page. An answered question file is renamed `ask-<n>.done.md`.
+- **fix:** `/wstack:start-task` and `/wstack:audit-review` compare real paths. A session in a subfolder of the worktree, or under a symlink, no longer leaves and enters the worktree again.
+- **fix:** A `HOME` that holds `|` or `&` no longer breaks the page link in `task.md`.
+- **docs:** The spec says that the audit drops the comments of your own gh login. Deliver says where the pull request number comes from. The retro file heading `## RD answers` is now `## Task answers`, and the docs say "task session" in place of "RD". The ship-stop eval and a contract eval grader use the 0.17 words.
+
 ## 0.17.2 - 2026-12-02
 
 - **fix:** `/wstack:audit-review` names each reply draft by the GitHub id of its comment, `audit-reply-<comment id>.md`. Before, the name was the place of the comment in the run, so a later run showed an older draft for another comment. If you pick Reply on a comment that had no draft, the audit writes the draft first.

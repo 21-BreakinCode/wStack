@@ -25,13 +25,13 @@ In this file `$vault` is the vault path, `$tasks_dir` is the tasks folder, `$tod
 1. Set `$week` to `date -j -f %Y-%m-%d "$today" +%G-W%V`. Set `$retro_dir` to `$vault/$(dirname "$tasks_dir")/Retros`. Run `mkdir -p "$retro_dir"`. Set `$retro_name` to `$week`. If `$retro_dir/$retro_name.md` exists, write `$week-2` instead, then `$week-3`, and so on, until the file does not exist. A second retro in the same week must never replace the first.
 2. Set `$data` to `mktemp "${TMPDIR:-/tmp}/retro-data.XXXXXX"`. Run `bash "$scripts/collect-week.sh" --vault "$vault" --tasks-dir "$tasks_dir" --today "$today" > "$data"`. If it fails, print its stderr and stop.
 3. If `jq length "$data"` is `0`, tell the user that there is no task to read. Skip step 4. In step 5, write `Tasks read: 0 finished, 0 open, on <today>.` and use `No proposals.` as the analyst reply. Set `$proposals` to `No proposals.` The retro goes on, because the contract drift part needs no task folder.
-4. Dispatch the agent `wstack:retro-analyst`. In the prompt, give the path `$data` and the count of tasks. Its reply is a list of proposal blocks `P1`, `P2`, and so on, or `No proposals.` It can end with a `## Questions` block. Keep the proposal blocks as `$proposals`. Keep the `## Questions` block as `$questions`. Keep the `## Fact candidates` block as `$candidates`. If the reply has none, `$candidates` is empty. Then run "Ask the RDs" below. If the reply has no `## Questions` block, it does nothing.
+4. Dispatch the agent `wstack:retro-analyst`. In the prompt, give the path `$data` and the count of tasks. Its reply is a list of proposal blocks `P1`, `P2`, and so on, or `No proposals.` It can end with a `## Questions` block. Keep the proposal blocks as `$proposals`. Keep the `## Questions` block as `$questions`. Keep the `## Fact candidates` block as `$candidates`. If the reply has none, `$candidates` is empty. Then run "Ask the task sessions" below. If the reply has no `## Questions` block, it does nothing.
 
-## Ask the RDs
+## Ask the task sessions
 
 This part never stops the retro. It runs after step 4 and before step 5. If `$questions` has no `### Q<n> <task id>` entry, go on to step 5 with no answers. Otherwise do the rest.
 
-Set `$answers` to `mktemp "${TMPDIR:-/tmp}/retro-answers.XXXXXX"`. Read it, then write it with the Write tool. Never write the text of an RD reply with a Bash heredoc. Each `### Q<n> <task id>` entry can hold several `- Question:` lines. For each task id in `$questions`, do R1 to R5 once, with all the entries of that task in one prompt.
+Set `$answers` to `mktemp "${TMPDIR:-/tmp}/retro-answers.XXXXXX"`. Read it, then write it with the Write tool. Never write the text of a task reply with a Bash heredoc. Each `### Q<n> <task id>` entry can hold several `- Question:` lines. For each task id in `$questions`, do R1 to R5 once, with all the entries of that task in one prompt.
 
 R1. Read `session_ids` and `workspace_cwd` from `spec.md` in the `folder` of that task in `$data`. Take the last id in `session_ids`. Run `source "$scripts/lib/transcripts.sh"; session_id_ok "<id>"; transcript_main_files "<id>"`. If the id is not valid or no transcript is found, the answer is `not reachable: no transcript`. Go on to the next task.
 R2. Set `$fork_dir` to `workspace_cwd`. If `workspace_cwd` is empty, use the current folder. If `$fork_dir` does not exist, run `mkdir -p "$fork_dir"` and note that this step created it. The spike showed that a resume works from a folder that was created again empty.
@@ -46,11 +46,11 @@ R4. Run the fork with the Bash tool timeout set to `600000` (10 minutes). Do not
    If the call fails, the answer is the first line of its stderr, and it is an error line. If the call times out, the answer is `not reachable: timeout`. If it exits with empty stderr and no output, the answer is `not reachable: no output`. Go on.
 R5. If R2 created `$fork_dir`, run `rmdir "$fork_dir"`. Remove the prompt file. Go on to the next task.
 
-Write one entry per `### Q<n> <task id>` to `$answers`, in the shape of `## RD answers` in step 5. If at least one fork reply exists (an error line does not count), dispatch `wstack:retro-analyst` a second time. Give it the path `$data`, the path `$answers`, and the proposals of the first run. It revises the proposals with the answers, and it asks no new question. Its reply replaces `$proposals`. If it holds a `## Fact candidates` block, that block replaces `$candidates`.
+Write one entry per `### Q<n> <task id>` to `$answers`, in the shape of `## Task answers` in step 5. If at least one fork reply exists (an error line does not count), dispatch `wstack:retro-analyst` a second time. Give it the path `$data`, the path `$answers`, and the proposals of the first run. It revises the proposals with the answers, and it asks no new question. Its reply replaces `$proposals`. If it holds a `## Fact candidates` block, that block replaces `$candidates`.
 
 ## Save the retro file
 
-5. Write `$retro_dir/$retro_name.md` with this shape. Paste `$proposals` under `## Proposals` as it is. If `$answers` has entries, paste them under `## RD answers`. With no entry, leave out `## RD answers`. Quote the whole reply with `>` on every line, so that a `##` heading in a reply cannot split the file.
+5. Write `$retro_dir/$retro_name.md` with this shape. Paste `$proposals` under `## Proposals` as it is. If `$answers` has entries, paste them under `## Task answers`. With no entry, leave out `## Task answers`. Quote the whole reply with `>` on every line, so that a `##` heading in a reply cannot split the file.
 
 ```
 # Retro <week>
@@ -61,7 +61,7 @@ Tasks read: <finished count> finished, <open count> open, on <today>.
 
 <proposals>
 
-## RD answers
+## Task answers
 
 <answers, only when there are any>
 
@@ -70,7 +70,7 @@ Tasks read: <finished count> finished, <open count> open, on <today>.
 None yet.
 ```
 
-Each entry under `## RD answers` has this shape.
+Each entry under `## Task answers` has this shape.
 
 ```
 ### Q<n> <task id>

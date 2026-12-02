@@ -216,7 +216,7 @@ The task root holds `task.md`, the one note that the user opens. Every other tas
     audit.md      /wstack:audit-review: alignment, mismatches, comments, and checks of the last run
 ```
 
-- `scripts/new-task-folder.sh` creates `task.md` and `work/`. It writes the first line of the idea as the goal line of `task.md`.
+- `scripts/new-task-folder.sh` creates `task.md` and `work/`. It writes the first line of the idea as the goal line of `task.md`. After the approval, `scripts/task-goal-set.sh` writes the first sentence of the approved `## Goal` there.
 - `scripts/lib/task-dir.sh` maps the two folders. `work_dir_of <task root>` prints `work/`. `task_root_of <task folder>` prints the task root.
 - A task root with no `work/` holds every task file at its top level. Both helpers then print that one folder. If Deliver opens a pull request for such a task, Deliver adds `task.md` to it.
 - `status` stays in `spec.md` as the source of truth. `scripts/frontmatter-set.sh` copies each status change into `task.md`.
@@ -472,9 +472,9 @@ ASSUME: the user can resume a task in a new session. To do this, the user runs `
 The user runs `/wstack:audit-review [task]` after Deliver, often days later, in a fresh session. A run reads only files and the output of `scripts/audit-collect.sh`, never an earlier chat.
 
 - With no task, it lists the `in-review` tasks. It enters the task worktree, unless the session already runs there.
-- `audit-collect.sh` reads `pr` and `audited_head`, else `shipped_head`, from `task.md`. It prints the pull request state and head, the new commits, and whether the base moved or conflicts exist. It also prints the review decision, the new comments since `audited_at`, the CI checks, and `collected_at`. Every gh call only reads.
-- The reviewer agent in audit mode compares the code at the head with the design. Each mismatch gets the picks "fix code to design" and "update design to code". Each comment gets the suggested action fix, reply, or skip. The run writes `work/audit.md`, which is the Review points section of the page.
-- A fix runs the tests that cover it, then the reviewer, then rebuilds the page. The audit asks before the push and before each posted reply. Sleep mode and quiet mode prepare the fixes and the reply drafts, and stop before anything leaves the Mac.
+- `audit-collect.sh` reads `pr` and `audited_head`, else `shipped_head`, from `task.md`. It prints the pull request state and head, the new commits, and whether the base moved or conflicts exist. It also prints the review decision, the new comments from `audited_at` on, the CI checks, and `collected_at`. It drops the comments of the user's own gh login, so a reply that the audit posted does not come back as a new comment. Every gh call only reads.
+- The reviewer agent in audit mode compares the code at the head with the design. Each mismatch gets the picks "fix code to design" and "update design to code". Each comment gets the suggested action fix, reply, or skip. The run writes `work/audit.md`, which is the Review points section of the page. Its first heading is a `## Review points` summary, so the labels of the other sections stay on the page.
+- A fix runs the tests that cover it, then the reviewer, then rebuilds the page. The audit asks before the push and before each posted reply. A blocking finding in `review.md`, also one from an earlier run, stops the push and the merge ask. The audit lists each one as a mismatch, so a fix and its review can clear it. Sleep mode and quiet mode prepare the fixes and the reply drafts, and stop before anything leaves the Mac.
 - If every pick was sent, the run writes `audited_head` and `audited_at` (the value of `collected_at`) into `task.md`. If a pick waits, both keys stay, so the next run collects the same comments again.
 - All green: the pull request is open with no conflict, every check passed, and no review decision is `CHANGES_REQUESTED`. Also, no item waits, and the local branch has no commit that the pull request lacks. Then the audit asks "Merge now?". On yes, it runs `gh pr merge <n> --merge` and deletes the R2 evidence (section 12.5).
 - A merge sets `delivered`. A pull request closed without a merge sets `cancelled`.
@@ -620,10 +620,10 @@ Each task has one HTML page, `~/.wstack/pages/<task_id>/task.html`. Each stage b
 ```
 
 - Design is always on the page. It holds the spec and, while Confirmation runs, the ask "Approve this spec?".
-- Develop details shows once `review.md` has a result or a finding. It holds these parts in order: the Result callout with the verdict, Findings, the choices and undo steps, Evidence, the Diagram, and the Guided diff. Findings list the blocking ones first. Evidence has one item per check, with its evidence link and pass or fail. The Diagram is an architecture delta, or a sequence or flowchart. The Guided diff groups the changes by purpose, each with a one-line reason. For blog posts and videos, the last part is a before-and-after view. While Verify waits, it ends with the ship ask "Ship this task?" (Deliver, Fix first, Hold).
+- Develop details shows once `review.md` has a result or a finding. It holds these parts in order: the Result callout with the verdict, Findings, the choices and undo steps, Evidence, the Diagram, and the Guided diff. Findings list the blocking ones first. Evidence has one item per check, with its evidence link and pass or fail. The Diagram is an architecture delta, or a sequence or flowchart. The Guided diff groups the changes by purpose, each with a one-line reason. For blog posts and videos, the last part is a before-and-after view. While Verify waits, it ends with the ship ask "Ship this task?" (Deliver, Fix first, Hold). For the status `in-review` or `delivered`, the page leaves the ship ask out. Deliver builds the page again after it sets the status.
 - Review points shows once `audit.md` exists. It holds the alignment result, the mismatches, the review comments, and the CI checks, with one pick per mismatch and per comment.
 - Decisions shows once `sleep-decisions.md` has a row. It is one table with the columns Topic, Decision, Options with pros and cons, and Impact scope, high impact first.
-- The active section is the section of the current stage. Only the active section holds an ask. In interact mode, a decision question goes into the active section.
+- The active section is the section of the current stage. Only the active section holds an ask. In interact mode, a decision question goes into the active section. It is the file `work/ask-<n>.md`, and an answered one becomes `ask-<n>.done.md`. A build with no ask file shows the newest open `ask-<n>.md`.
 - The questions "Approve this spec?" and "Ship this task?" end with a version tag. So a Reply to an older page gives `none`.
 
 ### 10.4 Build method
@@ -734,7 +734,7 @@ If an upload fails, the agent keeps the R2 copy and writes the failure in `revie
 - Exit notes: each task writes `retro-note.md` in its task folder at exit. The analyst reads it.
 - Project facts: `<app_name>.facts.md` sits next to the contract. It has `## Facts` and `## Not facts`. The analyst proposes fact candidates from `## Fact candidates` of the notes. The user answers each one, and `scripts/facts-add.sh` writes the answer under the contract lock. The `contract-reader` agent returns the `## Facts` lines as `### Project facts`. Confirmation copies them into `contract-brief.md`, and the spec follows them.
 - Transcript stats: `collect-week.sh` adds `transcript_stats` for each task with `session_ids`. The analyst compares the note and the run log with the counts, and finds `top_bash` commands that repeat across tasks.
-- Targeted reopen: where the evidence raises a question, the analyst writes it in a `## Questions` block. The retro asks a read-only fork of the last RD session (`--resume <id> --fork-session --tools Read,Grep,Glob --strict-mcp-config --no-session-persistence`). The fork leaves the original session as it was. The answers go under `## RD answers` in the retro file, and the analyst revises the proposals with them. A failed fork writes its error as the answer, and the retro goes on.
+- Targeted reopen: where the evidence raises a question, the analyst writes it in a `## Questions` block. The retro asks a read-only fork of the last task session (`--resume <id> --fork-session --tools Read,Grep,Glob --strict-mcp-config --no-session-persistence`). The fork leaves the original session as it was. The answers go under `## Task answers` in the retro file, and the analyst revises the proposals with them. A failed fork writes its error as the answer, and the retro goes on.
 
 The name is `retro`, not `review`, because "review" already means the final review inside Verify.
 

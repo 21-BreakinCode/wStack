@@ -113,7 +113,7 @@ If the user asks for changes in the chat, go back to step 4, then run steps 5 to
 10. List the tools the verification plan needs from this set: `web`, `diagram`, `video`, `webp`, `terminal`, `r2`. If the list is not empty, run `bash "$scripts/preflight.sh" plan <needs>`.
     - Exit 0: go on.
     - Exit 1: write a `stop` line in `run-log.md`. Append a stop item with `"stage":"confirmation"` and the reason `tools missing: <tools>`, as "Stop items" in `SKILL.md` says. Set `status` to `waiting-user`. Print the install lines. Ask the user to install the tools. When the user answers, run the same check again. Repeat until it exits 0.
-11. Set `status` to `executing`. Then read `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/execute.md` and follow it.
+11. Run `bash "$scripts/task-goal-set.sh" "$task_dir"`. It writes the first sentence of `## Goal` in `spec.md` into the goal line of `task.md`, in place of the rough idea from the launch. If it exits non-zero, write a `step` line in `run-log.md` with its stderr text, and go on. Set `status` to `executing`. Then read `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/execute.md` and follow it.
 
 ## After a stop
 

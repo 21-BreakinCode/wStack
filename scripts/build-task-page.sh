@@ -4,6 +4,8 @@
 # Sections in order, each under a "## <label>" marker panel: Design (always), Develop details (review.md has a result
 # or a finding), Review points (audit.md exists), Decisions (sleep-decisions.md has a row). The active section is
 # always shown and is the only one with an ask. --ask appends that am ask panel at the end of the active section.
+# With no --ask, the newest open <task-dir>/ask-<n>.md is the ask. An answered one is renamed ask-<n>.done.md.
+# Develop details ends with the ship ask, unless the spec status is in-review or delivered (Deliver is done).
 # Exit 0 built and fits at 375 px, 1 broken diagram or page too wide, 2 infrastructure failure.
 # A diagram that cannot render because of the network or the browser (render-excalidraw exit 2)
 # becomes "Diagram not rendered: <reason>" in the page and a warning. The build still succeeds.
@@ -33,6 +35,10 @@ done
 [ -n "$work_dir" ] && [ -n "$page_out" ] || fail "$usage"
 case "$active" in design|develop|review) ;; *) fail "$usage" ;; esac
 [ -z "$ask_file" ] || [ -f "$ask_file" ] || fail "no ask draft: $ask_file"
+if [ -z "$ask_file" ]; then
+  open_ask="$(ls "$task_dir" | grep -E '^ask-[0-9]+\.md$' | sort -t- -k2 -n | tail -n 1)" || open_ask=""
+  [ -z "$open_ask" ] || ask_file="$task_dir/$open_ask"
+fi
 mkdir -p "$work_dir" "$(dirname "$page_out")"
 review_file="$task_dir/review.md" audit_file="$task_dir/audit.md" sleep_file="$task_dir/sleep-decisions.md"
 
@@ -98,7 +104,13 @@ draft="$work_dir/task-draft.md"
     bash "$script_dir/page-head.sh" review "$task_dir" | as_section "Develop details"
     echo
     body_of "$review_file" "Choices and undo" | sed "s/^## Guided diff\$/## $fifth_heading/"
-    if [ "$active" = develop ]; then echo; bash "$script_dir/page-head.sh" ship "$task_dir"; ask_panel; fi
+    if [ "$active" = develop ]; then
+      case "$(fm_get "$task_dir/spec.md" status)" in
+        in-review|delivered) ;;
+        *) echo; bash "$script_dir/page-head.sh" ship "$task_dir" ;;
+      esac
+      ask_panel
+    fi
   fi
   if $review_shown; then
     echo

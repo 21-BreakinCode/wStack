@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Usage: page-head.sh task|spec|review|ship <task_dir> | page-head.sh question spec|ship <task_dir> | page-head.sh retro <retro_md>
+# Usage: page-head.sh task|goal|spec|review|ship <task_dir> | page-head.sh question spec|ship <task_dir> | page-head.sh retro <retro_md>
 # Prints a part of the task page as am Markdown: task prints the am frontmatter (title <task_id>) and a status callout.
+# goal prints the first sentence of "## Goal" in spec.md (the callout of the spec panel), or nothing.
 # spec, review, and ship print one panel each, without a frontmatter, for build-task-page.sh.
 # The title and the ask questions are the strings that reply-pick.sh reads. Do not reword them.
 # The approval and ship questions end with a version tag "(v<6 hex>)" from the files that the ask approves (see version_tag).
@@ -15,7 +16,7 @@ source "$script_dir/lib/frontmatter.sh"
 target_table="$script_dir/../skills/deliver-task/SKILL.md"
 fail() { echo "page-head: $1" >&2; exit 2; }
 
-usage="usage: page-head.sh task|spec|review|ship <task_dir>, page-head.sh question spec|ship <task_dir>, or page-head.sh retro <retro_md>"
+usage="usage: page-head.sh task|goal|spec|review|ship <task_dir>, page-head.sh question spec|ship <task_dir>, or page-head.sh retro <retro_md>"
 if [ "$#" -eq 3 ] && [ "$1" = question ]; then
   subcommand="question $2" task_dir="$3"
 elif [ "$#" -eq 2 ]; then
@@ -103,21 +104,26 @@ This page holds every step of the task. Only the current step asks you a questio
 EOF
 }
 
+goal_sentence() {  # the first sentence of "## Goal" in spec.md, or nothing
+  [ -f "$spec_file" ] || fail "no spec.md in task dir: $task_dir"
+  # shortcut: the first sentence ends at the first ". " that is not after "e.g.", "i.e.", or "vs.", so another
+  # abbreviation, such as "Dr. Smith", cuts early. Upgrade if a real spec shows it.
+  section_lines "$spec_file" Goal | head -n 1 | awk '{
+    for (start = 1; match(substr($0, start), /\. /); start += RSTART + 1) {
+      sentence = substr($0, 1, start + RSTART - 1)
+      if (sentence !~ /(e\.g|i\.e|vs)\.$/) { print sentence; exit }
+    }
+    print
+  }'
+}
+
 spec_head() {
   [ -f "$spec_file" ] || fail "no spec.md in task dir: $task_dir"
   local task_id goal branch question
   task_id="$(fm_get "$spec_file" task_id)"
   branch="$(fm_get "$spec_file" task_branch)"
   question="$(approve_question)"
-  # shortcut: the first sentence ends at the first ". " that is not after "e.g.", "i.e.", or "vs.", so another
-  # abbreviation, such as "Dr. Smith", cuts early. Upgrade if a real spec shows it.
-  goal="$(section_lines "$spec_file" Goal | head -n 1 | awk '{
-    for (start = 1; match(substr($0, start), /\. /); start += RSTART + 1) {
-      sentence = substr($0, 1, start + RSTART - 1)
-      if (sentence !~ /(e\.g|i\.e|vs)\.$/) { print sentence; exit }
-    }
-    print
-  }')"
+  goal="$(goal_sentence)"
   [ -n "$goal" ] || goal="No goal written yet"
   cat <<EOF
 ## Approve the spec
@@ -277,6 +283,7 @@ retro_panel() {
 
 case "$subcommand" in
   task) task_head ;;
+  goal) goal_sentence ;;
   spec) spec_head ;;
   review) review_head ;;
   ship) ship_panel ;;

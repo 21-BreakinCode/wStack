@@ -19,7 +19,7 @@ make_review() {
     printf '## Findings\n%s\n\n## Decisions\n%s\n\n## Evidence\n%s\n\n## Diagram\n' "$1" "$2" "$3"
   } > "$review"
 }
-make_page() { mkdir -p "$HOME/.wstack/pages/$task_id"; : > "$HOME/.wstack/pages/$task_id/task.html"; }
+make_page() { mkdir -p "$HOME/.wstack/pages/$task_id"; printf '<h2 id="design">Design</h2>\n<h2 id="develop-details">Develop details</h2>\n' > "$HOME/.wstack/pages/$task_id/task.html"; }
 good_decisions='- Undo: git revert the commit.'
 good_evidence=$'- check one → check-1.log → pass\n- check two → check-2.webp → pass → https://ev.example.com/evidence/x/check-2.webp'
 no_findings='No findings.'
@@ -82,6 +82,9 @@ make_review "$no_findings" "" "$good_evidence"; make_page
 gate_fails "no undo steps" "Decisions"
 make_review "$no_findings" "$good_decisions" "$good_evidence"; rm -f "$HOME/.wstack/pages/$task_id/task.html"
 gate_fails "no task.html" "task.html"
+make_review "$no_findings" "$good_decisions" "$good_evidence"; make_page
+printf '<nav><a href="#design">Design</a><a href="#develop-details">Develop</a></nav>\n<h2 id="design">Design</h2>\n' > "$HOME/.wstack/pages/$task_id/task.html"
+gate_fails "task.html from Confirmation only, with no develop-details section id" "no Develop details section"
 make_review $'### F1 design blocking:yes\n- Where: a.sh:1' "$good_decisions" "$good_evidence"; make_page
 gate_fails "a blocking value that disagrees with the kind" "F1"
 

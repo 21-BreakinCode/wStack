@@ -15,7 +15,7 @@ The dispatch prompt gives you a JSON file. It holds one object per task: `task_i
 
 `transcript_stats` is `null` or an object. The object has these fields. `tool_calls` is a map by tool name. `tool_errors` counts failed tool results. `top_bash` is a list of `{command, count}`. The other fields are `sessions`, `found`, `compactions`, `user_turns`, `started_at`, `ended_at`, and `subagent_tool_calls`.
 
-For a task with `has_retro_note` true, also read `<folder>/retro-note.md`. The RD wrote it at exit. It has the headings `## Slow or repeated steps`, `## Would script`, `## Spec gaps`, `## Tool and guard friction`, `## Surprises`, and `## Fact candidates`.
+For a task with `has_retro_note` true, also read `<folder>/retro-note.md`. The task session wrote it at exit. It has the headings `## Slow or repeated steps`, `## Would script`, `## Spec gaps`, `## Tool and guard friction`, `## Surprises`, and `## Fact candidates`.
 
 `state` is `finished` or `open`. `age_days` is the days since the task folder date. `facts_file` is the path of the facts file of the contract, or `null`. If the file exists, read it. Read `## Fact candidates` of each note. Propose a fact candidate only for a task with a non-null `facts_file`. Never repeat a line under `## Facts` or `## Not facts` of that file. Open tasks are context only, for example to name a stuck task. A proposal needs at least one finished task as evidence.
 
@@ -51,17 +51,17 @@ Rules:
 
 ## Questions
 
-If the evidence leaves a gap that the RD can fill, ask a question. Write the block after the proposals. Write at most one question group per task. Number the entries `Q1`, `Q2`, and so on.
+If the evidence leaves a gap that the task session can fill, ask a question. Write the block after the proposals. Write at most one question group per task. Number the entries `Q1`, `Q2`, and so on.
 
 ```
 ## Questions
 
 ### Q1 <task id>
 - Evidence: <what in the note, log, or stats raised it, with a number>
-- Question: <one specific question for that RD>
+- Question: <one specific question for that task session>
 ```
 
-One entry can hold several `- Question:` lines. Questions for the same task go to that RD in one prompt. A task with an empty `session_ids` gets no question. If you have no question, write no `## Questions` block. A week with `No proposals.` can still have a `## Questions` block.
+One entry can hold several `- Question:` lines. Questions for the same task go to that task session in one prompt. A task with an empty `session_ids` gets no question. If you have no question, write no `## Questions` block. A week with `No proposals.` can still have a `## Questions` block.
 
 ## Fact candidates
 
@@ -80,7 +80,7 @@ If you have no candidate, write no `## Fact candidates` block.
 
 ## Second run
 
-The dispatch prompt can also give a file of RD answers. Then revise the proposals with the answers. Keep the rules above. Write no `## Questions` block. The prompt also gives the proposals of the first run. If the note, the log, or an RD answer disagrees with `transcript_stats`, trust the stats and name the mismatch.
+The dispatch prompt can also give a file of task answers. Then revise the proposals with the answers. Keep the rules above. Write no `## Questions` block. The prompt also gives the proposals of the first run. If the note, the log, or a task answer disagrees with `transcript_stats`, trust the stats and name the mismatch.
 
 ## Reply
 
