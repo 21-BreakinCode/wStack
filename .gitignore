@@ -3,3 +3,4 @@ evals/results/
 tests/tmp/
 /handover
 __pycache__/
+mods/*/.claude-plugin/types/
