@@ -106,6 +106,15 @@ env_wins_line="$(cd "$worktree" && WSTACK_VAULT_PATH="$vault" WSTACK_TASKS_DIR=T
 assert "status task: WSTACK_VAULT_PATH wins over the plugin option" '[ "$env_wins_line" = "task: 2026-12-01-alpha" ]'
 no_vault_line="$(cd "$worktree" && env -u WSTACK_VAULT_PATH -u CLAUDE_PLUGIN_OPTION_VAULT_PATH CLAUDE_CODE_SESSION_ID="$alpha_session" bash "$repo_root/scripts/wstack-mode.sh" status | grep '^task: ' || true)"
 assert "status task: no vault prints none" '[ "$no_vault_line" = "task: none" ]'
+write_spec "$vault/Tasks/2026-12-03-epsilon/work" 2026-12-03-epsilon executing code "" half-launched "$alpha_session-x"
+assert "status task: a task_branch with an empty workspace_cwd claims no folder" '[ "$(task_line "$no_repo" "$other_session")" = "task: none" ]'
+assert "status task: an empty field prints nothing on stderr" '[ -z "$(cd "$no_repo" && WSTACK_VAULT_PATH="$vault" WSTACK_TASKS_DIR=Tasks bash "$repo_root/scripts/wstack-mode.sh" status 2>&1 >/dev/null)" ]'
+zeta_session=66666666-6666-4666-8666-666666666666
+write_spec "$vault/Workflow/Tasks/2026-12-03-zeta/work" 2026-12-03-zeta executing thinking "$no_repo" "" "$zeta_session"
+default_dir_line="$(cd "$no_repo" && env -u WSTACK_TASKS_DIR -u CLAUDE_PLUGIN_OPTION_TASKS_DIR WSTACK_VAULT_PATH="$vault" CLAUDE_CODE_SESSION_ID="$zeta_session" bash "$repo_root/scripts/wstack-mode.sh" status | grep '^task: ' || true)"
+assert "status task: the tasks folder defaults to Workflow/Tasks" '[ "$default_dir_line" = "task: 2026-12-03-zeta" ]'
+missing_vault_line="$(cd "$no_repo" && WSTACK_VAULT_PATH="$work_dir/missing vault" CLAUDE_CODE_SESSION_ID="$zeta_session" bash "$repo_root/scripts/wstack-mode.sh" status | grep '^task: ' || true)"
+assert "status task: a vault path that does not exist prints none" '[ "$missing_vault_line" = "task: none" ]'
 
 # The guard reads the step's project and guards the file like a mode file.
 guard_decision() {  # <cwd> <tool> <command> [<file_path>]
