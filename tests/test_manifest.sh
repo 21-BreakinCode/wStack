@@ -7,9 +7,9 @@ market_json="$repo_root/.claude-plugin/marketplace.json"
 
 assert "plugin name" '[ "$(jq -r .name "$plugin_json")" = "wstack" ]'
 assert "display name" '[ "$(jq -r .displayName "$plugin_json")" = "wStack" ]'
-assert "version is 0.19.0 in both" '[ "$(jq -r .version "$plugin_json")" = "0.19.0" ] && [ "$(jq -r ".plugins[0].version" "$market_json")" = "0.19.0" ]'
-mod_json="$repo_root/mods/wstack-settings/.claude-plugin/plugin.json"
-assert "settings mod is listed with its own version" '[ "$(jq -r ".plugins[1] | .name + \" \" + .source + \" \" + .version" "$market_json")" = "wstack-settings ./mods/wstack-settings $(jq -r .version "$mod_json")" ]'
+assert "version is 0.20.0 in both" '[ "$(jq -r .version "$plugin_json")" = "0.20.0" ] && [ "$(jq -r ".plugins[0].version" "$market_json")" = "0.20.0" ]'
+assert "the marketplace lists one plugin" '[ "$(jq ".plugins | length" "$market_json")" = 1 ]'
+assert "the settings band is a module of the wstack plugin" '[ "$(jq -c .modules "$repo_root/hooks/hooks.json")" = "[\"./register.tsx\"]" ] && [ "$(jq -r .types "$plugin_json")" = "./types/index.d.ts" ]'
 assert "dependency" '[ "$(jq -r ".dependencies[0]" "$plugin_json")" = "answer-me-with-html@answer-me-with-html" ]'
 assert "cross-marketplace allowlist" '[ "$(jq -c .allowCrossMarketplaceDependenciesOn "$market_json")" = "[\"answer-me-with-html\"]" ]'
 assert "plugin source" '[ "$(jq -r ".plugins[0].source" "$market_json")" = "./" ]'
