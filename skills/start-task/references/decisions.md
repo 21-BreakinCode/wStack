@@ -26,7 +26,7 @@ Do not ask. Answer the question yourself:
 
 Questions go into the active section of the task page. The user answers on the page, presses Reply, and pastes the reply into the chat. Nothing runs while the task waits. Set `$pages` to `$HOME/.wstack/pages/<task_id>`. `<n>` is 1 for the first question file of the task, then 2, 3, and so on. Set `$active` from the stage that asks: `confirmation` gives `design`, and `execute` and `verify` give `develop`. The page anchor of `design` is `#design`, and the anchor of `develop` is `#develop-details`.
 
-1. Write an am ask panel to `$task_dir/ask-<n>.md`. Follow `${CLAUDE_PLUGIN_ROOT}/templates/page-guide.md` for it (rules 1, 2, 3, 8, and 9).
+1. Write an ask panel to `$task_dir/ask-<n>.md`. Follow `${CLAUDE_PLUGIN_ROOT}/templates/page-guide.md` for it (rules 1, 2, 3, 8, and 9).
 2. Put each question that is open now in this one file, in its own `## <short topic>` section with one `ask` block under the heading. The renderer refuses an `ask` block outside a `##` section. Write 2 to 6 options. Mark the option you recommend with `*` and each other option with `-`:
 
    ````

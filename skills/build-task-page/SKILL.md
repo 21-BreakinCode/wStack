@@ -12,12 +12,12 @@ Set `$work_dir` to `/tmp/wstack-evidence/<task_id>/page/`. Run `mkdir -p "$work_
 
 ## Steps
 
-1. For `--active develop`, check that `review.md` has these five headings in this order: `## Findings`, `## Decisions`, `## Evidence`, `## Diagram`, `## Guided diff`. For a blog or video task, the fifth heading is `## Before and after`. Keep the line `<!-- wstack:diagram -->` under `## Diagram`. Follow `${CLAUDE_PLUGIN_ROOT}/templates/page-guide.md` for the draft (rules 1 to 9, and the task row of its page shapes).
+1. For `--active develop`, check that `review.md` has these five headings in this order: `## Findings`, `## Decisions`, `## Evidence`, `## Diagram`, `## Guided diff`. For a blog or video task, the fifth heading is `## Before and after`. Keep the line `<!-- wstack:diagram -->` under `## Diagram`. Follow `${CLAUDE_PLUGIN_ROOT}/templates/page-guide.md` for the draft (rules 1 to 10, and the task row of its page shapes).
 2. For `--active develop`, write `diagram.excalidraw` into `$task_dir`. The file is Excalidraw JSON with an `elements` array. Pick the diagram by what changed.
    - Structure changed: draw an architecture delta. Show the parts before and after the change.
    - Logic changed and structure did not: draw a sequence or a flowchart.
    - Keep the labels short. The page shows the diagram at phone width.
-3. Build the page. To put a question in the active section, write it as an am ask panel into a file, and add `--ask <file>`.
+3. Build the page. To put a question in the active section, write it as an ask panel into a file, and add `--ask <file>`.
 
    ```bash
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/build-task-page.sh" --task-dir "$task_dir" --work-dir "$work_dir" --page "$HOME/.wstack/pages/<task_id>/task.html" --active "$active"

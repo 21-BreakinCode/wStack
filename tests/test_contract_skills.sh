@@ -246,16 +246,16 @@ assert "init-service report has a Contract: line" 'has "$init_report_part" "Cont
 # Contract diagrams: build path
 draw_skill="$repo_root/skills/draw-contract/SKILL.md"
 reviewer_agent="$repo_root/agents/reviewer.md"
-for needle in 'diagram-design:diagram-design' 'faithful' 'contract-open.sh' '--contract' 'contract-render.sh' 'keep the default style'; do
+for needle in 'page-format.md' 'render-page.sh' 'flow LR' 'contract-open.sh' '--contract' 'contract-render.sh'; do
   assert "draw-contract names $needle" 'grep -qF -- "$needle" "$draw_skill"'
 done
-assert "draw-contract allows the dependency merge" 'grep -qF "the zone around the parts" "$draw_skill" && grep -qF "same dependency" "$draw_skill"'
+assert "draw-contract allows the dependency merge" 'grep -qF "one node for those parts" "$draw_skill" && grep -qF "same dependency" "$draw_skill"'
 assert "draw-contract allows the caller merge" 'grep -qF "the count" "$draw_skill" && grep -qF "same part" "$draw_skill" && grep -qF "three or more callers" "$draw_skill" && grep -qF "In a \`flow\`:" "$draw_skill"'
 assert "draw-contract draws a sibling layer beside the nested layers" 'grep -qF "sibling: true" "$draw_skill" && grep -qF "never as a ring around them" "$draw_skill"'
 assert "execute fills diagrams.flow and architecture" 'has "$(cat "$execute")" "diagrams.flow" && has "$(cat "$execute")" "architecture"'
 assert "reviewer judges diagrams.flow" 'grep -qF "diagrams.flow" "$reviewer_agent"'
 assert "reviewer checks every network peer in depends_on" 'grep -qF "network peer" "$reviewer_agent"'
-for needle in 'http.server' 'file://' 'data-id'; do
+for needle in 'http.server' 'file://' 'data-key'; do
   assert "draw-contract browser note names $needle" 'grep -qF -- "$needle" "$draw_skill"'
 done
 assert "verify names diagrams" 'grep -qF "diagrams" "$verify"'

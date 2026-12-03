@@ -1,6 +1,6 @@
 ---
 name: phone-link
-description: Print a phone link for a wStack page, served by answer-me-with-html over Tailscale.
+description: Print a phone link for a wStack page, served by the wStack page server over Tailscale.
 disable-model-invocation: true
 ---
 
@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Usage: `/wstack:phone-link [page]`.
 
-The command gives a link that opens a wStack page on your phone. With no page, it takes the newest page under `~/.wstack/pages/`. The script copies the page into the pages folder of answer-me-with-html. The `am serve --tailscale` server on the Mac serves the copy to devices on your tailnet. The script never starts the server.
+The command gives a link that opens a wStack page on your phone. With no page, it takes the newest page under `~/.wstack/pages/`. The script copies the page into `~/.wstack/serve/pages/`. The wStack page server (`page.mjs serve --tailscale`) on the Mac serves the copy to devices on your tailnet. The script never starts the server.
 
 ## Steps
 

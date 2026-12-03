@@ -1,9 +1,8 @@
 {
   "name": "wstack",
   "displayName": "wStack",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "description": "A task workflow for Claude Code: confirm the spec, execute, verify with evidence, and deliver.",
-  "dependencies": ["answer-me-with-html@answer-me-with-html"],
   "types": "./types/index.d.ts",
   "userConfig": {
     "vault_path": {

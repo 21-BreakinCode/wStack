@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.21.0 - 2026-12-03
+
+- **breaking:** wStack needs no other plugin. Its own renderer in `scripts/page/` builds every page: the task page, the asks, the retro page, the stack report, the notes, and the contract deep dives. It needs Node.js 20 or later. The renderer is inspired by answer-me-with-html, and its code comes from answer-me-with-html 0.6.4 under the MIT license. `scripts/page/README.md` lists what came from where.
+- **breaking:** The phone link uses the wStack page server. `/wstack:phone-link` copies the page into `~/.wstack/serve/pages/`. If no server runs, it prints `node "<plugin>/scripts/page/page.mjs" serve --tailscale ...`. A running `am serve` no longer counts. Stop it, and start the wStack page server. The secret file `~/.wstack/am-serve-secret` stays the same.
+- **change:** `/wstack:draw-contract` draws a deep dive as a page with the `flow`, `sequence`, `state`, or `tree` component. It no longer uses the diagram-design plugin, so a task never skips a deep dive for a missing plugin.
+- **feat:** The guided diff on the task page shows the real hunks of each changed file, with the changed words marked. A `diff view=inline` block shows a prose change as one row for each changed line. `templates/page-format.md` holds the draft syntax for every page.
+- **change:** `scripts/preflight.sh base` no longer looks for the answer-me-with-html plugin. It asks for Node.js 20 or later.
+
 ## 0.20.0 - 2026-12-03
 
 - **breaking:** The settings band above the prompt is now part of the `wstack` plugin. One install gives you the workflow and the band. The marketplace no longer lists `wstack-settings`. If you installed it, run `claude plugin uninstall wstack-settings@wstack`, so only one band and one `/wstack-set` remain.

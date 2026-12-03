@@ -5,7 +5,6 @@ allowed_tools: [Skill, Bash, Read, Write, Edit, Glob, Grep, Agent]
 env:
   EVAL_WSTACK_VAULT_PATH: ./world/vault
   EVAL_WSTACK_TASKS_DIR: Tasks
-  EVAL_WSTACK_AMJS: __AMJS__
 ---
 
 Do these steps in order.

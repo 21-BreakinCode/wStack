@@ -29,7 +29,7 @@ wStack accepts the folder trust prompt for the worktree that it creates from you
 
 To resume an open task, run `/wstack:start-task` with no arguments. It lists the open tasks and asks which one to resume.
 
-Add `--mobile` to the idea to get a phone link for the task page `task.html`. `device: mobile` in `wStack.yaml` does the same. The link opens the page on your phone through `am serve --tailscale` of answer-me-with-html on the Mac. Tailscale must run on the Mac and on the phone. wStack never starts the server. If no server runs, the task tells you the start command once and goes on.
+Add `--mobile` to the idea to get a phone link for the task page `task.html`. `device: mobile` in `wStack.yaml` does the same. The link opens the page on your phone through the wStack page server (`page.mjs serve --tailscale`) on the Mac. Tailscale must run on the Mac and on the phone. wStack never starts the server. If no server runs, the task tells you the start command once and goes on.
 
 ## Commands
 
@@ -41,12 +41,12 @@ User commands:
 - `/wstack:build-stack [--depth N] [--down] [--forget] [--uninstall-hooks]`: plan, approve, render, and start a local Docker stack of the current service and its contract neighbors. It asks you to approve each branch tree, the substitution table, and the pre-push hook. `--down` stops the stack. `--forget` removes its state. `--uninstall-hooks` removes the pre-push hook.
 - `/wstack:run-stack [--feature <file>] [--scenario <name>]`: run the cross-service scenarios against the stack. It prints the path of the report. A run of every scenario that passes writes the pass stamp. If an app changed since the build, it builds the stack again. If the stack is not up or a tree record is missing, it tells you to run `/wstack:build-stack`.
 - `/wstack:mode away on|off`, `quiet on|off`, `status`, `report`, `personal add <path>`: turn away mode and quiet mode on or off, show them, list the held steps, or add a personal repository. See "Away and quiet modes".
-- `/wstack:phone-link [page]`: print a phone link for a wStack page. With no page, it takes the newest page under `~/.wstack/pages/`. If `am serve` does not run, it prints the command that starts it.
+- `/wstack:phone-link [page]`: print a phone link for a wStack page. With no page, it takes the newest page under `~/.wstack/pages/`. If the page server does not run, it prints the command that starts it.
 - `/wstack:pause-work`: pause the work of any session. It writes a job folder that any agent can continue. Then it asks each background agent of the session for a checkpoint and stops the agents, shells, and processes of the session. Run it before you close the computer.
 - `/wstack:continue-work`: continue from the newest job folder or old pause note of the current folder. For a task, it prints `cd "<workspace_cwd>" && claude "/wstack:start-task --task <task_id>"`, so the task resumes in its own folder with its configuration values.
 - `/wstack:init-org`: scaffold the handover initiation file for an org. Run it once per org.
 - `/wstack:open-contract [<service>] [--note]`: open the HTML page of a service contract in the browser. With no service name, it opens the contract of the current repository. With `--note`, it opens the vault note in Obsidian. It renders the page again first when the page is missing or older than the contract. If no contract matches, it lists the rendered contracts. A session can also run it when you ask to see a contract.
-- `/wstack:draw-contract [<service>] [<what to draw>]`: draw a deep dive of a service contract with the diagram-design plugin. `<what to draw>` is `flow`, `sequence:<id>`, `states:<id>`, or `architecture`. With no value, it draws `flow`. The deep dive is an HTML file in the `diagrams/` folder next to the contract. The contract page links it. If the contract changed that part of the `diagrams` block after the drawing, the page marks the deep dive stale. If you ask to draw a contract, a session can also run it.
+- `/wstack:draw-contract [<service>] [<what to draw>]`: draw a deep dive of a service contract with the wStack page renderer. `<what to draw>` is `flow`, `sequence:<id>`, `states:<id>`, or `architecture`. With no value, it draws `flow`. The deep dive is an HTML file in the `diagrams/` folder next to the contract. The contract page links it. If the contract changed that part of the `diagrams` block after the drawing, the page marks the deep dive stale. If you ask to draw a contract, a session can also run it.
 - `/wstack:init-service`: set up a repository for handovers. Run it once per repository. `/wstack:init-service <repo-path> ...` sets up each repository you name, from any folder. `/wstack:init-service --check` reports the state of every mapped repository and changes nothing.
 - `/wstack:create-handover`: create a handover document from the current conversation.
 - `/wstack:wrap-up-handovers`: wrap up all active handovers in the vault.
@@ -107,26 +107,14 @@ To ask why a service is the way it is, ask in any session. Claude sends the ques
 
 ## Install
 
-wStack needs the `answer-me-with-html` plugin. If it is not installed, add its marketplace first:
-
-```
-claude plugin marketplace add QingYunA/answer-me-with-html
-claude plugin install answer-me-with-html@answer-me-with-html
-```
-
-The GitHub repository 21-BreakinCode/wStack is private. If you have no GitHub access yet, run `gh auth login` first. Then add wStack:
+wStack needs no other plugin. Its pages need Node.js 20 or later. The GitHub repository 21-BreakinCode/wStack is private. If you have no GitHub access yet, run `gh auth login` first. Then add wStack:
 
 ```
 claude plugin marketplace add 21-BreakinCode/wStack
 claude plugin install wstack@wstack
 ```
 
-Deep dives need the diagram-design plugin. wStack works without it. In that case, a task skips the deep dives and writes one line in `run-log.md`. To install it:
-
-```
-claude plugin marketplace add cathrynlavery/diagram-design
-claude plugin install diagram-design@diagram-design
-```
+wStack renders its pages with its own renderer in `scripts/page/`: the task page, the asks, the retro page, the stack report, the notes, and the contract deep dives. The renderer is inspired by [answer-me-with-html](https://github.com/QingYunA/answer-me-with-html), and its code comes from answer-me-with-html 0.6.4 under the MIT license. `scripts/page/README.md` lists what came from where.
 
 A band above the prompt shows the `device`, `dev_mode`, and `decision` values of the project. Press a value to write its other choice to `wStack.yaml`. `(auto)` marks a value that comes from the time default. `/wstack-set <key> default` brings the time default back. The band also shows `task: <task_id>`, the open wStack task of the session, or `task: none`. It finds the task by the session id in any folder, or by the worktree that wStack made for the task. The band is part of the `wstack` plugin, so it shows in every project while `wstack` is on. If you installed the old `wstack-settings` plugin, uninstall it:
 
@@ -199,8 +187,7 @@ Do these steps once, in this order. Cloudflare steps are only needed if you want
 5. Connect the custom domain to the bucket. Do this after step 4.
 6. Check your company policy for evidence from work repositories. List those repositories in `local_evidence_only_repos`.
 7. Update gh to v2.99.0 or later (`brew upgrade gh`).
-8. Install `answer-me-with-html` (see Install).
-9. Install wStack and fill in the configuration values.
+8. Install wStack and fill in the configuration values.
 
 ## Layout
 

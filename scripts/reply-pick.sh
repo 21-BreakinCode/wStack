@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: reply-pick.sh <reply_file> <page_title> <question>
-# Reads one answer from a pasted am Reply. Prints each picked label on its own line, or "none".
+# Reads one answer from a pasted page Reply. Prints each picked label on its own line, or "none".
 # "none" also covers: another page, an unknown question, an untouched ask, and text quoted in Comments.
 # Trailing spaces, CRLF line ends, and blank lines before the title are ignored.
 # If two asks hold the same question, only the first is read.

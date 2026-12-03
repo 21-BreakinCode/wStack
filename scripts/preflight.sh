@@ -64,18 +64,11 @@ check_yq() {
 check_base() {
   check git 'git --version' '' 'xcode-select --install'
   check gh 'gh --version' 2.99.0 'brew upgrade gh'
-  check node 'node --version' '' 'mise use -g node@26'
+  check node 'node --version' 20.0.0 'mise use -g node@26'  # scripts/page/page.mjs needs Node.js 20 or later
   check jq 'jq --version' '' 'brew install jq'
   check_yq
   check claude 'claude --version' 2.1.51 'claude update'
   check_playwright_cli  # every spec render checks the page width with it
-  local plugin_install='claude plugin marketplace add QingYunA/answer-me-with-html && claude plugin install answer-me-with-html@answer-me-with-html'
-  local plugin_list=""
-  command -v claude >/dev/null 2>&1 && plugin_list="$(claude plugin list 2>/dev/null || true)"
-  case "$plugin_list" in
-    *answer-me-with-html*) echo "OK answer-me-with-html plugin" ;;
-    *) missing 'answer-me-with-html plugin' "$plugin_install" ;;
-  esac
 }
 
 check_video() {

@@ -27,11 +27,6 @@ label="[vault:secret/worker-a#token]"
 
 work_dir="$(mktemp -d)"
 work_dir="$(cd "$work_dir" && pwd -P)"
-# render-page.sh finds am.mjs through the plugin list of the real HOME, so find it before HOME changes
-if [ -z "${WSTACK_AMJS:-}" ]; then
-  amjs_dir="$(claude plugin list --json 2>/dev/null | jq -r '[.[] | select(.id == "answer-me-with-html@answer-me-with-html" and .enabled == true)] | first | .installPath // empty' 2>/dev/null || true)"
-  [ -z "$amjs_dir" ] || export WSTACK_AMJS="$amjs_dir/answer-me-with-html/scripts/am.mjs"
-fi
 export DOCKER_CONFIG="${DOCKER_CONFIG:-$HOME/.docker}"
 export HOME="$work_dir/home"
 leftovers() {

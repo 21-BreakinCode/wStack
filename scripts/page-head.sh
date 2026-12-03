@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Usage: page-head.sh task|goal|spec|review|ship <task_dir> | page-head.sh question spec|ship <task_dir> | page-head.sh retro <retro_md>
-# Prints a part of the task page as am Markdown: task prints the am frontmatter (title <task_id>) and a status callout.
+# Prints a part of the task page as page draft Markdown: task prints the draft frontmatter (title <task_id>) and a status callout.
 # goal prints the first sentence of "## Goal" in spec.md (the callout of the spec panel), or nothing.
 # spec, review, and ship print one panel each, without a frontmatter, for build-task-page.sh.
 # The title and the ask questions are the strings that reply-pick.sh reads. Do not reword them.
 # The approval and ship questions end with a version tag "(v<6 hex>)" from the files that the ask approves (see version_tag).
-# am restores a pick by page path and question text, so a new tag keeps a rebuilt page from showing the last round's pick.
+# The page restores a pick by page path and question text, so a new tag keeps a rebuilt page from showing the last round's pick.
 # question prints the current question for reply-pick.sh. A Reply to an older version of the page then gives none.
 # retro prints the "## Apply proposals" panel for the "### P<n> <title>" headings of the retro note, and nothing for 0 proposals.
 # Exit 0 with the Markdown on stdout. Exit 2 on a bad call, a missing spec.md or review.md, or a failed hash.

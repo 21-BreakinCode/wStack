@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Usage: reply-comments.sh <reply_file>
-# Prints each entry under "## Comments" and "## Remarks" of a saved am Reply that no other file in its folder holds.
-# am restores old panel comments from browser storage, so every later Reply repeats them. An entry that an earlier
+# Prints each entry under "## Comments" and "## Remarks" of a saved page Reply that no other file in its folder holds.
+# The page restores old panel comments from browser storage, so every later Reply repeats them. An entry that an earlier
 # saved Reply of the task already holds is stale, and Claude does not ask it back again.
 # An entry is its "- " line and the indented lines under it. Trailing spaces and CRLF line ends are ignored.
 # Prints nothing when the Reply has no new entry. Exit 0 on any reply text. Exit 2 on a bad call.

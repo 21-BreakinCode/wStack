@@ -81,9 +81,11 @@ done
 install_missing=0
 while IFS= read -r install_line; do
   grep -qF -- "$install_line" "$repo_root/scripts/preflight.sh" || { echo "    not in preflight.sh: $install_line"; install_missing=1; }
-done < <(grep -E '^(brew |npm i |mise |xcode-select|claude update|claude plugin (marketplace add QingYunA|install answer-me)|playwright-cli install-browser|cf auth login)' "$readme" || true)
+done < <(grep -E '^(brew |npm i |mise |xcode-select|claude update|playwright-cli install-browser|cf auth login)' "$readme" || true)
 assert "README install lines all appear in preflight.sh" '[ "$install_missing" -eq 0 ]'
 assert "README has install lines to check" 'grep -qE "^brew " "$readme"'
+assert "README installs no plugin but wstack and credits answer-me-with-html" \
+  '[ "$(grep -cE "^claude plugin install " "$readme")" = "1" ] && grep -qF "claude plugin install wstack@wstack" "$readme" && grep -qF "inspired by [answer-me-with-html]" "$readme"'
 # one task page: no shipped text names the removed pages or a merge in Deliver (templates/wStack.yaml is the user's to edit)
 assert "README, spec, skills, agents, and evals name no review page, spec.html, review.html, or a merge in Deliver" \
   '! grep -rnE "review page|review\.html|spec\.html|a merge included" "$readme" "$repo_root/docs/spec.md" "$repo_root/skills" "$repo_root/agents" "$repo_root/evals"'

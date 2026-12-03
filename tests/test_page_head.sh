@@ -6,7 +6,6 @@ work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
 head_script="$repo_root/scripts/page-head.sh"
 render="$repo_root/scripts/render-page.sh"
-export AM_HOME="$work_dir/am-home"
 
 new_task() {  # <name>: a copy of the fixture task folder
   cp -R "$repo_root/tests/fixtures/page-head" "$work_dir/$1"
@@ -16,8 +15,8 @@ render_head() {  # <name> <draft body file>: render; set render_exit
   bash "$render" "$2" "$work_dir/$1.html" >/dev/null 2>&1 || render_exit=$?
 }
 can_render=0
-if command -v playwright-cli >/dev/null 2>&1 && claude plugin list --json 2>/dev/null | grep -q answer-me-with-html; then can_render=1; fi
-[ "$can_render" -eq 1 ] || echo "SKIP render cases: answer-me-with-html or playwright-cli missing"
+if command -v playwright-cli >/dev/null 2>&1 && command -v node >/dev/null 2>&1; then can_render=1; fi
+[ "$can_render" -eq 1 ] || echo "SKIP render cases: playwright-cli or node missing"
 render_ok() {  # <label> <name> <markdown file>: the page renders and fits at 375 px
   [ "$can_render" -eq 1 ] || return 0
   render_head "$2" "$3"

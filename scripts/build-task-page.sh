@@ -3,7 +3,7 @@
 # Builds the one task page at <page> from the files in <task-dir> (the work/ folder). Working files go in <work-dir>. Neither goes in the vault.
 # Sections in order, each under a "## <label>" marker panel: Design (always), Develop details (review.md has a result
 # or a finding), Review points (audit.md exists), Decisions (sleep-decisions.md has a row). The active section is
-# always shown and is the only one with an ask. --ask appends that am ask panel at the end of the active section.
+# always shown and is the only one with an ask. --ask appends that ask panel at the end of the active section.
 # With no --ask, the newest open <task-dir>/ask-<n>.md is the ask. An answered one is renamed ask-<n>.done.md.
 # Develop details ends with the ship ask, unless the spec status is in-review or delivered (Deliver is done).
 # Exit 0 built and fits at 375 px, 1 broken diagram or page too wide, 2 infrastructure failure.
@@ -147,8 +147,8 @@ bash "$script_dir/render-page.sh" "$draft" "$page" || render_exit=$?
 # 1 means too wide before the navbar. The navbar CSS can still change that, so only a render failure stops here.
 [ "$render_exit" -ne 2 ] || exit 2
 
-# answer-me-with-html has no sticky top navbar (decision S7). Add ids to the marker headings, a nav, and the CSS.
-# No script: am pages carry a hash-based Content-Security-Policy that blocks an injected script.
+# The page renderer has no sticky top navbar (decision S7). Add ids to the marker headings, a nav, and the CSS.
+# No script: the pages carry a hash-based Content-Security-Policy that blocks an injected script.
 nav_file="$work_dir/nav.html"
 sed_ids=()
 {

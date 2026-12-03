@@ -5,9 +5,7 @@ source "$repo_root/tests/_assert.sh"
 work_root="$(mktemp -d)"
 trap 'rm -rf "$work_root"' EXIT
 build="$repo_root/scripts/build-task-page.sh"
-export AM_HOME="$work_root/am-home"
-real_amjs="${WSTACK_AMJS:-}"
-page_home="$work_root/home"  # HOME for page builds. The plugin lookup below needs the real HOME.
+page_home="$work_root/home"  # HOME for page builds
 page_for() { echo "$page_home/.wstack/pages/$1/task.html"; }  # <case name>
 
 make_task() {  # <name> <work type> <review.md: yes|template|no> <with diagram: yes|no>: prints the work/ folder
@@ -31,9 +29,9 @@ in_section() {  # <page> <line> <anchor> <next anchor or "">: the line sits betw
   [ -n "$start" ] && [ "$2" -gt "$start" ] && { [ -z "$4" ] || [ "$2" -lt "$end" ]; }
 }
 
-# fake am.mjs: one <h2> per "## " line and one <p> per other line, so the page keeps the draft order
-fake_amjs="$work_root/fake-am.mjs"
-cat > "$fake_amjs" <<'JS'
+# fake page CLI: one <h2> per "## " line and one <p> per other line, so the page keeps the draft order
+fake_cli="$work_root/fake-page.mjs"
+cat > "$fake_cli" <<'JS'
 import { readFileSync, writeFileSync } from "node:fs";
 const draft = readFileSync(process.argv[3], "utf8");
 const out = process.argv[process.argv.indexOf("-o") + 1];
@@ -42,11 +40,11 @@ const title = (draft.match(/^title: (.*)$/m) || [null, ""])[1];
 const body = draft.split("\n").filter((line) => line.trim()).map((line) => line.startsWith("## ") ? `<h2>${escape(line.slice(3))}</h2>` : `<p>${escape(line)}</p>`).join("\n");
 writeFileSync(out, `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${escape(title)}</title>\n</head>\n<body>\n${body}\n</body></html>\n`);
 JS
-fake_build() {  # <case name> <work dir> <build args...>: build with the fake am.mjs; sets build_exit
+fake_build() {  # <case name> <work dir> <build args...>: build with the fake page CLI; sets build_exit
   local name="$1" work="$2"
   shift 2
   build_exit=0
-  HOME="$page_home" WSTACK_AMJS="$fake_amjs" bash "$build" --task-dir "$work" --work-dir "$work_root/$name/tmp" --page "$(page_for "$name")" "$@" >/dev/null 2>&1 || build_exit=$?
+  HOME="$page_home" WSTACK_PAGE_CLI="$fake_cli" bash "$build" --task-dir "$work" --work-dir "$work_root/$name/tmp" --page "$(page_for "$name")" "$@" >/dev/null 2>&1 || build_exit=$?
 }
 
 # bad calls and a broken diagram need no page
@@ -88,7 +86,7 @@ cat > "$develop/sleep-decisions.md" <<'EOF'
 | Cache time | 60 s | 30 s: fresh. 60 s: cheap | medium: one endpoint, undo by config |
 | Timeout | 10 s | 5 s: fast fail. 10 s: fewer errors | high: every call, undo by config |
 EOF
-develop_output="$(HOME="$page_home" WSTACK_AMJS="$fake_amjs" WSTACK_EXCALIDRAW_BUNDLE_URL="http://127.0.0.1:1/none.js" bash "$build" --task-dir "$develop" --work-dir "$work_root/develop/tmp" --page "$(page_for develop)" --active develop 2>&1)" || true
+develop_output="$(HOME="$page_home" WSTACK_PAGE_CLI="$fake_cli" WSTACK_EXCALIDRAW_BUNDLE_URL="http://127.0.0.1:1/none.js" bash "$build" --task-dir "$develop" --work-dir "$work_root/develop/tmp" --page "$(page_for develop)" --active develop 2>&1)" || true
 page="$(page_for develop)"
 assert "review.md with a result adds Develop details" '[ "$(nav_anchors_of "$page" | tr "\n" " ")" = "design develop-details decisions " ]'
 assert "review.md Decisions heading renamed in the page" 'grep -q "<h2>Choices and undo</h2>" "$page" && [ "$(grep -c "<h2[^>]*>Decisions</h2>" "$page")" -eq 1 ]'
@@ -147,20 +145,16 @@ assert "no --ask: the answered ask-1.done.md is not on the page" '! grep -q "Old
 fake_build asked-explicit "$asked" --active develop --ask "$work_root/ask.md"
 assert "--ask wins over an open ask-<n>.md" 'grep -q "Merge this pull request?" "$(page_for asked-explicit)" && ! grep -q "Which path does the retry take?" "$(page_for asked-explicit)"'
 
-# real am.mjs: the heading ids of the installed am version, the diagram, and the layout at 375 and 1280 px
-if [ -z "$real_amjs" ]; then
-  install_path="$(claude plugin list --json 2>/dev/null | jq -r '[.[] | select(.id == "answer-me-with-html@answer-me-with-html" and .enabled == true)] | first | .installPath // empty' 2>/dev/null || true)"
-  [ -z "$install_path" ] || real_amjs="$install_path/answer-me-with-html/scripts/am.mjs"
-fi
-if ! command -v playwright-cli >/dev/null 2>&1 || [ ! -f "$real_amjs" ]; then
-  echo "SKIP real page cases: playwright-cli or answer-me-with-html not found"
+# the bundled page CLI: the heading ids it makes, the diagram, and the layout at 375 and 1280 px
+if ! command -v playwright-cli >/dev/null 2>&1 || ! command -v node >/dev/null 2>&1; then
+  echo "SKIP real page cases: playwright-cli or node not found"
   finish; exit
 fi
 if ! curl -fs -m 20 -r 0-0 -o /dev/null "https://cdn.jsdelivr.net/npm/@excalidraw/utils@0.1.8/dist/prod/index.js"; then
   echo "SKIP real page cases: cdn.jsdelivr.net not reachable"
   finish; exit
 fi
-export WSTACK_AMJS="$real_amjs" HOME="$page_home"
+export HOME="$page_home"
 
 # Opens a built page at a width and prints the result of a JS function. Test-only server and session.
 page_probe() {  # <page> <width> <js arrow function>

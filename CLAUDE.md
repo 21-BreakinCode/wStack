@@ -19,7 +19,7 @@ Run `bash tests/run-all.sh` once. It runs every `tests/test_*.sh` file at the to
 - For a `claude -p` run, pass plugin config with `--settings '{"pluginConfigs":{"wstack":{"options":{...}}}}'`.
 - `${user_config.*}` and `${CLAUDE_PLUGIN_ROOT}` are replaced in skill text. Skills name bundled files only as `${CLAUDE_PLUGIN_ROOT}/...`.
 - `/start-task` works without the `wstack:` prefix in `claude -p` (decision S10, `bare-works`).
-- `claude -p --plugin-dir .` loads no wStack skill until the `answer-me-with-html` plugin is installed. Claude Code reports a `dependency-unsatisfied` plugin error.
+- `scripts/page/` is the page renderer, copied from answer-me-with-html 0.6.4 (MIT). Keep its `LICENSE` and the `vendor/` licenses. List each change to the copied code in `scripts/page/README.md`.
 
 ## Script rules
 

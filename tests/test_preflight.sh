@@ -21,7 +21,7 @@ fresh_bin() {  # system utilities the script needs, plus stubs for every tool
   make_stub git 'echo "git version 2.50.1"'
   make_stub gh 'echo "gh version 2.104.0 (2026-01-01)"'
   make_stub node 'echo "v26.13.1"'
-  make_stub claude 'if [ "$1" = "plugin" ]; then echo "answer-me-with-html@answer-me-with-html  enabled"; else echo "2.1.327 (Claude Code)"; fi'
+  make_stub claude 'echo "2.1.327 (Claude Code)"'
   make_stub yq 'echo "yq (https://github.com/mikefarah/yq/) version v4.54.3"'
   make_stub playwright-cli 'if [ "$1" = "install-browser" ]; then printf "FFmpeg (playwright ffmpeg v1013)\n  Install location:    %s\n  Download url:        https://example.invalid/x.zip\n" "$FAKE_FFMPEG_DIR"; else echo "0.1.24"; fi'
   make_stub ffmpeg 'if [ "$1" = "-encoders" ]; then echo " V....D libx264"; echo " V....D libx265"; else echo "ffmpeg version 7.1"; fi'
@@ -80,10 +80,14 @@ run_preflight base
 assert "old gh exits 1" '[ "$rc" = "1" ]'
 assert "old gh line" 'echo "$output" | grep -q "^OLD gh 2.98.0 (need 2.99.0): brew upgrade gh"'
 
-fresh_bin; make_stub claude 'if [ "$1" = "plugin" ]; then echo "other-plugin"; else echo "2.1.327 (Claude Code)"; fi'
+fresh_bin; make_stub node 'echo "v18.19.0"'
 run_preflight base
-assert "missing plugin exits 1" '[ "$rc" = "1" ]'
-assert "missing plugin line" 'echo "$output" | grep -q "^MISSING answer-me-with-html plugin: claude plugin marketplace add"'
+assert "node older than 20 exits 1" '[ "$rc" = "1" ]'
+assert "old node line names the page CLI minimum" 'echo "$output" | grep -q "^OLD node 18.19.0 (need 20.0.0): mise use -g node@26"'
+
+fresh_bin
+run_preflight base
+assert "base asks for no plugin" '[ "$rc" = "0" ] && ! echo "$output" | grep -q "plugin"'
 
 fresh_bin; rm "$stub_bin/playwright-cli"
 run_preflight base
@@ -155,11 +159,8 @@ assert "failing version command still gives OK" 'echo "$output" | grep -q "^OK p
 assert "checks after a failing version command still run" 'echo "$output" | grep -q "^OK vhs"'
 
 fresh_bin
-make_stub claude 'if [ "$1" = "plugin" ]; then echo "answer-me-with-html@answer-me-with-html enabled"; yes "filler plugin line" | head -c 300000; else echo "2.1.327 (Claude Code)"; fi'
 make_stub ffmpeg 'if [ "$1" = "-encoders" ]; then echo " V....D libx264"; echo " V....D libx265"; yes " V....D filler" | head -c 300000; else echo "ffmpeg version 7.1"; fi'
 for repeat in 1 2 3; do
-  run_preflight base
-  assert "large plugin list still OK (run $repeat)" '[ "$rc" = "0" ] && echo "$output" | grep -q "^OK answer-me-with-html plugin"'
   run_preflight plan video
   assert "large encoder list still OK (run $repeat)" '[ "$rc" = "0" ]'
 done

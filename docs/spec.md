@@ -81,14 +81,12 @@ wStack is a Claude Code plugin. It runs one fixed pipeline for most of the user'
 |---|---|---|
 | Claude Code | v2.1.51 or later | runs all agents. Remote Control is optional. |
 | gh (GitHub CLI) | v2.99.0 or later | pull requests, `--attach` for evidence |
-| Node.js | 20 or later | answer-me-with-html CLI |
+| Node.js | 20 or later | the page renderer `scripts/page/page.mjs` |
 | ffmpeg | any recent version with libx265 and libx264 | video compression |
 | cwebp or ffmpeg | any recent version | WebP screenshots |
 | wrangler | any recent version | upload to and delete from Cloudflare R2 |
 | Playwright | any recent version | browser screenshots and videos |
 | asciinema or VHS | any recent version | terminal recordings |
-| answer-me-with-html plugin | latest | builds the task page |
-| diagram-design plugin | latest | draws diagrams for the task page |
 
 ## 4. Plugin layout
 
@@ -146,6 +144,8 @@ wstack/
 │   ├── review.md
 │   ├── report.md
 │   ├── initiation.md              handover initiation file for an org
+│   ├── page-guide.md              what each page holds
+│   ├── page-format.md             the page draft syntax
 │   └── mobile.css                 CSS override for the narrow layout
 ├── scripts/
 │   ├── new-task-folder.sh         creates the task folder from templates
@@ -179,6 +179,8 @@ wstack/
 │   ├── lib/task-dir.sh            task_dir_of finds a task root (top level, then the archive), work_dir_of and task_root_of map between root and work/
 │   ├── lib/repo.sh                main_checkout: finds the main checkout from a worktree
 │   ├── lib/frontmatter.sh         fm_get, fm_set, fm_append, fm_to_json: read and write frontmatter (fm_replace keeps the file mode)
+│   ├── lib/page_cli.sh            find_page_cli: the path of page/page.mjs, and a node check
+│   ├── page/                      the page renderer and page server, copied from answer-me-with-html 0.6.4 (MIT)
 │   └── handover/                  resolvers, exclude and symlink scripts, the mapping check, Python helpers
 ├── docs/
 │   └── decisions.md               changes to ASSUME rules, with reasons
@@ -582,7 +584,7 @@ Every part, edge, step, transition, and architecture component cites `refs`. `co
 
 `scripts/contract_diagrams.py` draws the block as ASCII, and `scripts/contract_diagrams_svg.py` draws it as SVG. `contract_render.py` calls both. The vault note shows the ASCII under `## Diagrams`. The HTML page shows the SVG in the same place. Every contract edit redraws both, so they always match the YAML.
 
-A deep dive is one HTML file that the diagram-design plugin draws for one subject: `flow`, `sequence:<id>`, `states:<id>`, or `architecture`. It lives in `diagrams/<subject slug>.html` next to the contract. `contract-diagram.sh install` writes three `meta` tags into its head: `wstack-subject`, `wstack-subject-hash`, and `wstack-drawn-at`. `contract_diagrams.py` computes the hash from the drawn shape of the subject. The hash ignores `refs`, so a change that only moves cited lines keeps the deep dive fresh. If the hash of a deep dive differs from the current subject, the note and the page mark it `stale`. If its subject is gone, they mark it `subject removed`.
+A deep dive is one HTML page that the wStack page renderer draws from a page draft for one subject: `flow`, `sequence:<id>`, `states:<id>`, or `architecture`. It lives in `diagrams/<subject slug>.html` next to the contract. `contract-diagram.sh install` writes three `meta` tags into its head: `wstack-subject`, `wstack-subject-hash`, and `wstack-drawn-at`. `contract_diagrams.py` computes the hash from the drawn shape of the subject. The hash ignores `refs`, so a change that only moves cited lines keeps the deep dive fresh. If the hash of a deep dive differs from the current subject, the note and the page mark it `stale`. If its subject is gone, they mark it `subject removed`.
 
 Three flows draw deep dives, each with the steps of `/wstack:draw-contract`:
 
@@ -590,7 +592,7 @@ Three flows draw deep dives, each with the steps of `/wstack:draw-contract`:
 - If the apply of a contract update changed the `diagrams` block, the update redraws the stale deep dives. This holds for gate step 9, "Pending items" of `deliver-task`, and the retro.
 - `/wstack:draw-contract` draws one deep dive on request.
 
-The gate and the write-back keep separate backup lists, so each undo restores only its own files. diagram-design is a soft dependency. It is not in `dependencies` of `plugin.json`. If it is missing, a task skips the deep dive and writes one line in `run-log.md`. The generated diagrams do not need it.
+The gate and the write-back keep separate backup lists, so each undo restores only its own files. If a deep dive fails in a task, the task writes one line in `run-log.md` and goes on.
 
 ## 10. Task page (confirmed)
 
@@ -608,7 +610,7 @@ Each task has one HTML page, `~/.wstack/pages/<task_id>/task.html`. Each stage b
 ### 10.2 Where the page opens
 
 - Default: the local file `task.html`, opened on the Mac. The agent gives the path with the anchor of the active section, for example `task.html#develop-details`.
-- Mobile mode: the agent also runs `scripts/phone-link.sh <page>`. The script copies the page into the pages folder of answer-me-with-html as `wstack-<task_id>-<page file name>`. If `am serve --tailscale` runs on the Mac, the script prints the link, and the user opens it on the phone over Tailscale. If no server runs, the script prints the start command, and the agent tells the user once. The task never stops because of the phone link. The script never starts the server.
+- Mobile mode: the agent also runs `scripts/phone-link.sh <page>`. The script copies the page into `~/.wstack/serve/pages/` as `wstack-<task_id>-<page file name>`. If the page server runs on the Mac (`page.mjs serve --tailscale`), the script prints the link. The user opens it on the phone over Tailscale. If no server runs, the script prints the start command, and the agent tells the user once. The task never stops because of the phone link. The script never starts the server.
 
 ### 10.3 Page sections, in order
 
@@ -632,13 +634,13 @@ Each task has one HTML page, `~/.wstack/pages/<task_id>/task.html`. Each stage b
 
 ### 10.4 Build method
 
-- `build-task-page.sh` writes one Markdown draft from `spec.md`, `review.md`, `audit.md`, and `sleep-decisions.md`. `scripts/render-page.sh` renders it with answer-me-with-html and the `doc` template. Then the build adds an id to each section heading and a sticky navbar of anchor links. am pages set a Content-Security-Policy that blocks an injected script, so the navbar has no script. A test pins the heading ids against the installed am version.
+- `build-task-page.sh` writes one Markdown draft from `spec.md`, `review.md`, `audit.md`, and `sleep-decisions.md`. `scripts/render-page.sh` renders it with the wStack page renderer (`scripts/page/page.mjs`) and the `doc` template. Then the build adds an id to each section heading and a sticky navbar of anchor links. The pages set a Content-Security-Policy that blocks an injected script, so the navbar has no script. A test pins the heading ids that the renderer makes.
 - The ask panel collects the picks. The user presses Reply on the page and pastes the Reply into the Claude Code session.
-- answer-me-with-html saves pages to `~/.answer-me-with-html/pages/` by default. The build writes the page to `~/.wstack/pages/<task_id>/task.html`, outside the vault. Its working files go to `/tmp/wstack-evidence/<task_id>/page/`.
-- diagram-design draws the diagram section:
+- The build writes the page to `~/.wstack/pages/<task_id>/task.html`, outside the vault. Its working files go to `/tmp/wstack-evidence/<task_id>/page/`.
+- The Diagram section is `diagram.excalidraw` from the work folder. `scripts/render-excalidraw.sh` turns it into an SVG:
   - Default for code changes: the "architecture delta" type (before and after).
   - When the logic changed but the structure did not: sequence or flowchart.
-- If the default answer-me-with-html layout breaks the rules in 10.1, apply `templates/mobile.css`. (Not tested. See section 17.)
+- If the default page layout breaks the rules in 10.1, apply `templates/mobile.css`. (Not tested. See section 17.)
 
 ## 11. Deliver targets (confirmed)
 
@@ -795,7 +797,7 @@ Build in this order. Each step must pass its done check before the next step sta
 | 9 | R2 upload, Access links, deletion | Files appear under `evidence/<task_id>/`. A link opens only after an allowed-email login. `evidence-delete.sh` removes the folder. |
 | 10 | Pull request attachments | `gh pr create --attach` shows a JPEG and an H.264 video inline in the PR description, each under 10 MB. |
 | 11 | Deliver and audit | Undoable targets ship without asking. A pull request sets `in-review`. `/wstack:audit-review` asks "Merge now?", then merges and deletes evidence. `report.md` lists undo steps. |
-| 12 | Mobile mode | With `--mobile`, the task page gets a phone link that `am serve` serves. |
+| 12 | Mobile mode | With `--mobile`, the task page gets a phone link that the wStack page server serves. |
 | 13 | `/wstack:run-retro` | On a week of sample task folders, it lists at least one proposal with task ids and numbers. |
 
 ## 17. Check first (not verified)
@@ -803,14 +805,12 @@ Build in this order. Each step must pass its done check before the next step sta
 | # | Item | Why it matters | How to check |
 |---|---|---|---|
 | 1 | How an agent reads the session token count and writes it into `run-log.md` | `/wstack:run-retro` needs it to find token savings | Check Claude Code docs for usage output, hooks data, or OpenTelemetry. |
-| 2 | Whether answer-me-with-html can save to a chosen path (`am config`) | Copy step in 10.4 | Run `am config` and read its options. |
-| 3 | Whether answer-me-with-html pages work at phone width | Layout rules in 10.1 | Open a sample page at 375 px. If the layout breaks, write `templates/mobile.css`. |
-| 4 | Whether Obsidian Sync runs only while Obsidian is open | Phone edits reaching the Mac | Edit a note on the phone with Obsidian closed on the Mac, then check the file on disk. |
-| 5 | Whether the phone can open a local HTML file through Remote Control | Mobile mode design | Assumed no. Test once. |
-| 6 | One-command prefix delete in R2 | `evidence-delete.sh` | Read the wrangler docs. If none exists, loop over the files. |
-| 7 | Cloudflare Zero Trust free plan user limit | Granting access to other people | Check Cloudflare's pricing page. |
-| 8 | Whether a plugin skill can run as `/start-task` without the `wstack:` prefix | Command name the user types | Install the plugin and test. If not, use `/wstack:start-task`. |
-| 9 | Whether `plugin.json` `dependencies` can require plugins from other marketplaces | Installing answer-me-with-html and diagram-design | Check the Claude Code dependencies docs. If not, list them as manual prerequisites in the README. |
+| 2 | Whether the rendered pages work at phone width | Layout rules in 10.1 | Open a sample page at 375 px. If the layout breaks, write `templates/mobile.css`. |
+| 3 | Whether Obsidian Sync runs only while Obsidian is open | Phone edits reaching the Mac | Edit a note on the phone with Obsidian closed on the Mac, then check the file on disk. |
+| 4 | Whether the phone can open a local HTML file through Remote Control | Mobile mode design | Assumed no. Test once. |
+| 5 | One-command prefix delete in R2 | `evidence-delete.sh` | Read the wrangler docs. If none exists, loop over the files. |
+| 6 | Cloudflare Zero Trust free plan user limit | Granting access to other people | Check Cloudflare's pricing page. |
+| 7 | Whether a plugin skill can run as `/start-task` without the `wstack:` prefix | Command name the user types | Install the plugin and test. If not, use `/wstack:start-task`. |
 
 ## 18. Setup to-dos for the user
 
@@ -821,8 +821,7 @@ Build in this order. Each step must pass its done check before the next step sta
 5. Connect the custom domain to the bucket. Do this after step 4.
 6. Check company policy for Acme evidence. Until then, list Acme repositories in `local_evidence_only_repos`.
 7. Update gh to v2.99.0 or later.
-8. Install answer-me-with-html and diagram-design.
-9. Install wStack and fill in the `userConfig` values.
+8. Install wStack and fill in the `userConfig` values.
 
 ## 19. Later (not in version 1)
 
@@ -833,8 +832,7 @@ Build in this order. Each step must pass its done check before the next step sta
 
 - Claude Code plugin manifest reference: https://code.claude.com/docs/en/plugins-reference
 - Claude Code Remote Control: https://code.claude.com/docs/en/remote-control.md
-- answer-me-with-html: https://github.com/QingYunA/answer-me-with-html
-- diagram-design: https://github.com/cathrynlavery/diagram-design
+- answer-me-with-html, the source of `scripts/page/`: https://github.com/QingYunA/answer-me-with-html
 - GitHub CLI `--attach`: https://github.blog/changelog/2026-09-01-github-cli-media-in-issues-pull-requests-and-comments
 - GitHub attachment types and limits: https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/attaching-files
 - Cloudflare R2 object lifecycles: https://developers.cloudflare.com/r2/buckets/object-lifecycles

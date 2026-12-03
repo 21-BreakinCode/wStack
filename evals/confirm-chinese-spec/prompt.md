@@ -5,7 +5,6 @@ allowed_tools: [Skill, Bash, Read, Write, Edit, Glob, Grep]
 env:
   EVAL_WSTACK_VAULT_PATH: .
   EVAL_WSTACK_TASKS_DIR: Tasks
-  EVAL_WSTACK_AMJS: __AMJS__
 ---
 
 /wstack:start-task 這是我寫好的完整規格。不要問我問題。依照它寫 spec.md，產生規格頁面，然後等我核准。

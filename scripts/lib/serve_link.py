@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Usage: serve_link.py <serve.json> <file name>
 
-Prints the am serve link of one page in the answer-me-with-html pages folder.
-Follows readServeInfo, pageToken, and pageLink of am.mjs 0.6.4 (src/serve.js).
+Prints the link of one page in the pages folder of the wStack page server (scripts/page/page.mjs serve).
+Follows readServeInfo, pageToken, and pageLink of scripts/page/src/serve.js.
 Exit 0 link printed, 1 no live server, 2 usage error or a bad file name.
 """
 import base64
