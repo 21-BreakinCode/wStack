@@ -20,7 +20,7 @@ fi
 source "$script_dir/lib/page_cli.sh"
 find_page_cli
 
-node "$page_cli" render "$draft" -o "$out_html" --template doc --theme-file "$theme_file" >&2 || fail "render failed: fix the draft errors above"
+node "$page_cli" render "$draft" -o "$out_html" --template doc --theme-file "$theme_file" >&2 || fail "render failed: read the errors above"
 [ -s "$out_html" ] || fail "render produced no page: $out_html"
 
 bash "$script_dir/check-page-width.sh" "$out_html" 375

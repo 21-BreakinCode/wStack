@@ -26,7 +26,7 @@ page_dir="$(cd "$(dirname "$page")" && pwd)"
 task_id="$(basename "$page_dir")"
 serve_home="${WSTACK_SERVE_HOME:-$HOME/.wstack/serve}"
 copy_name="wstack-$task_id-$(basename "$page")"
-mkdir -p "$serve_home/pages"
+(umask 077; mkdir -p "$serve_home/pages")  # private to the user: the pages can hold private code
 cp "$page" "$serve_home/pages/$copy_name"
 
 link_status=0

@@ -12,7 +12,7 @@ echo 'process.exit(3)' > "$work_dir/fail.mjs"
 fail_exit=0
 fail_output="$(WSTACK_PAGE_CLI="$work_dir/fail.mjs" bash "$render" "$work_dir/draft.md" "$work_dir/out.html" 2>&1)" || fail_exit=$?
 assert "render failure exits 2" '[ "$fail_exit" -eq 2 ]'
-assert "render failure says to fix the draft" '[[ "$fail_output" == *"render failed: fix the draft errors above"* ]]'
+assert "render failure points at the errors above" '[[ "$fail_output" == *"render failed: read the errors above"* ]]'
 
 # page CLI path that does not exist
 missing_exit=0

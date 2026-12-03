@@ -19,7 +19,7 @@ Set `scripts="${CLAUDE_PLUGIN_ROOT}/scripts"`.
 
 Four callers run the Draw steps in a task: Deliver, gate step 9 of Confirmation, "Pending items" of deliver-task, and the retro. Each passes the contract path, `--backup-dir`, and `--record`. So skip step 1 and the vault work in Config. In this mode, a problem never stops the task. Ask the user nothing.
 
-- If a step fails, write the `step` line `deep dive <subject> failed: <reason>` in the caller's log and return. A failure is any non-zero exit, or a step that says to ask the user. `<reason>` is the first line of stderr.
+- If a step fails, write the `step` line `deep dive <subject> failed: <reason>` in the caller's log and return. A failure is a non-zero exit, except exit 1 of step 4, or a step that says to ask the user. `<reason>` is the first line of stderr.
 - The caller's log is `run-log.md` in a task and the `## Contract` section of the retro file in the retro.
 - Use `flow` or the subject that the caller names.
 
@@ -36,7 +36,7 @@ In every step below, "stop" means: outside a task, print the stderr text and sto
    - Allowed merge. In a `flow`: if several parts call the same dependency, draw one node for those parts and one arrow from it to that dependency. The node label names those parts.
    - Allowed merge. In a `flow`: if three or more callers call the same part, draw one node for them. Its label gives the count. The edge label or a line under the diagram names the callers.
    - Every merged node and edge still comes from the JSON. The drawing adds no fact.
-   - Put the parts in a `group` box, so the reader sees the service boundary.
+   - In a `flow`: put the parts in a `group` box, so the reader sees the service boundary. The other components have no `group`.
 4. Render the draft into a new folder: `bash "$scripts/render-page.sh" "$draft" "<folder>/<subject>.html"`. `<folder>` is the output of `mktemp -d`. In `<subject>`, write `:` as `-`.
    - Exit 0 or 1: the page is drawn. Exit 1 only says that the page is wider than a phone, and a deep dive is for the laptop.
    - If the output has `diagram` warnings, edges cross nodes or labels. Use the allowed merges, or split the drawing into an overview panel and one panel for each part. Render again, at most two more times.

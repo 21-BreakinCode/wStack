@@ -33,9 +33,20 @@ printf -- '---\ntemplate: doc\n---\n## Diff\n\n```diff view=side\n-a\n+b\n```\n'
 bad_exit=0
 bad_out="$(node "$page_cli" render "$work_dir/bad-view.md" -o "$work_dir/bad.html" 2>&1)" || bad_exit=$?
 assert "an unknown diff view is a draft error with its line and an example" '[ "$bad_exit" -eq 1 ] && [[ "$bad_out" == *"view=side: a diff block takes view=inline"* ]] && [[ "$bad_out" == *"Correct example:"* ]] && [ ! -e "$work_dir/bad.html" ]'
+assert "a code block error points at page-format.md, not at a help topic that does not exist" '[[ "$bad_out" == *"Full syntax: templates/page-format.md"* ]]'
 no_out_exit=0
 node "$page_cli" render "$fixture" >/dev/null 2>&1 || no_out_exit=$?
 assert "render without -o exits 2" '[ "$no_out_exit" -eq 2 ]'
+template_exit=0
+template_out="$(node "$page_cli" render "$fixture" -o "$work_dir/t.html" --template nope 2>&1)" || template_exit=$?
+assert "a bad --template value exits 2 and names the choices" '[ "$template_exit" -eq 2 ] && [[ "$template_out" == *"--template takes sheet|doc|video"* ]]'
+theme_exit=0
+node "$page_cli" render "$fixture" -o "$work_dir/t.html" --theme-file "$work_dir/none.json" >/dev/null 2>&1 || theme_exit=$?
+assert "a missing --theme-file exits 2" '[ "$theme_exit" -eq 2 ]'
+mkdir -p "$work_dir/a-folder"
+write_exit=0
+write_out="$(node "$page_cli" render "$fixture" -o "$work_dir/a-folder" 2>&1)" || write_exit=$?
+assert "a page path that is a folder exits 2 with one line and no stack trace" '[ "$write_exit" -eq 2 ] && [[ "$write_out" == "✗ Cannot write the page"* ]] && [[ "$write_out" != *"    at "* ]]'
 unknown_exit=0
 node "$page_cli" publish >/dev/null 2>&1 || unknown_exit=$?
 assert "an unknown command exits 2" '[ "$unknown_exit" -eq 2 ]'

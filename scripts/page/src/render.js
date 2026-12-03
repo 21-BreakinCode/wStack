@@ -52,7 +52,7 @@ export function renderDoc(source, overrides = {}, defaults = {}, { themes = BUIL
   const choices = { theme: themes.choices('page') };
   const { doc: parsed, errors } = parseDocLoose(source, { defaults, choices });
   const meta = applyOverrides(parsed.meta, overrides, { ...CHOICES, ...choices });
-  if (meta.template === 'video') throw new ParseError('template: video is a video draft; render it with am video', 0);
+  if (meta.template === 'video') throw new ParseError('template: video is a video draft; the wStack page renderer makes no video', 0);
   const problem = themes.problem(meta.theme, 'page');
   if (problem) throw new ParseError(problem, 0);
   // theme: auto becomes a real theme here, so the page, the summary and later patches name the theme that was used.
@@ -181,7 +181,7 @@ function renderFence(block, ctx) {
       const style = lang === 'html' ? '|<style\\b[^>]*>[\\s\\S]*?(?:<\\/style\\s*>|$)' : '';
       for (const match of text.matchAll(new RegExp(`<!--[\\s\\S]*?(?:-->|$)|<textarea\\b[^>]*>[\\s\\S]*?(?:<\\/textarea\\s*>|$)${style}|<script\\b`, 'gi'))) {
         if (match[0].toLowerCase() !== '<script') continue;
-        ctx.stats.htmlWarnings?.push({ line: line + 1 + text.slice(0, match.index).split('\n').length - 1, message: 'this script will not run: the page allows only am\'s own scripts' });
+        ctx.stats.htmlWarnings?.push({ line: line + 1 + text.slice(0, match.index).split('\n').length - 1, message: 'this script will not run: the page allows only its own scripts' });
       }
     }
     return text;

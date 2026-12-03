@@ -38,6 +38,7 @@ new_copy="$serve_home/pages/wstack-2026-12-01-new-task-review.html"
 # No serve.json: exit 3 with the copy and the start command
 run_link
 assert "no serve.json exits 3" '[ "$rc" -eq 3 ]'
+assert "phone-link makes the serve home and its pages folder private to the user" '[ "$(stat -f %Lp "$serve_home")" = 700 ] && [ "$(stat -f %Lp "$serve_home/pages")" = 700 ]'
 assert "no argument picks the newest page and copies it as wstack-<task_id>-<file>" '[ "$(cat "$new_copy")" = "<p>new</p>" ] && [ ! -e "$serve_home/pages/wstack-2026-11-30-old-task-spec.html" ]'
 assert "exit 3 prints the copied path" '[[ "$out" == *"copied: $new_copy"* ]]'
 assert "exit 3 prints the start command on port 8765 with the wStack secret file" '[[ "$out" == *"node \"$fake_cli\" serve --tailscale --port 8765 --secret-file \"$HOME/.wstack/am-serve-secret\""* ]]'
@@ -91,7 +92,6 @@ assert "no live server and a missing page CLI exit 2" '[ "$rc" -eq 2 ] && [[ "$o
 # Drift check: the link of serve_link.py opens the page on the real page server.
 if command -v node >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
   export WSTACK_SERVE_HOME="$work_dir/serve-real"
-  mkdir -p "$WSTACK_SERVE_HOME/pages"
   node "$page_cli" serve --port 0 >"$work_dir/serve.log" 2>&1 &
   server_pid=$!
   for _ in $(seq 50); do
@@ -103,6 +103,7 @@ if command -v node >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
   node "$page_cli" render "$work_dir/drift.md" -o "$WSTACK_SERVE_HOME/pages/$drift_page" >/dev/null 2>&1 || true
   ours="$(python3 "$serve_link" "$WSTACK_SERVE_HOME/serve.json" "$drift_page" || true)"
   served="$(curl -s "$ours" || true)"
+  assert "the page server makes its home and pages folder private to the user" '[ "$(stat -f %Lp "$WSTACK_SERVE_HOME")" = 700 ] && [ "$(stat -f %Lp "$WSTACK_SERVE_HOME/pages")" = 700 ]'
   assert "drift: serve_link.py makes a link" '[[ "$ours" == http://127.0.0.1:* ]]'
   assert "drift: the page server serves the page at that link" '[[ "$served" == *"<title>Drift</title>"* ]]'
   kill "$server_pid" 2>/dev/null || true
