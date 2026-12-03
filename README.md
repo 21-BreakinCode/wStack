@@ -107,7 +107,7 @@ To ask why a service is the way it is, ask in any session. Claude sends the ques
 
 ## Install
 
-wStack needs no other plugin. Its pages need Node.js 20 or later. The GitHub repository 21-BreakinCode/wStack is private. If you have no GitHub access yet, run `gh auth login` first. Then add wStack:
+wStack needs no other plugin. Its pages need Node.js 20 or later. The GitHub repository 21-BreakinCode/wStack is public. Add wStack:
 
 ```
 claude plugin marketplace add 21-BreakinCode/wStack
