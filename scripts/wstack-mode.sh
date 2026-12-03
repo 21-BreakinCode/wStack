@@ -2,11 +2,15 @@
 # Usage: wstack-mode.sh away on|off | quiet on|off | status | init | set <key> <value> | report [--since <ISO time>] | personal add <repo path>
 # Sets the mode flags under ~/.wstack, prints the risk contract, and keeps the personal repository list.
 # status also prints the wStack.yaml settings of the current project: device, dev_mode, and decision.
+# Its last line is the open task of this session, "task: <task_id>" or "task: none". The vault is WSTACK_VAULT_PATH,
+# else CLAUDE_PLUGIN_OPTION_VAULT_PATH; the session id is CLAUDE_CODE_SESSION_ID.
 # Exit 0 done, 1 error, 2 bad call.
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$script_dir/lib/modes.sh"
+source "$script_dir/lib/frontmatter.sh"
+source "$script_dir/lib/task-dir.sh"
 contract_py="$script_dir/lib/risk_contract.py"
 wstack_dir="$HOME/.wstack"
 
@@ -40,7 +44,23 @@ case "${1:-}" in
     for key in device dev_mode decision; do
       read -r value value_source <<<"$(project_setting_with_source "$key" "$PWD")" || true
       if [ -n "${value:-}" ]; then echo "$key: $value ($value_source)"; else echo "$key: not set"; fi
-    done ;;
+    done
+    # The open task of this session: its id in session_ids, in any folder, else the worktree that wStack made for a task_branch.
+    vault="${WSTACK_VAULT_PATH:-${CLAUDE_PLUGIN_OPTION_VAULT_PATH:-}}"
+    tasks_dir="${WSTACK_TASKS_DIR:-${CLAUDE_PLUGIN_OPTION_TASKS_DIR:-Workflow/Tasks}}"
+    session_task="" worktree_task="" session_folder="$(pwd -P)"
+    if [ -n "$vault" ]; then
+      # Only the first and last columns: read with a tab IFS joins empty middle columns, so an empty workspace_cwd shifts the folder.
+      while IFS= read -r open_task_line; do
+        open_task_id="${open_task_line%%$'\t'*}"
+        task_spec="$(work_dir_of "${open_task_line##*$'\t'}")/spec.md"
+        case "$(fm_get "$task_spec" session_ids)" in *"\"${CLAUDE_CODE_SESSION_ID:-no session}\""*) session_task="$open_task_id" ;; esac
+        workspace_cwd="$(fm_get "$task_spec" workspace_cwd)"  # cd "" succeeds in place, so an empty value must not reach it
+        [ -n "$workspace_cwd" ] && [ -n "$(fm_get "$task_spec" task_branch)" ] && task_worktree="$(cd "$workspace_cwd" 2>/dev/null && pwd -P)" || continue
+        case "$session_folder/" in "$task_worktree"/*) worktree_task="$open_task_id" ;; esac
+      done < <(bash "$script_dir/list-open-tasks.sh" --vault "$vault" --tasks-dir "$tasks_dir")
+    fi
+    echo "task: ${session_task:-${worktree_task:-none}}" ;;
   set)
     [ $# -eq 3 ] || usage
     settings_path="$(settings_file "$PWD")" || { echo "wstack-mode.sh: no wStack.yaml here: run /wstack:init-service first" >&2; exit 1; }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.0 - 2026-12-03
+
+- **feat:** The `wstack-settings` band shows `task: <task_id>`, the open wStack task of the session, or `task: none`. A session that ran `/wstack:start-task` shows its task in any folder, also with no wStack worktree. A new session inside a worktree that wStack made shows the task of that worktree. A delivered or cancelled task does not show. `/wstack-set` with no arguments prints the same line. Update with `claude plugin install wstack-settings@wstack` (0.3.0).
+- **feat:** `wstack-mode.sh status` prints a last line, `task: <task_id>` or `task: none`. It reads the session id from `CLAUDE_CODE_SESSION_ID` and the vault from `WSTACK_VAULT_PATH`, else `CLAUDE_PLUGIN_OPTION_VAULT_PATH`. With no vault, the line is `task: none`.
+
 ## 0.18.0 - 2026-12-02
 
 - **feat:** The `wstack-settings` plugin is now part of this repository, in `mods/wstack-settings`, and the wstack marketplace lists it. Install it with `claude plugin install wstack-settings@wstack`. Before, it was a local mod outside the repository.
