@@ -2,7 +2,8 @@
 
 ## 0.20.0 - 2026-12-03
 
-- **change:** The settings band above the prompt is now part of the `wstack` plugin. One install gives you the workflow and the band. The marketplace no longer lists `wstack-settings`. If you installed it, run `claude plugin uninstall wstack-settings@wstack`, so only one band and one `/wstack-set` remain.
+- **breaking:** The settings band above the prompt is now part of the `wstack` plugin. One install gives you the workflow and the band. The marketplace no longer lists `wstack-settings`. If you installed it, run `claude plugin uninstall wstack-settings@wstack`, so only one band and one `/wstack-set` remain.
+- **change:** The band shows in every project while `wstack` is on. A project with no `wStack.yaml` shows the `/wstack:init-service` hint. The band has no separate off switch.
 - **change:** The band runs `scripts/wstack-mode.sh` of its own plugin, and it reads `vault_path` and `tasks_dir` from the `wstack` options. Before, it looked up the `wstack` install with `claude plugin list` and read the options from the settings files.
 
 ## 0.19.0 - 2026-12-03

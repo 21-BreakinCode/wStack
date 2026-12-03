@@ -128,7 +128,7 @@ claude plugin marketplace add cathrynlavery/diagram-design
 claude plugin install diagram-design@diagram-design
 ```
 
-A band above the prompt shows the `device`, `dev_mode`, and `decision` values of the project. Press a value to write its other choice to `wStack.yaml`. `(auto)` marks a value that comes from the time default. `/wstack-set <key> default` brings the time default back. The band also shows `task: <task_id>`, the open wStack task of the session, or `task: none`. It finds the task by the session id in any folder, or by the worktree that wStack made for the task. The band is part of the `wstack` plugin. If you installed the old `wstack-settings` plugin, uninstall it:
+A band above the prompt shows the `device`, `dev_mode`, and `decision` values of the project. Press a value to write its other choice to `wStack.yaml`. `(auto)` marks a value that comes from the time default. `/wstack-set <key> default` brings the time default back. The band also shows `task: <task_id>`, the open wStack task of the session, or `task: none`. It finds the task by the session id in any folder, or by the worktree that wStack made for the task. The band is part of the `wstack` plugin, so it shows in every project while `wstack` is on. If you installed the old `wstack-settings` plugin, uninstall it:
 
 ```
 claude plugin uninstall wstack-settings@wstack
