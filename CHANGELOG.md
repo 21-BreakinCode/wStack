@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.20.0 - 2026-12-03
+
+- **breaking:** The settings band above the prompt is now part of the `wstack` plugin. One install gives you the workflow and the band. The marketplace no longer lists `wstack-settings`. If you installed it, run `claude plugin uninstall wstack-settings@wstack`, so only one band and one `/wstack-set` remain.
+- **change:** The band shows in every project while `wstack` is on. A project with no `wStack.yaml` shows the `/wstack:init-service` hint. The band has no separate off switch.
+- **change:** The band runs `scripts/wstack-mode.sh` of its own plugin, and it reads `vault_path` and `tasks_dir` from the `wstack` options. Before, it looked up the `wstack` install with `claude plugin list` and read the options from the settings files.
+
 ## 0.19.0 - 2026-12-03
 
 - **feat:** The `wstack-settings` band shows `task: <task_id>`, the open wStack task of the session, or `task: none`. A session that ran `/wstack:start-task` shows its task in any folder, also with no wStack worktree. A new session inside a worktree that wStack made shows the task of that worktree. A delivered or cancelled task does not show. `/wstack-set` with no arguments prints the same line. Update with `claude plugin install wstack-settings@wstack` (0.3.0).

@@ -129,7 +129,11 @@ wstack/
 │   ├── contract-reader.md         reads a service contract, returns a brief and a patch
 │   └── contract-historian.md      answers why-questions from decisions and history
 ├── hooks/
-│   └── hooks.json                 guard, and the contract drift hook
+│   ├── hooks.json                 guard, the contract drift hook, and the settings band module
+│   ├── register.tsx               settings band above the prompt and /wstack-set
+│   └── register.test.tsx          band tests for claude plugin test
+├── types/
+│   └── index.d.ts                 state type of the settings band
 ├── themes/
 │   └── gate.json                  Gate theme of every wStack page
 ├── templates/

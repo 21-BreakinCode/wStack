@@ -6,14 +6,8 @@
     {
       "name": "wstack",
       "source": "./",
-      "version": "0.19.0",
+      "version": "0.20.0",
       "description": "A task workflow for Claude Code: confirm the spec, execute, verify with evidence, and deliver."
-    },
-    {
-      "name": "wstack-settings",
-      "source": "./mods/wstack-settings",
-      "version": "0.3.0",
-      "description": "Shows the wStack.yaml settings of the current project above the prompt, and changes them with /wstack-set or a click"
     }
   ]
 }

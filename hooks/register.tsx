@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { SettingKey, SettingRow, SettingsView } from '../types'
 
 const COMMAND = 'wstack-set'
-const view = atom({ plugin: 'wstack-settings', key: 'view' } as const, null as SettingsView | null)
+const view = atom({ plugin: 'wstack', key: 'view' } as const, null as SettingsView | null)
 const CHOICES: Record<SettingKey, readonly [string, string]> = {
   device: ['laptop', 'mobile'],
   dev_mode: ['to_remote', 'only_local'],
@@ -14,7 +14,8 @@ const KEYS = Object.keys(CHOICES) as SettingKey[]
 const FILE_SOURCE = 'wStack.yaml'  // an old dev_mode name adds ", old name <name>: rename it" after it
 const USAGE = `usage: /${COMMAND} [<key> <value>]. Keys: device laptop|mobile, dev_mode to_remote|only_local, decision interact|sleep. The value default uses the time default.`
 
-let modeScript: string | null = null  // the installed wstack-mode.sh, found once per load
+/** The wstack options that `status` reads to find the session's task, named as the wstack command hooks get them. */
+type OptionEnv = Record<string, string>
 
 /** Parses `wstack-mode.sh status`: "settings: <path>|none", "<key>: <value> (<source>)", and "task: <task_id>|none" lines. */
 export function parseStatus(stdout: string): SettingsView {
@@ -44,68 +45,53 @@ export function buttonLabel(row: SettingRow): string {
   return `${row.key}: ${row.value} (${row.source})`
 }
 
-async function findModeScript($: EngineInterface): Promise<string | null> {
-  const listed = await $.process.run(['claude', 'plugin', 'list', '--json'], { timeoutMs: 20000 })
-  if (listed.exitCode !== 0) return null
-  const plugins = JSON.parse(listed.stdout) as { id: string; enabled: boolean; installPath: string }[]
-  const wstack = plugins.find(plugin => plugin.id === 'wstack@wstack' && plugin.enabled)
-  return wstack ? `${wstack.installPath}/scripts/wstack-mode.sh` : null
+/** Runs this plugin's wstack-mode.sh in the session's project, with the plugin root and session id a command hook gets. */
+async function runMode($: EngineInterface, optionEnv: OptionEnv, args: string[]) {
+  const pluginEnv = await $.process.hookEnv()
+  const modeScript = `${pluginEnv.CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh`
+  return $.process.run(['bash', modeScript, ...args], { cwd: await $.session.root(), env: { ...pluginEnv, ...optionEnv } })
 }
 
-async function runMode($: EngineInterface, args: string[], env?: Record<string, string>) {
-  if (!modeScript) modeScript = await findModeScript($)
-  if (!modeScript) return { exitCode: 1, stdout: '', stderr: 'the wstack plugin is not installed and enabled' }
-  const result = await $.process.run(['bash', modeScript, ...args], { cwd: await $.session.root(), env })
-  if (result.exitCode !== 0) modeScript = null  // a plugin update moves the script: look it up again next time
-  return result
-}
-
-/** What `status` needs to find the session's task: the session id, and the vault as the wstack plugin's own hooks get it. */
-async function taskLookupEnv($: EngineInterface): Promise<Record<string, string>> {
-  const pluginConfigs = (await $.settings.read({ key: 'pluginConfigs' })) as Record<string, { options?: Record<string, unknown> }> | undefined
-  const { vault_path: vaultPath, tasks_dir: tasksDir } = pluginConfigs?.['wstack@wstack']?.options ?? {}
-  return {
-    CLAUDE_CODE_SESSION_ID: await $.session.id(),
-    ...(typeof vaultPath === 'string' && { CLAUDE_PLUGIN_OPTION_VAULT_PATH: vaultPath }),
-    ...(typeof tasksDir === 'string' && { CLAUDE_PLUGIN_OPTION_TASKS_DIR: tasksDir }),
-  }
-}
-
-async function refresh($: EngineInterface): Promise<SettingsView | null> {
-  const status = await runMode($, ['status'], await taskLookupEnv($))
+async function refresh($: EngineInterface, optionEnv: OptionEnv): Promise<SettingsView | null> {
+  const status = await runMode($, optionEnv, ['status'])
   const settings = status.exitCode === 0 ? parseStatus(status.stdout) : null
   await update($, view, () => settings)
   return settings
 }
 
-async function setValue($: EngineInterface, key: string, value: string): Promise<string> {
-  const result = await runMode($, ['set', key, value])
-  await refresh($)
+async function setValue($: EngineInterface, optionEnv: OptionEnv, key: string, value: string): Promise<string> {
+  const result = await runMode($, optionEnv, ['set', key, value])
+  await refresh($, optionEnv)
   return result.exitCode === 0 ? result.stdout.trim() : result.stderr.trim() || USAGE
 }
 
-async function clickSetting($: EngineInterface, shownRow: SettingRow): Promise<void> {
+async function clickSetting($: EngineInterface, optionEnv: OptionEnv, shownRow: SettingRow): Promise<void> {
   // The other value of what the person saw, even when the file or the time default changed after the draw.
-  $.ui.toast(await setValue($, shownRow.key, nextValue(shownRow)))
+  $.ui.toast(await setValue($, optionEnv, shownRow.key, nextValue(shownRow)))
 }
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  const optionEnv: OptionEnv = {
+    ...(typeof options.vault_path === 'string' && { CLAUDE_PLUGIN_OPTION_VAULT_PATH: options.vault_path }),
+    ...(typeof options.tasks_dir === 'string' && { CLAUDE_PLUGIN_OPTION_TASKS_DIR: options.tasks_dir }),
+  }
+
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: COMMAND, description: 'Show or set the wStack.yaml settings of this project' })
-    await refresh($)
+    await refresh($, optionEnv)
     return next(e)
   })
 
   on('turn.complete', async ($, e, next) => {
-    await refresh($)  // the time defaults change over the day, and the file can change by hand
+    await refresh($, optionEnv)  // the time defaults change over the day, and the file can change by hand
     return next(e)
   })
 
   on('command.run', { command: COMMAND }, async ($, e) => {
     const [key, value, ...rest] = e.args.trim().split(/\s+/).filter(Boolean)
-    if (key && value && rest.length === 0) return { text: await setValue($, key, value) }
+    if (key && value && rest.length === 0) return { text: await setValue($, optionEnv, key, value) }
     if (key) return { text: USAGE }
-    const settings = await refresh($)
+    const settings = await refresh($, optionEnv)
     if (!settings?.file) return { text: 'This project has no wStack.yaml. Run /wstack:init-service first.' }
     const shown = settings.rows.map(row => `${row.key}: ${row.value} (${row.source})`).join('\n')
     return { text: `${settings.file}\n${shown}\ntask: ${settings.task ?? 'none'}\n${USAGE}` }
@@ -115,7 +101,7 @@ export const register: Register = on => {
     const settings = await read($, view)
     if (e.props.hasSurvey || !settings) return next(e)  // null until wstack-mode.sh status answers
     const { Box, Button, Text } = $.ui.resolve(e)
-    // Shown in every project: only the user or project settings.json turns the band off, by disabling this plugin.
+    // Shown in every project where the wstack plugin is on: the band is part of it.
     if (!settings.file) {
       const foundTask = settings.task ? ` task: ${settings.task}` : ''
       return <Text dimColor>{`wStack: no wStack.yaml here. Run /wstack:init-service to add one.${foundTask}`}</Text>
@@ -124,7 +110,7 @@ export const register: Register = on => {
       <Box>
         <Text dimColor>wStack </Text>
         {settings.rows.map(row => (
-          <Button key={row.key} label={buttonLabel(row)} onPress={() => clickSetting($, row)} />
+          <Button key={row.key} label={buttonLabel(row)} onPress={() => clickSetting($, optionEnv, row)} />
         ))}
         <Text dimColor>{` task: ${settings.task ?? 'none'}`}</Text>
       </Box>

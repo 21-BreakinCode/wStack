@@ -8,6 +8,6 @@ export type SettingsView = { file: string | null; rows: SettingRow[]; task: stri
 
 declare module 'claude-code' {
   interface PluginState {
-    'wstack-settings': { view: SettingsView | null }
+    'wstack': { view: SettingsView | null }
   }
 }

@@ -1,6 +1,0 @@
-{
-  "name": "wstack-settings",
-  "version": "0.3.0",
-  "description": "Shows the wStack.yaml settings of the current project above the prompt, and changes them with /wstack-set or a click",
-  "types": "./types/index.d.ts"
-}

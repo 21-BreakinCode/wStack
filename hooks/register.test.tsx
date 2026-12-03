@@ -8,7 +8,10 @@ const ran = (stdout: string) => ({
 const failed = (stderr: string) => ({
   value: { exitCode: 2, stdout: '', stderr, isStdoutTruncated: false, isStderrTruncated: false },
 })
-const PLUGIN_LIST = JSON.stringify([{ id: 'wstack@wstack', enabled: true, installPath: '/w' }])
+/** The wstack userConfig values: vault_path is required, so every test that loads the plugin passes it. */
+const OPTIONS = { options: { vault_path: '/vault', tasks_dir: 'wStack/Tasks' } }
+/** What `$.process.hookEnv()` gives the band: this plugin's root and the session id. */
+const hookEnv = (sessionId: string) => () => ({ value: { CLAUDE_PLUGIN_ROOT: '/w', CLAUDE_CODE_SESSION_ID: sessionId } })
 
 const STATUS = [
   'away: off',
@@ -21,7 +24,7 @@ const STATUS = [
   'task: 2026-12-03-band-task',
 ].join('\n')
 
-test('status lines become rows with their source', async () => {
+test('status lines become rows with their source', OPTIONS, async () => {
   expect(parseStatus(STATUS)).toEqual({
     file: '/repo/wStack.yaml',
     rows: [
@@ -36,7 +39,7 @@ test('status lines become rows with their source', async () => {
   expect(parseStatus('settings: none').task).toBe(null)
 })
 
-test('a click always sets the other value in the file, never the time default', async () => {
+test('a click always sets the other value in the file, never the time default', OPTIONS, async () => {
   expect(nextValue({ key: 'device', value: 'laptop', source: 'default' })).toBe('mobile')
   expect(nextValue({ key: 'device', value: 'mobile', source: 'wStack.yaml' })).toBe('laptop')
   expect(nextValue({ key: 'dev_mode', value: 'to_remote', source: 'default' })).toBe('only_local')
@@ -46,20 +49,18 @@ test('a click always sets the other value in the file, never the time default', 
   expect(nextValue({ key: 'decision', value: 'interact', source: 'invalid' })).toBe('sleep')
 })
 
-test('only a time default is labeled auto', async () => {
+test('only a time default is labeled auto', OPTIONS, async () => {
   expect(buttonLabel({ key: 'device', value: 'laptop', source: 'default' })).toBe('device: laptop (auto)')
   expect(buttonLabel({ key: 'dev_mode', value: 'to_remote', source: 'wStack.yaml, old name work: rename it' })).toBe('dev_mode: to_remote')
   expect(buttonLabel({ key: 'decision', value: 'sleep', source: 'wStack.yaml' })).toBe('decision: sleep')
   expect(buttonLabel({ key: 'decision', value: 'interact', source: 'invalid' })).toBe('decision: interact (invalid)')
 })
 
-test('/wstack-set runs wstack-mode.sh set in the project and answers its line', async ($, on) => {
+test('/wstack-set runs the plugin wstack-mode.sh set in the project and answers its line', OPTIONS, async ($, on) => {
   const calls: string[][] = []
   on('session.root', () => ({ value: '/repo' }))
-  on('session.id', () => ({ value: 'session-0' }))
-  on('settings.read', () => ({ value: {} }))
+  on('process.hookEnv', hookEnv('session-0'))
   on('process.run', (_, e) => {
-    if (e.argv[0] === 'claude') return ran(PLUGIN_LIST)
     calls.push([...e.argv, `cwd=${e.init?.cwd ?? ''}`])
     if (e.argv[2] === 'set') return ran('dev_mode: only_local (wStack.yaml)\n')
     return ran(STATUS)
@@ -75,7 +76,7 @@ test('/wstack-set runs wstack-mode.sh set in the project and answers its line', 
 })
 
 const BAND = {
-  plugin: 'wstack-settings',
+  plugin: 'wstack',
   component: 'AbovePrompt',
   props: {
     hasSurvey: false,
@@ -95,7 +96,6 @@ function fakeModeScript(file: Record<string, string>, defaults: Record<string, s
   const sets: string[] = []
   const line = (key: string) => (key in file ? `${key}: ${file[key]} (wStack.yaml)` : `${key}: ${defaults[key]} (default)`)
   const handler = (_: unknown, e: { argv: readonly string[] }) => {
-    if (e.argv[0] === 'claude') return ran(PLUGIN_LIST)
     const [, , action = '', key = '', value = ''] = e.argv
     if (action === 'set') {
       sets.push(`${key} ${value}`)
@@ -108,11 +108,10 @@ function fakeModeScript(file: Record<string, string>, defaults: Record<string, s
   return { sets, handler }
 }
 
-test('a click on the band writes the other value and the band drops (auto)', async ($, on) => {
+test('a click on the band writes the other value and the band drops (auto)', OPTIONS, async ($, on) => {
   const fake = fakeModeScript({ decision: 'sleep' }, { device: 'laptop', dev_mode: 'to_remote', decision: 'sleep' })
   on('session.root', () => ({ value: '/repo' }))
-  on('session.id', () => ({ value: 'session-0' }))
-  on('settings.read', () => ({ value: {} }))
+  on('process.hookEnv', hookEnv('session-0'))
   on('process.run', fake.handler)
   on('ui.toast', () => ({ value: undefined }))
   await $.command.run(SHOW)
@@ -131,13 +130,12 @@ test('a click on the band writes the other value and the band drops (auto)', asy
   await ui.unmount()
 })
 
-test('a click on a stale band writes the other value of what it shows', async ($, on) => {
+test('a click on a stale band writes the other value of what it shows', OPTIONS, async ($, on) => {
   const file: Record<string, string> = {}
   const defaults = { device: 'laptop', dev_mode: 'to_remote', decision: 'sleep' }
   const fake = fakeModeScript(file, defaults)
   on('session.root', () => ({ value: '/repo' }))
-  on('session.id', () => ({ value: 'session-0' }))
-  on('settings.read', () => ({ value: {} }))
+  on('process.hookEnv', hookEnv('session-0'))
   on('process.run', fake.handler)
   on('ui.toast', () => ({ value: undefined }))
   await $.command.run(SHOW)
@@ -153,35 +151,28 @@ test('a click on a stale band writes the other value of what it shows', async ($
   await ui.unmount()
 })
 
-test('a project without wStack.yaml still shows the band, with the init hint', async ($, on) => {
+test('a project without wStack.yaml still shows the band, with the init hint', OPTIONS, async ($, on) => {
   on('session.root', () => ({ value: '/elsewhere' }))
-  on('session.id', () => ({ value: 'session-0' }))
-  on('settings.read', () => ({ value: {} }))
-  on('process.run', (_, e) => {
-    if (e.argv[0] === 'claude') return ran(PLUGIN_LIST)
-    return ran('settings: none\ndevice: not set\ndev_mode: not set\ndecision: not set\n')
-  })
+  on('process.hookEnv', hookEnv('session-0'))
+  on('process.run', () => ran('settings: none\ndevice: not set\ndev_mode: not set\ndecision: not set\n'))
   await $.command.run(SHOW)
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect((await ui.find({ type: 'Text', text: /no wStack\.yaml/ }))?.text).toContain('/wstack:init-service')
   await ui.unmount()
 })
 
-const WSTACK_OPTIONS = { pluginConfigs: { 'wstack@wstack': { options: { vault_path: '/vault', tasks_dir: 'wStack/Tasks' } } } }
-
-test('the band shows the task of the session, found with its session id and the wstack vault', async ($, on) => {
+test('the band shows the task of the session, found with the session id and the plugin options', OPTIONS, async ($, on) => {
   const statusEnvs: (Record<string, string> | undefined)[] = []
   on('session.root', () => ({ value: '/repo' }))
-  on('session.id', () => ({ value: 'session-1' }))
-  on('settings.read', () => ({ value: WSTACK_OPTIONS }))
+  on('process.hookEnv', hookEnv('session-1'))
   on('process.run', (_, e) => {
-    if (e.argv[0] === 'claude') return ran(PLUGIN_LIST)
     statusEnvs.push(e.init?.env)
     return ran(STATUS)
   })
   const shown = await $.command.run(SHOW)
   expect(JSON.stringify(shown)).toContain('task: 2026-12-03-band-task')
   expect(statusEnvs.at(-1)).toEqual({
+    CLAUDE_PLUGIN_ROOT: '/w',
     CLAUDE_CODE_SESSION_ID: 'session-1',
     CLAUDE_PLUGIN_OPTION_VAULT_PATH: '/vault',
     CLAUDE_PLUGIN_OPTION_TASKS_DIR: 'wStack/Tasks',
@@ -193,32 +184,26 @@ test('the band shows the task of the session, found with its session id and the 
   }
 })
 
-test('a session with no task shows task: none, and no wstack options pass only the session id', async ($, on) => {
+test('a session with no task shows task: none, and an unset tasks_dir passes its default', { options: { vault_path: '/vault' } }, async ($, on) => {
   const statusEnvs: (Record<string, string> | undefined)[] = []
   on('session.root', () => ({ value: '/repo' }))
-  on('session.id', () => ({ value: 'session-2' }))
-  on('settings.read', () => ({ value: {} }))
+  on('process.hookEnv', hookEnv('session-2'))
   on('process.run', (_, e) => {
-    if (e.argv[0] === 'claude') return ran(PLUGIN_LIST)
     statusEnvs.push(e.init?.env)
     return ran(STATUS.replace('task: 2026-12-03-band-task', 'task: none'))
   })
   await $.command.run(SHOW)
-  expect(statusEnvs.at(-1)).toEqual({ CLAUDE_CODE_SESSION_ID: 'session-2' })
+  expect(statusEnvs.at(-1)?.CLAUDE_PLUGIN_OPTION_TASKS_DIR).toBe('Workflow/Tasks')
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect((await ui.find({ type: 'Text', text: /task:/ }))?.text).toContain('task: none')
   await ui.unmount()
 })
 
-test('a project without wStack.yaml shows a found task after the init hint, and hides task: none', async ($, on) => {
+test('a project without wStack.yaml shows a found task after the init hint, and hides task: none', OPTIONS, async ($, on) => {
   let taskLine = 'task: 2026-12-03-thinking-task'
   on('session.root', () => ({ value: '/elsewhere' }))
-  on('session.id', () => ({ value: 'session-0' }))
-  on('settings.read', () => ({ value: {} }))
-  on('process.run', (_, e) => {
-    if (e.argv[0] === 'claude') return ran(PLUGIN_LIST)
-    return ran(`settings: none\ndevice: not set\ndev_mode: not set\ndecision: not set\n${taskLine}\n`)
-  })
+  on('process.hookEnv', hookEnv('session-0'))
+  on('process.run', () => ran(`settings: none\ndevice: not set\ndev_mode: not set\ndecision: not set\n${taskLine}\n`))
   await $.command.run(SHOW)
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect((await ui.find({ type: 'Text', text: /no wStack\.yaml/ }))?.text).toContain('task: 2026-12-03-thinking-task')
