@@ -4,3 +4,4 @@ tests/tmp/
 /handover
 __pycache__/
 .claude-plugin/types/
+docs/superpowers/

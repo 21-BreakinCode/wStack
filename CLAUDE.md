@@ -38,5 +38,5 @@ Run `bash tests/run-all.sh` once. It runs every `tests/test_*.sh` file at the to
 ## Documents
 
 - `docs/spec.md` is the spec.
-- `docs/superpowers/specs/2026-11-18-wstack-design.md` is the design doc.
+- `docs/superpowers/specs/2026-11-18-wstack-design.md` is the design doc. Git ignores `docs/superpowers/`, so its specs and plans exist only on this Mac. Read them by path: search tools that follow `.gitignore` skip them.
 - `docs/decisions.md` holds decisions and spike results.

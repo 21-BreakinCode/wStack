@@ -211,9 +211,16 @@ for section in consumers gotchas open_questions; do
 done
 assert "templates/contract.md and templates/plan.md are gone" '[ ! -e "$repo_root/templates/contract.md" ] && [ ! -e "$repo_root/templates/plan.md" ]'
 assert "README states the sources rule of Ruling 4" 'grep -qF "\`team_docs\`, \`abilities\`, \`interfaces\`, and \`depends_on\` list their \`sources\` globs" "$repo_root/README.md"'
+contract_design="$repo_root/docs/superpowers/specs/2026-11-21-contract-gate-design.md"
+if [ -f "$contract_design" ]; then
 assert "design doc states the sources rule of Ruling 4" 'grep -qF "Every section except \`Team docs\`, \`Consumers\`, \`Gotchas\`, and \`Open questions\` has a \`sources\` comment." "$repo_root/docs/superpowers/specs/2026-11-21-contract-gate-design.md"'
+else
+  echo "SKIP design checks: $contract_design is not here (docs/superpowers is local only)"
+fi
 assert "spec.md layout lists the lib scripts" 'grep -qF "lib/frontmatter.sh         fm_get, fm_set, fm_append, fm_to_json:" "$repo_root/docs/spec.md"'
+if [ -f "$contract_design" ]; then
 assert "design doc names the withdrawn edit of a decision file" 'grep -qF "the gate sets the file'"'"'s \`status\` to \`withdrawn\`." "$repo_root/docs/superpowers/specs/2026-11-21-contract-gate-design.md" && grep -qF "Closed without a merge: drop the patch, set the \`status\` of the task'"'"'s decision files to \`withdrawn\`" "$repo_root/docs/superpowers/specs/2026-11-21-contract-gate-design.md"'
+fi
 assert "spec.md: contract writes are a note, not an approval rule" '! grep -qF "6. Writing the contract." "$repo_root/docs/spec.md" && grep -qxF "A contract write needs no new approval. The approved spec covers the gate'"'"'s contract update, and the write after a merge. A \`contract\` task covers \`write the contract files\` as a deliver target. Every write takes the lock folder \`<contract>.lock\`. A busy lock stops the task, and the agent never writes without the lock." "$repo_root/docs/spec.md"'
 
 # Evals for these flows. Each one needs the contract world and a grader.

@@ -4,7 +4,7 @@ Version: 1.0 (2026-11-18)
 Status: ready to build
 Source: the confirmed decisions in `claude/2027-workflow-review.md` (Life Manager project). If this spec and that log disagree, this spec wins.
 
-> Changes after version 1.0 live in `docs/superpowers/specs/2026-11-18-wstack-design.md`. If that design and this spec disagree, the design wins.
+> Changes after version 1.0 live in the design docs under `docs/superpowers/`. Git ignores that folder, so it exists only on the maintainer's computer. If a design there and this spec disagree, the design wins.
 
 ## 0. How to read this spec
 
@@ -766,7 +766,7 @@ The user approves in the Claude Code session, in the terminal or in the Claude a
 
 ## 14.1 Away and quiet modes
 
-Away mode lets Claude keep working while the user is away. A risky step goes through only with a fresh `proceed` judgment from the `wstack:risk-judge` agent (section 8). Quiet mode holds every step that other people can see. `/wstack:mode` shows and changes both. A project sets them also in `wStack.yaml` at its repository root. `dev_mode: only_local` turns quiet mode on, and `dev_mode: to_remote` lets steps reach the remote. `decision: sleep` turns away mode on, and `device: mobile` turns on the phone link of the task page. Unset keys use time defaults in UTC+8, or in the zone that the env var `WSTACK_TIMEZONE` names. The design is `docs/superpowers/specs/2026-11-29-away-and-quiet-modes-design.md`.
+Away mode lets Claude keep working while the user is away. A risky step goes through only with a fresh `proceed` judgment from the `wstack:risk-judge` agent (section 8). Quiet mode holds every step that other people can see. `/wstack:mode` shows and changes both. A project sets them also in `wStack.yaml` at its repository root. `dev_mode: only_local` turns quiet mode on, and `dev_mode: to_remote` lets steps reach the remote. `decision: sleep` turns away mode on, and `device: mobile` turns on the phone link of the task page. Unset keys use time defaults in UTC+8, or in the zone that the env var `WSTACK_TIMEZONE` names.
 
 The kill switch is the file `~/.wstack/guard-off`. Remove it with `rm ~/.wstack/guard-off` to turn the guard back on.
 

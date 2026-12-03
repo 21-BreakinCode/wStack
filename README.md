@@ -205,7 +205,7 @@ The script needs `playwright-cli` and network access to the jsDelivr CDN.
 
 ## Away and quiet modes
 
-Away mode lets Claude keep working while you sleep. A risky step goes through only with a fresh `proceed` judgment from the `wstack:risk-judge` agent. Quiet mode holds every step that other people can see. Run `/wstack:mode status` to see both. A project can also set them in `wStack.yaml` at its repository root, with the keys `device`, `dev_mode`, and `decision`. The `mode` skill lists the values and the defaults. Only you turn away mode on, turn quiet mode off, and add a personal repository. The design is `docs/superpowers/specs/2026-11-29-away-and-quiet-modes-design.md`.
+Away mode lets Claude keep working while you sleep. A risky step goes through only with a fresh `proceed` judgment from the `wstack:risk-judge` agent. Quiet mode holds every step that other people can see. Run `/wstack:mode status` to see both. A project can also set them in `wStack.yaml` at its repository root, with the keys `device`, `dev_mode`, and `decision`. The `mode` skill lists the values and the defaults. Only you turn away mode on, turn quiet mode off, and add a personal repository.
 
 The kill switch is the file `~/.wstack/guard-off`. It turns the guard off, except for quiet mode. Remove it with `rm ~/.wstack/guard-off`.
 

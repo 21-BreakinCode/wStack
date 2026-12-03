@@ -61,13 +61,18 @@ expected_headings='## Result summary
 ## Commits
 ## Raw files'
 assert "the 7 headings follow the order of spec section 12" '[ "$(grep "^## " <<< "$report")" = "$expected_headings" ]'
-spec_limits="$(awk '/^Fixed limits, in every report:/ { on = 1; next } on && /^#/ { exit } on && /^- / { sub(/^- /, ""); print }' "$spec")"
-assert "the spec lists 5 fixed limits" '[ "$(grep -c . <<< "$spec_limits")" = 5 ]'
-while IFS= read -r limit; do
-  assert "the report holds the spec limit word for word: $limit" 'grep -qxF -- "- $limit" <<< "$report"'
-done <<< "$spec_limits"
-assert "the limits hold the spec section 13 line on ignored files" \
-  'grep -qiF "an ignored file can change a build without a change to the tree id" "$spec" && grep -qxF -- "- An ignored file can change a build without a change to the tree id." <<< "$report"'
+# docs/superpowers is local only (git ignores it), so a fresh clone skips the checks against the design.
+if [ -f "$spec" ]; then
+  spec_limits="$(awk '/^Fixed limits, in every report:/ { on = 1; next } on && /^#/ { exit } on && /^- / { sub(/^- /, ""); print }' "$spec")"
+  assert "the spec lists 5 fixed limits" '[ "$(grep -c . <<< "$spec_limits")" = 5 ]'
+  while IFS= read -r limit; do
+    assert "the report holds the spec limit word for word: $limit" 'grep -qxF -- "- $limit" <<< "$report"'
+  done <<< "$spec_limits"
+  assert "the limits hold the spec section 13 line on ignored files" \
+    'grep -qiF "an ignored file can change a build without a change to the tree id" "$spec" && grep -qxF -- "- An ignored file can change a build without a change to the tree id." <<< "$report"'
+else
+  echo "SKIP design checks: $spec is not here (docs/superpowers is local only)"
+fi
 assert "the substitution table sits in the limits section, before the fixed limits" \
   '[ "$(line_no "## Limits")" -lt "$(line_no made-up-table-row)" ] && [ "$(line_no made-up-table-row)" -lt "$(line_no "- Local evidence")" ]'
 assert "R145: the limits list an edge from a caller outside the stack" \
