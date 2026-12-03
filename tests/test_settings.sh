@@ -73,6 +73,40 @@ no_repo="$work_dir/plain"; mkdir -p "$no_repo"
 status_out="$(cd "$no_repo" && bash "$repo_root/scripts/wstack-mode.sh" status)"
 assert "status: no file" 'grep -qx "settings: none" <<<"$status_out" && grep -qx "device: not set" <<<"$status_out"'
 
+# status names the open task of the session: its session id in any folder, else the worktree that wStack made for it.
+vault="$work_dir/vault"
+write_spec() {  # <spec folder> <task_id> <status> <work_type> <workspace_cwd> <task_branch> <session id>
+  mkdir -p "$1"
+  printf -- '---\ntask_id: %s\nwork_type: %s\nstatus: %s\nworkspace_cwd: %s\ntask_branch: %s\nsession_ids: ["%s"]\n---\n' \
+    "$2" "$4" "$3" "$5" "$6" "$7" >"$1/spec.md"
+}
+alpha_session=11111111-1111-4111-8111-111111111111 beta_session=22222222-2222-4222-8222-222222222222
+gamma_session=33333333-3333-4333-8333-333333333333 delta_session=44444444-4444-4444-8444-444444444444
+other_session=55555555-5555-4555-8555-555555555555
+write_spec "$vault/Tasks/2026-12-01-alpha/work" 2026-12-01-alpha executing code "$worktree" feature "$alpha_session"
+write_spec "$vault/Tasks/2026-12-02-beta/work" 2026-12-02-beta executing contract "$repo" "" "$beta_session"
+write_spec "$vault/Tasks/2026-11-30-gamma/work" 2026-11-30-gamma delivered code "$worktree" feature "$gamma_session"
+write_spec "$vault/Tasks/2026-11-29-delta" 2026-11-29-delta verifying thinking "$no_repo" "" "$delta_session"
+mkdir -p "$worktree-2"
+task_line() {  # <folder> <session id>: the task line of status, with the test vault
+  (cd "$1" && WSTACK_VAULT_PATH="$vault" WSTACK_TASKS_DIR=Tasks CLAUDE_CODE_SESSION_ID="$2" bash "$repo_root/scripts/wstack-mode.sh" status | grep '^task: ')
+}
+assert "status task: a session id finds its task in a folder with no git" '[ "$(task_line "$no_repo" "$beta_session")" = "task: 2026-12-02-beta" ]'
+assert "status task: the session id wins over the worktree folder" '[ "$(task_line "$worktree" "$beta_session")" = "task: 2026-12-02-beta" ]'
+assert "status task: a new session in the wStack worktree finds its task" '[ "$(task_line "$worktree" "$other_session")" = "task: 2026-12-01-alpha" ]'
+assert "status task: no session id, the worktree still counts" '[ "$(task_line "$worktree" "")" = "task: 2026-12-01-alpha" ]'
+assert "status task: a subfolder of the worktree counts" '[ "$(task_line "$worktree/sub dir" "$other_session")" = "task: 2026-12-01-alpha" ]'
+assert "status task: a sibling folder with a longer name does not count" '[ "$(task_line "$worktree-2" "$other_session")" = "task: none" ]'
+assert "status task: a task with no task_branch does not claim its folder" '[ "$(task_line "$repo" "$other_session")" = "task: none" ]'
+assert "status task: a delivered task does not show" '[ "$(task_line "$no_repo" "$gamma_session")" = "task: none" ]'
+assert "status task: an old task folder with no work/ counts" '[ "$(task_line "$repo" "$delta_session")" = "task: 2026-11-29-delta" ]'
+plugin_option_line="$(cd "$worktree" && CLAUDE_PLUGIN_OPTION_VAULT_PATH="$vault" CLAUDE_PLUGIN_OPTION_TASKS_DIR=Tasks CLAUDE_CODE_SESSION_ID="$beta_session" bash "$repo_root/scripts/wstack-mode.sh" status | grep '^task: ' || true)"
+assert "status task: the plugin option names find the vault" '[ "$plugin_option_line" = "task: 2026-12-02-beta" ]'
+env_wins_line="$(cd "$worktree" && WSTACK_VAULT_PATH="$vault" WSTACK_TASKS_DIR=Tasks CLAUDE_PLUGIN_OPTION_VAULT_PATH="$work_dir/no vault" bash "$repo_root/scripts/wstack-mode.sh" status | grep '^task: ' || true)"
+assert "status task: WSTACK_VAULT_PATH wins over the plugin option" '[ "$env_wins_line" = "task: 2026-12-01-alpha" ]'
+no_vault_line="$(cd "$worktree" && env -u WSTACK_VAULT_PATH -u CLAUDE_PLUGIN_OPTION_VAULT_PATH CLAUDE_CODE_SESSION_ID="$alpha_session" bash "$repo_root/scripts/wstack-mode.sh" status | grep '^task: ' || true)"
+assert "status task: no vault prints none" '[ "$no_vault_line" = "task: none" ]'
+
 # The guard reads the step's project and guards the file like a mode file.
 guard_decision() {  # <cwd> <tool> <command> [<file_path>]
   local payload output
