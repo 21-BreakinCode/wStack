@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.22.0 - 2026-12-04
+
+- **breaking:** wStack has 8 skills that you start, not 15. The old names are gone. Use the new ones:
+
+  | Old command | New command |
+  |---|---|
+  | `/wstack:init-org`, `/wstack:init-service`, `/wstack:mode init` | `/wstack:align-contract` |
+  | `/wstack:open-contract` | `/wstack:contract` |
+  | `/wstack:draw-contract` | `/wstack:contract <service> draw` |
+  | `/wstack:continue-work` | `/wstack:start-task --continue` |
+  | `/wstack:audit-review <task_id>` | `/wstack:start-task --task <task_id>` |
+  | `/wstack:build-stack`, `/wstack:run-stack` | `/wstack:stack` |
+  | `/wstack:create-handover <topic>` | `/wstack:handover <topic>` |
+  | `/wstack:wrap-up-handovers` | `/wstack:handover` |
+  | `/wstack:phone-link` | `/wstack:mode phone` |
+
+- **feat:** `/wstack:align-contract` is safe to run again. It scaffolds a missing org file, then does the old init-service work. If the contract exists, it redraws the stale deep dives and opens the contract page.
+- **feat:** wStack runs a missing step itself, in place of a stop that names another command. `start-task` aligns a repository that has no `wStack.yaml`, and it audits an `in-review` task. If the stack is not up, `/wstack:stack` builds it first. `align-contract` scaffolds a missing org file. A step that writes still asks you once.
+- **feat:** `/wstack:start-task` with no arguments also finds the paused session jobs of the current folder.
+- **fix:** With `decision: sleep`, the contract gate no longer asks whether to go on without a contract. It goes on and logs the decision. Work mode writes the decision setting in `run-log.md` before the first stage.
+- **feat:** Every page link that wStack prints is a `file://` URL, with the anchor of the section. Terminals such as Herdr open it on Cmd-click. `scripts/page-url.sh` makes the link.
+
 ## 0.21.0 - 2026-12-03
 
 - **breaking:** wStack needs no other plugin. Its own renderer in `scripts/page/` builds every page: the task page, the asks, the retro page, the stack report, the notes, and the contract deep dives. It needs Node.js 20 or later. The renderer is inspired by answer-me-with-html, and its code comes from answer-me-with-html 0.6.4 under the MIT license. `scripts/page/README.md` lists what came from where.

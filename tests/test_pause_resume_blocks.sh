@@ -4,7 +4,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 source "$repo_root/scripts/lib/frontmatter.sh"
-resume_skill="$repo_root/skills/continue-work/SKILL.md"
+resume_skill="$repo_root/skills/start-task/references/continue.md"
 pause_skill="$repo_root/skills/pause-work/SKILL.md"
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT

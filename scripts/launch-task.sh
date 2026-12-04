@@ -6,11 +6,11 @@
 # A code task worktree starts at a fresh fetch of origin/HEAD (the remote default branch), never at the checkout's
 # HEAD. Its branch is <email local part>/<ticket key>/<slug> when the Goal names a ticket key, else wstack/<slug>.
 # The branch name goes to task_branch in spec.md and to branch in task.md.
-# A repository must have wStack.yaml (from /wstack:init-service). device: mobile in it sets mobile in spec.md (the phone link).
+# A repository must have wStack.yaml (from /wstack:align-contract). device: mobile in it sets mobile in spec.md (the phone link).
 # Exit codes:
 #   1 bad input
 #   6 git could not create the worktree ("could not create worktree: <stderr>")
-#   7 the repository has no wStack.yaml ("no wStack.yaml in <path>: run /wstack:init-service in the repository first")
+#   7 the repository has no wStack.yaml ("no wStack.yaml in <path>: run /wstack:align-contract in the repository first")
 # Exit 6 and 7 set status to cancelled first, so the task leaves the open list.
 set -euo pipefail
 
@@ -57,7 +57,7 @@ done
 task_id="$(fm_get "$task_dir/spec.md" task_id)"
 work_type="$(fm_get "$task_dir/spec.md" work_type)"
 if [ -n "$repo_path" ] && ! settings_file "$repo_path" >/dev/null; then
-  cancel_and_fail "no wStack.yaml in $repo_path: run /wstack:init-service in the repository first" 7
+  cancel_and_fail "no wStack.yaml in $repo_path: run /wstack:align-contract in the repository first" 7
 fi
 if [ "$(project_setting device "${repo_path:-$PWD}")" = mobile ]; then
   fm_set "$task_dir/spec.md" mobile true

@@ -1,23 +1,10 @@
----
-name: init-org
-description: "Scaffold handover_handler__initiation.md for the current ORG in $LifeOS/01Project/$ORG/. One-time per ORG."
-allowed-tools: ["Bash", "Read", "Write", "AskUserQuestion"]
-disable-model-invocation: true
----
+# Org scaffold
 
-# /wstack:init-org
-
-One-time setup per ORG. Creates `handover_handler__initiation.md` in `$LifeOS/01Project/$ORG/`. Safe to re-run. If already initialized, it does nothing.
+`/wstack:align-contract` runs these steps when the org has no initiation file. They create `handover_handler__initiation.md` in `$LifeOS/01Project/$ORG/`. Safe to re-run. If already initialized, it does nothing.
 
 ## Vault location
 
-Resolve the vault path. Take the first value that is set and is not a literal `${user_config...}` text, in this order: the shell variable `WSTACK_VAULT_PATH`, then `EVAL_WSTACK_VAULT_PATH`, then `${user_config.vault_path}`. Print the two shell variables in one call:
-
-```sh
-printf '%s\n' "VAULT_PATH WSTACK=${WSTACK_VAULT_PATH:-} EVAL=${EVAL_WSTACK_VAULT_PATH:-}"
-```
-
-If no value is set, ask the user for it and stop. If the value is a relative path, make it absolute with `cd <value> && pwd`. Each Bash call is a new shell. Start each Bash call that needs the vault with `vault=<the absolute path>; export LIFEOS_ROOT="$vault"`.
+Use the vault path that the `align-contract` skill resolved, because a reference file cannot read `${user_config...}` values. Each Bash call is a new shell. Start each Bash call that needs the vault with `vault=<the absolute path>; export LIFEOS_ROOT="$vault"`.
 
 ## Flow
 
@@ -77,7 +64,7 @@ Next steps:
   1. Edit the file in Obsidian. Fill in:
      - github_orgs (frontmatter)
      - One Prompt Clone (bash block)
-  2. Run /wstack:init-service from each repo to populate the Service Mapping table.
+  2. `/wstack:align-contract` goes on and adds the mapping row of the repo.
 ```
 
 ## Non-negotiable rules

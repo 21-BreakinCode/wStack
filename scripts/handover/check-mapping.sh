@@ -4,7 +4,7 @@
 # Usage: check-mapping.sh <vault> <org>
 # Prints a header line, then one tab-separated line per row:
 #   status app_name repo_path repo link ignore vault contract notes
-# status: ok, fix (init-service can fix the row), or broken (the repo path is
+# status: ok, fix (align-contract can fix the row), or broken (the repo path is
 # missing or is not a git work tree). The contract column does not count
 # toward status.
 # Exit codes: 0 every row ok, 1 a row is fix or broken, 2 error.

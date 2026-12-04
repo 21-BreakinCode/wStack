@@ -1,6 +1,6 @@
 # Write a stack slice
 
-A slice is the folder that tells `/wstack:build-stack` how to run one service. You write it by hand in the vault, at `Services/<app>/stack/`, next to the service's contract. The scripts check it and stop with a reason on each problem. Read this file, then copy the example slices in `${CLAUDE_PLUGIN_ROOT}/tests/fixtures/stack/vault/01Project/Acme/Services/`.
+A slice is the folder that tells `/wstack:stack` how to run one service. You write it by hand in the vault, at `Services/<app>/stack/`, next to the service's contract. The scripts check it and stop with a reason on each problem. Read this file, then copy the example slices in `${CLAUDE_PLUGIN_ROOT}/tests/fixtures/stack/vault/01Project/Acme/Services/`.
 
 ## Which services need a slice
 
@@ -55,7 +55,7 @@ stubs:
 - A values template can read a nested field, for example `{{ .Data.data.mongo.uri }}`. The gate marks list items and nested leaves as Vault values, so they need `swap` or `allow_real`.
 - An env var with `valueFrom.secretKeyRef` or `valueFrom.configMapKeyRef` gets its value from the Secret or ConfigMap of the same name in the same chart. Classify it once, under `env`. A ref to an object that the chart does not render, `fieldRef`, and `resourceFieldRef` get no value.
 
-You do not have to classify every key before the first build. Write `env_source` and the keys that you know. `/wstack:build-stack` renders the template, and the key gate lists every key that has no entry and stops. Add those keys and run it again. The gate prints key paths only, never values.
+You do not have to classify every key before the first build. Write `env_source` and the keys that you know. `/wstack:stack` renders the template, and the key gate lists every key that has no entry and stops. Add those keys and run it again. The gate prints key paths only, never values.
 
 ## compose.yml
 
@@ -142,7 +142,7 @@ def round_trip_completes():
 - `stack.run(app, command, timeout=600, service=None, env=None)` starts a one-shot job of a slice service, for example a CronJob command such as `["yarn", "op:gen"]`. It returns the exit code and the last 200 lines of redacted output. If the app has more than one compose service, pass `service`. `env` is a dict of names to one-line values, at most 20, and no name can start with `WSTACK_`. The report shows the env names, never the values.
 - `stack.storage_put(bucket, path, data)` uploads bytes to the storage emulator. If the bucket does not exist, it creates the bucket first.
 - `stack.stub(to_app, path, body, status=200)` makes the recorder answer `${WSTACK_URL_<TO_APP>}/<path>` with `body` for the current scenario only. It comes before the `stubs/` files. The path is relative and has no `..`. A scenario that calls it is not marked injected, because the stub stands in for an app outside the stack.
-- Each real edge needs a passing happy scenario and a passing failure scenario. A real edge is an edge between two apps that both run in the stack. Otherwise `/wstack:run-stack` writes no pass stamp.
+- Each real edge needs a passing happy scenario and a passing failure scenario. A real edge is an edge between two apps that both run in the stack. Otherwise `/wstack:stack` writes no pass stamp.
 - A stack with no real edge can still get a pass stamp. The output and the report then say that the run proved no cross-service call.
 ## The org deny list
 

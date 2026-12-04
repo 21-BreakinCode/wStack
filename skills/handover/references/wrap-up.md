@@ -1,23 +1,10 @@
----
-name: wrap-up-handovers
-description: "Vault-wide daily wrap-up. Discovers active handovers, batches user decisions, executes archives/updates/suspensions in parallel."
-allowed-tools: ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "Agent", "AskUserQuestion"]
-disable-model-invocation: true
----
-
-# /wstack:wrap-up-handovers
+# Wrap up the handovers
 
 Daily wrap-up routine for renewing handover docs in the Obsidian vault. Vault-wide, not repo-scoped.
 
 ## Vault location
 
-Resolve the vault path. Take the first value that is set and is not a literal `${user_config...}` text, in this order: the shell variable `WSTACK_VAULT_PATH`, then `EVAL_WSTACK_VAULT_PATH`, then `${user_config.vault_path}`. Print the two shell variables in one call:
-
-```sh
-printf '%s\n' "VAULT_PATH WSTACK=${WSTACK_VAULT_PATH:-} EVAL=${EVAL_WSTACK_VAULT_PATH:-}"
-```
-
-If no value is set, ask the user for it and stop. If the value is a relative path, make it absolute with `cd <value> && pwd`. Each Bash call is a new shell. Start each Bash call that needs the vault with `vault=<the absolute path>; export LIFEOS_ROOT="$vault"`.
+Use the vault path that the `handover` skill resolved, because a reference file cannot read `${user_config...}` values. Each Bash call is a new shell. Start each Bash call that needs the vault with `vault=<the absolute path>; export LIFEOS_ROOT="$vault"`.
 
 ## Archive destination
 

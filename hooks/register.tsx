@@ -92,7 +92,7 @@ export const register: Register = (on, options) => {
     if (key && value && rest.length === 0) return { text: await setValue($, optionEnv, key, value) }
     if (key) return { text: USAGE }
     const settings = await refresh($, optionEnv)
-    if (!settings?.file) return { text: 'This project has no wStack.yaml. Run /wstack:init-service first.' }
+    if (!settings?.file) return { text: 'This project has no wStack.yaml. Run /wstack:align-contract first.' }
     const shown = settings.rows.map(row => `${row.key}: ${row.value} (${row.source})`).join('\n')
     return { text: `${settings.file}\n${shown}\ntask: ${settings.task ?? 'none'}\n${USAGE}` }
   })
@@ -104,7 +104,7 @@ export const register: Register = (on, options) => {
     // Shown in every project where the wstack plugin is on: the band is part of it.
     if (!settings.file) {
       const foundTask = settings.task ? ` task: ${settings.task}` : ''
-      return <Text dimColor>{`wStack: no wStack.yaml here. Run /wstack:init-service to add one.${foundTask}`}</Text>
+      return <Text dimColor>{`wStack: no wStack.yaml here. Run /wstack:align-contract to add one.${foundTask}`}</Text>
     }
     return (
       <Box>

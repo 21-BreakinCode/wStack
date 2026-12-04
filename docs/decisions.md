@@ -570,3 +570,22 @@ Output:
 Result: `limits-confirmed`. I ran each case once. I saw no sign of the WorktreeCreate hook in the output. I did not test an interactive session.
 
 Effect on plan: `/start-task` can enter a task worktree of its own repository from any folder, and can enter it again after `ExitWorktree` keep. It cannot enter a worktree of another repository. The design needs no change.
+
+## D-CMD: Fewer commands (0.22.0, 2026-12-04)
+
+wStack had 15 commands that the user typed. Seven steps stopped and named another command to run first, for example "run /wstack:init-service in the repository first". The user asked for fewer commands, and for wStack to run a missing step itself.
+
+Decision: 8 skills that the user starts. Each merged skill keeps the steps of each old command, unchanged, in its `references/` folder. A reference file cannot read `${user_config.*}` values, so the skill file resolves them and passes them on.
+
+- `align-contract` takes `init-org`, `init-service`, `mode init`, and the redraw of stale deep dives. It is safe to run again.
+- `contract` takes `open-contract` and `draw-contract`. It is the one skill that Claude can start from plain words, because it only reads, except for a draw on request.
+- `start-task` takes `continue-work` (`--continue`) and `audit-review` (`--task <id>` on an `in-review` task).
+- `stack` takes `build-stack` and `run-stack`. `handover` takes `create-handover` and `wrap-up-handovers`. `mode` takes `phone-link` (`mode phone`).
+
+Options the user turned down: thin aliases of the old names for one version, and a merge of the contract and setup skills only.
+
+A step that writes still asks the user once. With `decision: sleep`, a question with options does not ask, and the contract gate goes on without a missing contract.
+
+Page links print as `file://` URLs from `scripts/page-url.sh`, because the Herdr terminal opens a `file://` link on Cmd-click but not a plain path with `#anchor`.
+
+Follow-up: the skill text is 248 KB, about 62k tokens. A code task loads about 116 KB of it: start-task, its confirmation, execute, verify, and decisions steps, deliver-task, build-task-page, and capture-evidence. A later task sets a size budget and rewrites the skills to fit it.

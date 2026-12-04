@@ -36,15 +36,15 @@ for name in pipeline launcher layout; do
   fi
 done
 
-assert "CLAUDE.md lists build-stack and run-stack as user-invoked" 'grep -qF "\`build-stack\` and \`run-stack\` are also user-invoked" "$repo_root/CLAUDE.md"'
+assert "CLAUDE.md lists stack as user-invoked" 'grep -F "disable-model-invocation" "$repo_root/CLAUDE.md" | grep -qF "\`stack\`"'
 bare_script_refs=0
-for stack_skill in build-stack run-stack; do
+for stack_file in SKILL.md references/build.md references/run.md; do
   # each scripts/ path on its own, so a full path cannot hide a bare one on the same line
-  grep -oE '[^[:space:]"`(]*scripts/' "$repo_root/skills/$stack_skill/SKILL.md" | grep -vxF '${CLAUDE_PLUGIN_ROOT}/scripts/' >/dev/null && bare_script_refs=1
+  grep -oE '[^[:space:]"`(]*scripts/' "$repo_root/skills/stack/$stack_file" | grep -vxF '${CLAUDE_PLUGIN_ROOT}/scripts/' >/dev/null && bare_script_refs=1
 done
 assert "stack skills name scripts only as CLAUDE_PLUGIN_ROOT paths" '[ "$bare_script_refs" -eq 0 ]'
-build_skill="$repo_root/skills/build-stack/SKILL.md"
-run_skill="$repo_root/skills/run-stack/SKILL.md"
+build_skill="$repo_root/skills/stack/references/build.md"
+run_skill="$repo_root/skills/stack/references/run.md"
 assert "R148: build-stack loops on stack-build.sh and names exit codes 0, 4, 3, 1, and 2" \
   'grep -qF "scripts/stack-build.sh\" --vault \"<vault>\" --tree \"<tree>\"" "$build_skill" && grep -qF -- "- 0: " "$build_skill" && grep -qF -- "- 4: " "$build_skill" && grep -qF -- "- 3: " "$build_skill" && grep -qF -- "- 1 or 2: " "$build_skill"'
 assert "R148: build-stack runs no build step script itself" \
@@ -94,6 +94,6 @@ assert "README installs no plugin but wstack and credits answer-me-with-html" \
 assert "README, spec, skills, agents, and evals name no review page, spec.html, review.html, or a merge in Deliver" \
   '! grep -rnE "review page|review\.html|spec\.html|a merge included" "$readme" "$repo_root/docs/spec.md" "$repo_root/skills" "$repo_root/agents" "$repo_root/evals"'
 assert "spec.md describes task.md, work/, and the task page sections with their anchors" \
-  'spec="$repo_root/docs/spec.md"; grep -qF "  task.md " "$spec" && grep -qF "  work/" "$spec" && grep -qF "#develop-details" "$spec" && grep -qF "#review-points" "$spec" && grep -qF "### 7.7 Audit: /wstack:audit-review" "$spec"'
+  'spec="$repo_root/docs/spec.md"; grep -qF "  task.md " "$spec" && grep -qF "  work/" "$spec" && grep -qF "#develop-details" "$spec" && grep -qF "#review-points" "$spec" && grep -qF "### 7.7 Audit: /wstack:start-task --task <task_id>" "$spec"'
 
 finish

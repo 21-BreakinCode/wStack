@@ -102,7 +102,7 @@ Reply with one line: the two counts and the id of each blocking finding.
 
 ## Audit mode
 
-The `/wstack:audit-review` skill dispatches you in audit mode. The prompt gives the task folder, the repository folder, and the head commit of the pull request. Days can pass after the review, and other people can push. Your job is to find where the code at the head no longer matches the design and the develop details of the task.
+The `/wstack:start-task --task <task_id>` skill dispatches you in audit mode. The prompt gives the task folder, the repository folder, and the head commit of the pull request. Days can pass after the review, and other people can push. Your job is to find where the code at the head no longer matches the design and the develop details of the task.
 
 1. Read the design in `spec.md` and the develop details in `review.md`.
 2. Read the code at the head with `git show <head>:<path>`. Read each file that `spec.md` or `review.md` names. Read `git log <head>` for commits after the review.

@@ -234,7 +234,7 @@ assert "a scenario name that is not a function name exits 2" '[ "$status" = 2 ]'
 run_stack "$stack_id" --feature "$work_dir/none.py"
 assert "a feature file that does not exist exits 2" '[ "$status" = 2 ]'
 run_stack "$stack_id"
-assert "no plan.json exits 3 and says to run /build-stack" '[ "$status" = 3 ] && [[ "$out" == *"run /build-stack"* ]]'
+assert "no plan.json exits 3 and says to run /wstack:stack" '[ "$status" = 3 ] && [[ "$out" == *"run /wstack:stack"* ]]'
 
 write_plan up false
 mkdir -p "$work_dir/full-bundle"
@@ -245,13 +245,13 @@ assert "R98: a bundle folder that is not empty exits 2 and keeps its files" \
 
 write_plan planned false
 run_stack "$stack_id"
-assert "check 1: status planned exits 3 and says to run /build-stack" \
-  '[ "$status" = 3 ] && [[ "$out" == *"is not up"* ]] && [[ "$out" == *"run /build-stack"* ]]'
+assert "check 1: status planned exits 3 and says to run /wstack:stack" \
+  '[ "$status" = 3 ] && [[ "$out" == *"is not up"* ]] && [[ "$out" == *"run /wstack:stack"* ]]'
 
 write_plan up true
 run_stack "$stack_id"
 assert "R99: a missing tree record exits 3 with the tree line" \
-  '[ "$status" = 3 ] && grep -qxF "$(tree_of worker-a): missing" <<< "$out" && [[ "$out" == *"run /build-stack"* ]]'
+  '[ "$status" = 3 ] && grep -qxF "$(tree_of worker-a): missing" <<< "$out" && [[ "$out" == *"run /wstack:stack"* ]]'
 task_dir="$work_dir/task"
 mkdir -p "$task_dir"
 printf -- '---\nstatus: executing\n---\n' > "$task_dir/spec.md"

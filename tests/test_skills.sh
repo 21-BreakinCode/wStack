@@ -3,7 +3,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 
-expected_skills="audit-review build-stack build-task-page capture-evidence continue-work create-handover deliver-task draw-contract init-org init-service mode open-contract pause-work phone-link run-retro run-stack start-task wrap-up-handovers"
+expected_skills="align-contract build-task-page capture-evidence contract deliver-task handover mode pause-work run-retro stack start-task"
 actual_skills="$(ls "$repo_root/skills" | sort | tr '\n' ' ' | sed 's/ $//')"
 assert "skill folders" '[ "$actual_skills" = "$expected_skills" ]'
 
@@ -19,19 +19,19 @@ for ref in $(grep -rhoE '\$\{CLAUDE_PLUGIN_ROOT\}/[A-Za-z0-9_./-]+' "$repo_root/
 done
 assert "every CLAUDE_PLUGIN_ROOT path exists" '[ "$missing_refs" -eq 0 ]'
 
-old_names='/wstack:retro([^-a-z]|$)|the (deliver|evidence|review-page) skill|skills/(retro|evidence|deliver|review-page)/'
+old_names='/wstack:retro([^-a-z]|$)|the (deliver|evidence|review-page) skill|skills/(retro|evidence|deliver|review-page)/|/wstack:(init-org|init-service|draw-contract|open-contract|continue-work|audit-review|build-stack|run-stack|create-handover|wrap-up-handovers|phone-link)([^-a-z]|$)|skills/(init-org|init-service|draw-contract|open-contract|continue-work|audit-review|build-stack|run-stack|create-handover|wrap-up-handovers|phone-link)/'
 old_status=0
 old_hits="$(git -C "$repo_root" grep -lE "$old_names" -- . ':!CHANGELOG.md' ':!docs/decisions.md' ':!docs/superpowers' ':!tests/test_skills.sh')" || old_status=$?
 assert "old-name search ran" '[ "$old_status" -le 1 ]'
 assert "no old skill names in current files" '[ -z "$old_hits" ]'
-for skill in audit-review build-stack create-handover init-org init-service mode pause-work phone-link continue-work run-retro run-stack start-task wrap-up-handovers; do
+for skill in align-contract handover mode pause-work run-retro stack start-task; do
   assert "$skill is user-invoked" 'grep -qx "disable-model-invocation: true" "$repo_root/skills/$skill/SKILL.md"'
 done
 for skill in build-task-page capture-evidence deliver-task; do
   assert "$skill is a helper" 'grep -qx "user-invocable: false" "$repo_root/skills/$skill/SKILL.md"'
 done
-assert "open-contract stays model-invocable" '! grep -q "disable-model-invocation" "$repo_root/skills/open-contract/SKILL.md" && grep -qF "contract-open.sh" "$repo_root/skills/open-contract/SKILL.md"'
-assert "draw-contract stays model-invocable" '! grep -q "disable-model-invocation" "$repo_root/skills/draw-contract/SKILL.md" && grep -qF "contract-diagram.sh install" "$repo_root/skills/draw-contract/SKILL.md"'
+assert "contract stays model-invocable, opens, and routes a draw" '! grep -q "disable-model-invocation" "$repo_root/skills/contract/SKILL.md" && grep -qF "contract-open.sh" "$repo_root/skills/contract/SKILL.md" && grep -qF "skills/contract/references/draw.md" "$repo_root/skills/contract/SKILL.md" && grep -qF "contract-diagram.sh install" "$repo_root/skills/contract/references/draw.md"'
+assert "reference files carry no skill frontmatter" '! grep -lx "disable-model-invocation: true" "$repo_root"/skills/*/references/*.md'
 assert "no skill, agent, or manifest needs diagram-design" '! grep -rq "diagram-design" "$repo_root/.claude-plugin" "$repo_root/skills" "$repo_root/agents"'
 assert "start-task holds the wait rule" 'grep -qF "never end a turn to wait" "$repo_root/skills/start-task/SKILL.md"'
 assert "run-retro names the -2 rule for a second retro in a week" 'grep -qF "write \`\$week-2\` instead, then \`\$week-3\`" "$repo_root/skills/run-retro/SKILL.md"'
@@ -39,7 +39,7 @@ assert "run-retro uses retro_name in every retro file path" '! grep -qF "\$retro
 # Contract drift in run-retro
 retro_skill="$repo_root/skills/run-retro/SKILL.md"
 assert "run-retro: step 7 hands over to Contract drift, step 8 asks after it" '[ "$(grep -n "^7\. .*Contract drift" "$retro_skill" | head -1 | cut -d: -f1)" -lt "$(grep -n "^## Contract drift" "$retro_skill" | cut -d: -f1)" ] && [ "$(grep -n "^## Contract drift" "$retro_skill" | cut -d: -f1)" -lt "$(grep -n "^## After the user picks" "$retro_skill" | cut -d: -f1)" ]'
-assert "run-retro drift skips a non-git directory, an unmapped repository, and a missing contract" 'grep -qF "Contract: not a git project" "$retro_skill" && grep -qF "Contract: not mapped" "$retro_skill" && grep -qF "/wstack:init-service" "$retro_skill"'
+assert "run-retro drift skips a non-git directory, an unmapped repository, and a missing contract" 'grep -qF "Contract: not a git project" "$retro_skill" && grep -qF "Contract: not mapped" "$retro_skill" && grep -qF "/wstack:align-contract" "$retro_skill"'
 assert "run-retro drift uses contract-path.sh and contract-check.sh" 'grep -qF "contract-path.sh" "$retro_skill" && grep -qF "contract-check.sh" "$retro_skill"'
 assert "run-retro drift fetches, and fast-forwards only on a clean base branch" 'grep -qF "fetch origin" "$retro_skill" && grep -qF "merge --ff-only" "$retro_skill" && grep -qF "status --porcelain" "$retro_skill" && ! grep -qE "git (-C [^ ]+ )?(rebase|stash|pull)( |$)" "$retro_skill"'
 assert "run-retro drift dispatches contract-reader and writes the patch and before copy in retro_dir" 'grep -qF "wstack:contract-reader" "$retro_skill" && grep -qF "\$retro_name.contract-patch.yaml" "$retro_skill" && ! grep -qF ".contract-patch.md" "$retro_skill"'
@@ -51,14 +51,14 @@ assert "run-retro drift handles no patch, no stale section, empty base branch, d
 assert "run-retro reads every finished task once, with no 7-day window" 'grep -qF "no task to read" "$retro_skill" && grep -qF "Tasks read: <finished count> finished, <open count> open, on <today>." "$retro_skill" && ! grep -qF -e "--days" "$retro_skill" && ! grep -qF "last 7 days" "$retro_skill"'
 assert "run-retro: every skip adds a Contract status line to the retro file" 'grep -qF "Every outcome has a status line that starts with \`Contract:\`" "$retro_skill" && grep -qF "Contract: missing" "$retro_skill"'
 assert "no obsidian-kit names in skills" '! grep -rqE "obsidian-kit:|OBSIDIAN_KIT_|resolve_via_handover" "$repo_root/skills"'
-for s in init-org init-service create-handover wrap-up-handovers pause-work continue-work; do assert "$s reads vault_path" 'grep -qF "\${user_config.vault_path}" "$repo_root/skills/$s/SKILL.md"'; done
-assert "init-service sets REPO_ROOT before the mapped skip" '[ "$(grep -n "REPO_ROOT=" "$repo_root/skills/init-service/SKILL.md" | head -1 | cut -d: -f1)" -lt "$(grep -n "skip to Phase 4a" "$repo_root/skills/init-service/SKILL.md" | head -1 | cut -d: -f1)" ]'
-init_skill="$repo_root/skills/init-service/SKILL.md"
+for s in align-contract contract handover stack pause-work start-task; do assert "$s reads vault_path" 'grep -qF "\${user_config.vault_path}" "$repo_root/skills/$s/SKILL.md"'; done
+assert "init-service sets REPO_ROOT before the mapped skip" '[ "$(grep -n "REPO_ROOT=" "$repo_root/skills/align-contract/SKILL.md" | head -1 | cut -d: -f1)" -lt "$(grep -n "skip to Phase 4a" "$repo_root/skills/align-contract/SKILL.md" | head -1 | cut -d: -f1)" ]'
+init_skill="$repo_root/skills/align-contract/SKILL.md"
 assert "init-service takes repo paths and --check" 'grep -qF "argument-hint: \"[<repo-path> ...] | --check\"" "$init_skill" && grep -qF "not a git work tree: \$TARGET" "$init_skill" && grep -qF "stops that target only" "$init_skill"'
 assert "init-service reads the repo from TARGET, never from the session folder" 'grep -qF "cd \"\$TARGET\" && bash" "$init_skill" && grep -qF "resolve-service.sh\" \"\$TARGET\"" "$init_skill" && ! grep -qE "git rev-parse --show-toplevel|resolve-service.sh\" \"\$PWD\"" "$init_skill"'
 assert "init-service confirms every repo with the link and exclude file paths" 'grep -qF "runs for every target, mapped or new, before any write" "$init_skill" && grep -qF "Exclude file: \$EXCLUDE_FILE" "$init_skill" && grep -qF "No, skip this repo" "$init_skill"'
 assert "init-service check mode runs the read-only script and offers the init flow" 'grep -qF "scripts/handover/check-mapping.sh\" \"\$vault\" \"\$ORG\"" "$init_skill" && grep -qF "Check mode writes nothing." "$init_skill" && grep -qF "Each repo still gets its own Phase 4a question." "$init_skill"'
-assert "init-service uses the exclude script" 'grep -q "scripts/handover/ensure-exclude.sh" "$repo_root/skills/init-service/SKILL.md"'
+assert "init-service uses the exclude script" 'grep -q "scripts/handover/ensure-exclude.sh" "$repo_root/skills/align-contract/SKILL.md"'
 # A3-8: a later Verify round replaces the evidence lines
 assert "verify clears old evidence lines first" 'grep -q "First delete every line under .## Evidence." "$repo_root/skills/start-task/references/verify.md"'
 # Tasks run in the current session: launch and resume enter the task worktree, a refusal hands off with a cd line
@@ -67,7 +67,10 @@ resume_section="$(awk '/^## Resume mode/ {on=1; next} /^## / {on=0} on' "$repo_r
 refused_cd_line='If the tool refuses, print `cd "<repo path>" && claude "/wstack:start-task --task <task_id>"` and stop.'
 assert "launch calls EnterWorktree" 'grep -qF "call the \`EnterWorktree\` tool with \`path\` set to \`workspace_cwd\`" <<<"$launch_section" && grep -qF "run work mode in this session" <<<"$launch_section"'
 assert "refused EnterWorktree prints the cd line" 'grep -qF "$refused_cd_line" <<<"$launch_section" && grep -qF "$refused_cd_line" <<<"$resume_section"'
-assert "router sends in-review to audit-review" 'grep -F "| \`in-review\` |" "$repo_root/skills/start-task/SKILL.md" | grep -qF "/wstack:audit-review <task_id>"'
+assert "router audits an in-review task inline" 'grep -F "| \`in-review\` |" "$repo_root/skills/start-task/SKILL.md" | grep -qF "skills/start-task/references/audit.md"'
+assert "launch exit 7 aligns the repository inline" 'grep -F "| 7 |" "$repo_root/skills/start-task/SKILL.md" | grep -qF "skills/align-contract/SKILL.md"'
+assert "work mode logs the decision setting before the first stage" 'grep -qF "Write the \`step\` line \`decision: <decision value>, away: <away value>\`" "$repo_root/skills/start-task/SKILL.md"'
+assert "start-task routes --continue to the continue steps" 'grep -qF "| \`--continue [" "$repo_root/skills/start-task/SKILL.md" && grep -qF "skills/start-task/references/continue.md" "$repo_root/skills/start-task/SKILL.md"'
 assert "no skill names resume-task.sh" '! grep -rqF "resume-task.sh" "$repo_root/skills" "$repo_root/agents" "$repo_root/scripts" "$repo_root/hooks" && [ ! -e "$repo_root/scripts/resume-task.sh" ]'
 assert "resume mode leaves a worktree with keep, then enters the task worktree" 'grep -qF "call \`ExitWorktree\` with \`action: \"keep\"\`" <<<"$resume_section" && grep -qF "\`EnterWorktree\`" <<<"$resume_section"'
 assert "resume mode in sleep picks the oldest stop item and logs the pick" 'grep -qF "wstack-mode.sh\" status" <<<"$resume_section" && grep -qF "oldest" <<<"$resume_section" && grep -qF "resume pick:" <<<"$resume_section"'
@@ -78,9 +81,9 @@ assert "resume step 5 compares real paths and treats a subfolder as inside" 'gre
 assert "launch leaves an entered worktree first" 'grep -qF "4. If this session entered a worktree with \`EnterWorktree\`, call \`ExitWorktree\` with \`action: \"keep\"\` first." <<<"$launch_section"'
 assert "deliver undo has no herdr worktree remove" '! grep -qF "herdr worktree remove" "$repo_root/skills/deliver-task/SKILL.md" && grep -qF "worktree remove \"<workspace_cwd>\"" "$repo_root/skills/deliver-task/SKILL.md"'
 assert "each cancel path leaves the worktree with keep" '[ "$(grep -c "\`cancelled\`. If this session entered a worktree, call \`ExitWorktree\` with \`action: \"keep\"\`" "$repo_root/skills/start-task/references/verify.md")" = 3 ] && grep -qF "does. If this session entered a worktree, call \`ExitWorktree\` with \`action: \"keep\"\`." "$repo_root/skills/start-task/references/confirmation.md"'
-assert "no skill names the herdr launch or a Remote Control name" '! grep -rqiE "Remote Control name|not inside herdr|workspace label" "$repo_root/skills/start-task/SKILL.md" "$repo_root/skills/init-service/SKILL.md" "$repo_root/skills/mode/SKILL.md"'
+assert "no skill names the herdr launch or a Remote Control name" '! grep -rqiE "Remote Control name|not inside herdr|workspace label" "$repo_root/skills/start-task/SKILL.md" "$repo_root/skills/align-contract/SKILL.md" "$repo_root/skills/mode/SKILL.md"'
 pause_skill="$repo_root/skills/pause-work/SKILL.md"
-resume_skill="$repo_root/skills/continue-work/SKILL.md"
+resume_skill="$repo_root/skills/start-task/references/continue.md"
 start_skill="$repo_root/skills/start-task/SKILL.md"
 assert "pause-work writes job.md before it stops anything" '[ "$(grep -n "^## Step 1: write the job" "$pause_skill" | cut -d: -f1)" -lt "$(grep -n "^### Stop agents at a clean spot" "$pause_skill" | cut -d: -f1)" ] && [ "$(grep -n "^### Stop agents at a clean spot" "$pause_skill" | cut -d: -f1)" -lt "$(grep -n "^### Stop shells and traced processes" "$pause_skill" | cut -d: -f1)" ]'
 assert "job.md holds the seven sections in order" '(previous_line=0; for heading in "## How to continue (any agent)" "## Job" "## Read first" "## Stopped agents" "## Stopped shells" "## Still running" "## Source agent context (optional)"; do heading_line="$(grep -nxF -- "$heading" "$pause_skill" | head -1 | cut -d: -f1)"; [ -n "$heading_line" ] && [ "$heading_line" -gt "$previous_line" ] || exit 1; previous_line="$heading_line"; done)'
@@ -102,12 +105,12 @@ assert "pause-work names both job locations" 'grep -qF "\$task_dir/pause/" "$pau
 assert "pause-work job.md holds the job fields" '(for f in "- time:" "- goal:" "- done:" "- in progress:" "- next steps:" "- git state:" "- folder:" "status before the pause"; do grep -qF -- "$f" "$pause_skill" || exit 1; done)'
 assert "pause-work sets paused and paused_from for a task" 'grep -qF "status paused" "$pause_skill" && grep -q "paused_from" "$pause_skill"'
 assert "pause-work refuses a task that is already paused" 'grep -qF "If status is \`paused\`, tell the user the task is already paused." "$pause_skill"'
-assert "pause-work tells the user the resume command" 'grep -qF "/wstack:continue-work" "$pause_skill" && grep -qF "/wstack:start-task --task <task_id>" "$pause_skill"'
+assert "pause-work tells the user the resume command" 'grep -qF "/wstack:start-task --continue" "$pause_skill" && grep -qF "/wstack:start-task --task <task_id>" "$pause_skill"'
 assert "continue-work compares the git state and never resets" 'grep -q "Report every difference" "$resume_skill" && grep -qF "Do not discard, reset, or stash anything." "$resume_skill"'
 assert "continue-work looks up a session note by folder, newest first" 'grep -q "list-pause-notes.sh" "$resume_skill" && grep -q "newest first" "$resume_skill"'
 assert "continue-work renames the task note to pause-<time>.md and restores the status" 'grep -qF "pause-<time>.md" "$resume_skill" && grep -q "paused_from" "$resume_skill"'
 assert "continue-work renames a session note to .resumed-<time>.md" 'grep -qF "<name>.resumed-<time>.md" "$resume_skill"'
-assert "work mode paused row reads the continue-work file, since a model cannot call a user-invoked skill" 'grep -qF "| \`paused\` | Read \`\${CLAUDE_PLUGIN_ROOT}/skills/continue-work/SKILL.md\`" "$start_skill"'
+assert "work mode paused row reads the continue-work file, since a model cannot call a user-invoked skill" 'grep -qF "| \`paused\` | Read \`\${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/continue.md\`" "$start_skill"'
 assert "continue-work hands a task note off to start-task in its workspace and never follows work mode itself" 'grep -qF "6. For a task note, hand the task off and stop." "$resume_skill" && grep -qF "Tell the user to run \`cd '"'"'<workspace_cwd>'"'"' && claude '"'"'/wstack:start-task --task <task_id>'"'"'\`" "$resume_skill" && ! grep -qF "follow \"Work mode\"" "$resume_skill"'
 assert "continue-work follows the How to continue steps of a job.md" 'grep -qF "How to continue" "$resume_skill" && grep -qF "/job.md" "$resume_skill"'
 assert "continue-work still reads an old pause note" 'grep -qF "~/.wstack/pauses" "$resume_skill" && grep -qF "old note" "$resume_skill"'
@@ -126,7 +129,7 @@ assert "pause-work re-reads the git state after the stop" 'grep -qF "Read the gi
 assert "continue-work asks when a task note and session notes both exist" 'grep -qF "If both kinds exist, list them and ask" "$resume_skill"'
 assert "continue-work restores only a paused status, stops on a failed write, and clears paused_from" 'grep -qxF "  if [ \"\$current_status\" = paused ]; then" "$resume_skill" && grep -qxF "  set -e" "$resume_skill" && grep -qF "paused_from \"\"" "$resume_skill"'
 assert "continue-work and pause-work pick among several open tasks of the folder" 'grep -qF "If there is more than one task note, list them and ask the user which one to resume." "$resume_skill" && grep -qF "If you keep more than one, ask the user which task to pause" "$pause_skill" && ! grep -qF "exactly one \`workspace_cwd\`" "$resume_skill" "$pause_skill"'
-session_continue_command="\`cd '<folder>' && claude '/wstack:continue-work <job folder>'\`"
+session_continue_command="\`cd '<folder>' && claude '/wstack:start-task --continue <job folder>'\`"
 task_continue_command="\`cd '<workspace_cwd>' && claude '/wstack:start-task --task <task_id>'\`"
 assert "pause-work gives the resume command with its folder, each path in single quotes and no backslash" 'grep -qF "$session_continue_command" "$pause_skill" && grep -qF "$task_continue_command" "$pause_skill" && grep -qF "with no backslash" "$pause_skill" && ! grep -qF "claude \"/wstack:" "$pause_skill"'
 assert "pause-work renames a task pause folder that did not finish to pause-abandoned-<time> and goes on" 'grep -qF "\$task_dir/pause-abandoned-\$(date +%Y%m%d-%H%M%S)" "$pause_skill" && ! grep -qF "Tell the user to continue it first, and stop." "$pause_skill"'
@@ -148,8 +151,8 @@ assert "run-retro: plan items are one more choice, and D5 lists them" 'grep -qF 
 assert "run-retro: D6 drops remove_planned unless the user chose plan items" 'grep -qF "[ \"\$remove_plan_items\" = yes ] || yq -i -p yaml -o yaml '"'"'del(.remove_planned)'"'"' \"\$chosen_patch\"" "$retro_skill"'
 assert "continue-work derives task_dir from the note path and reuses the caller config" 'grep -qF "set \`\$task_dir\` to the folder of \`pause.md\`" "$resume_skill" && grep -qF "Reuse the \`\$vault\` and \`\$scripts\` that the calling skill resolved" "$resume_skill"'
 assert "continue-work asks for the status before the restore block when paused_from is empty" '[ "$(grep -n "ask the user for the status now, before the block below runs" "$resume_skill" | head -1 | cut -d: -f1)" -lt "$(grep -n "old_status=" "$resume_skill" | head -1 | cut -d: -f1)" ] && grep -qF "user_status:-" "$resume_skill"'
-assert "init-service runs launch steps 1 to 7, then work mode in this session" 'grep -qF "Run its steps 1 to 7" "$repo_root/skills/init-service/SKILL.md" && grep -qF "run work mode of start-task in this session" "$repo_root/skills/init-service/SKILL.md" && ! grep -qF "exit 3 (not inside herdr)" "$repo_root/skills/init-service/SKILL.md"'
-assert "init-service Phase 8 intro does not name LIFEOS_ROOT" '! grep -qF "Set \`vault\`, \`LIFEOS_ROOT\`" "$repo_root/skills/init-service/SKILL.md" && grep -qF "Set \`vault\` and \`REPO_ROOT\` again" "$repo_root/skills/init-service/SKILL.md"'
+assert "init-service runs launch steps 1 to 7, then work mode in this session" 'grep -qF "Run its steps 1 to 7" "$repo_root/skills/align-contract/SKILL.md" && grep -qF "run work mode of start-task in this session" "$repo_root/skills/align-contract/SKILL.md" && ! grep -qF "exit 3 (not inside herdr)" "$repo_root/skills/align-contract/SKILL.md"'
+assert "init-service Phase 8 intro does not name LIFEOS_ROOT" '! grep -qF "Set \`vault\`, \`LIFEOS_ROOT\`" "$repo_root/skills/align-contract/SKILL.md" && grep -qF "Set \`vault\` and \`REPO_ROOT\` again" "$repo_root/skills/align-contract/SKILL.md"'
 assert "no new-section check is left, because the section keys are fixed" '! grep -qF "trailing space and a trailing carriage return" "$repo_root/skills/start-task/references/confirmation.md" "$repo_root/skills/deliver-task/SKILL.md"'
 assert "run-evals fills __PLUGIN_ROOT__ and the contract evals use it for plugin scripts" 'grep -qF "s|__PLUGIN_ROOT__|" "$repo_root/tests/run-evals.sh" && (for e in confirm-stale-contract gate-applies-merged-patch; do grep -qF "__PLUGIN_ROOT__/scripts/new-task-folder.sh" "$repo_root/evals/$e/prompt.md" && grep -qF "__PLUGIN_ROOT__/scripts/frontmatter-set.sh" "$repo_root/evals/$e/prompt.md" || exit 1; done)'
 add_text='session-id-add.sh" "$task_dir/spec.md" "${CLAUDE_SESSION_ID}"'
@@ -231,8 +234,8 @@ assert "confirmation.md fills Moves and renames" 'grep -qF "## Moves and renames
 for phone_caller in skills/start-task/references/confirmation.md skills/build-task-page/SKILL.md skills/start-task/references/decisions.md; do
   assert "$phone_caller gives a phone link and never stops on it" 'grep -qF "phone-link.sh" "$repo_root/$phone_caller" && grep -qF "The task never stops because of the phone link." "$repo_root/$phone_caller" && ! grep -qF "mobile.md" "$repo_root/$phone_caller"'
 done
-assert "phone-link skill runs phone-link.sh" 'grep -qF "scripts/phone-link.sh" "$repo_root/skills/phone-link/SKILL.md"'
-assert "CLAUDE.md lists phone-link as user-invoked" 'grep -F "disable-model-invocation" "$repo_root/CLAUDE.md" | grep -qF "\`phone-link\`"'
+assert "phone-link skill runs phone-link.sh" 'grep -qF "scripts/phone-link.sh" "$repo_root/skills/mode/references/phone.md"'
+assert "mode routes phone to the phone steps" 'grep -qF "/wstack:mode phone [page]" "$repo_root/skills/mode/SKILL.md" && grep -qF "skills/mode/references/phone.md" "$repo_root/skills/mode/SKILL.md"'
 mode_skill="$repo_root/skills/mode/SKILL.md"
 assert "mode skill runs wstack-mode.sh and names every subcommand" 'grep -qF "scripts/wstack-mode.sh" "$mode_skill" && grep -qF "away on|off" "$mode_skill" && grep -qF "quiet on|off" "$mode_skill" && grep -qF "personal add" "$mode_skill" && grep -qF "status" "$mode_skill" && grep -qF "report" "$mode_skill"'
 assert "mode skill: only the user turns on away, turns off quiet, or adds a personal repo" 'grep -qF "own request in the current turn" "$mode_skill"'
@@ -252,8 +255,8 @@ assert "deliver: away mode uses the judge, quiet mode holds and lists held targe
 assert "deliver: pr-attach exit 4 means held" 'grep -qF "\`pr-attach.sh\` exit 4 means held" "$deliver_skill" && grep -qF "wstack-mode.sh\" status" "$deliver_skill" && ! grep -qF -- "--source quiet" "$deliver_skill"'
 assert "CLAUDE.md lists mode as user-invoked" 'grep -F "disable-model-invocation" "$repo_root/CLAUDE.md" | grep -qF "\`mode\`"'
 # Handover notes and pause jobs, linked
-handover_create_skill="$repo_root/skills/create-handover/SKILL.md"
-handover_wrap_skill="$repo_root/skills/wrap-up-handovers/SKILL.md"
+handover_create_skill="$repo_root/skills/handover/references/create.md"
+handover_wrap_skill="$repo_root/skills/handover/references/wrap-up.md"
 assert "pause-work links a handover note by the flag or by the one live note of the branch, and asks on two or more" 'grep -qF "[--handover <note path>]" "$pause_skill" && grep -qF "pause_link.py\" find" "$pause_skill" && grep -qF "two or more lines, ask the user which note to link" "$pause_skill"'
 assert "pause-work writes the handover line in job.md and the block in the note" 'grep -qF -- "- handover: <absolute note path>" "$pause_skill" && grep -qF "pause_link.py\" pause" "$pause_skill"'
 assert "continue-work starts from a handover note: a live job link, else TL;DR, To-Be, and Acceptance Criteria" 'grep -qF "pause_link.py\" state" "$resume_skill" && grep -qF "the TL;DR, To-Be, and Acceptance Criteria sections" "$resume_skill"'
@@ -266,7 +269,7 @@ assert "start-task defines task_dir as the work folder" 'grep -qF "\`\$task_dir\
 assert "work mode resolves the folder with work_dir_of" 'grep -qF "work_dir_of \"\$vault/\$tasks_dir/<task_id>\"" "$start_skill"'
 assert "no skill derives the task id from basename of task_dir" '! grep -rqF "basename \"\$task_dir\"" "$repo_root/skills" "$repo_root/agents"'
 # /audit-review
-audit_skill="$repo_root/skills/audit-review/SKILL.md"
+audit_skill="$repo_root/skills/start-task/references/audit.md"
 assert "audit-review never squashes" 'grep -qF "gh pr merge <n> --merge" "$audit_skill" && ! grep -qF -- "--squash" "$audit_skill"'
 assert "audit-review stops before push in sleep mode" 'grep -qF "In sleep mode, stop before the push" "$audit_skill" && grep -qF "sleep-decisions.md" "$audit_skill"'
 assert "audit-review sets audited_head and audited_at" 'grep -qF "frontmatter-set.sh\" \"\$task_root/task.md\" audited_head" "$audit_skill" && grep -qF "set \`audited_at\`" "$audit_skill" && grep -qx "audited_at:" "$repo_root/templates/task.md"'

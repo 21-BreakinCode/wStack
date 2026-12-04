@@ -30,10 +30,10 @@ Run `bash tests/run-all.sh` once. It runs every `tests/test_*.sh` file at the to
 
 ## Skill rules
 
-- `start-task`, `pause-work`, `continue-work`, `run-retro`, `init-org`, `init-service`, `create-handover`, `wrap-up-handovers`, and `audit-review` are user-invoked (`disable-model-invocation: true`).
-- `mode` and `phone-link` are also user-invoked (`disable-model-invocation: true`).
-- `build-stack` and `run-stack` are also user-invoked (`disable-model-invocation: true`).
+- `align-contract`, `start-task`, `pause-work`, `stack`, `handover`, `run-retro`, and `mode` are user-invoked (`disable-model-invocation: true`).
+- `contract` is the one skill that Claude can also start. It only reads, except for a draw that the user asks for.
 - `build-task-page`, `capture-evidence`, and `deliver-task` are helper skills (`user-invocable: false`).
+- A merged skill keeps the steps of each old command in its `references/` folder. A reference file cannot read `${user_config.*}`, so the skill file resolves the values and passes them on.
 
 ## Documents
 
