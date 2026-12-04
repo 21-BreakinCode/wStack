@@ -234,7 +234,7 @@ git -C "$launch_repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -
 
 task_dir="$(new_task no-file)"
 rc=0; launch_err="$(bash "$repo_root/scripts/launch-task.sh" --task-dir "$task_dir" --repo-path "$launch_repo" 2>&1 >/dev/null)" || rc=$?
-assert "launch: no file stops with exit 7" '[ "$rc" = 7 ] && [[ "$launch_err" == *"run /wstack:init-service"* ]]'
+assert "launch: no file stops with exit 7" '[ "$rc" = 7 ] && [[ "$launch_err" == *"run /wstack:align-contract"* ]]'
 assert "launch: no file cancels the task" '[ "$(fm_get "$task_dir/spec.md" status)" = cancelled ] && [ -z "$(fm_get "$task_dir/spec.md" workspace_cwd)" ]'
 assert "launch: no file writes no file" '[ ! -e "$launch_repo/wStack.yaml" ]'
 

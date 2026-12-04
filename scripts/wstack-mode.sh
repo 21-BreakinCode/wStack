@@ -63,7 +63,7 @@ case "${1:-}" in
     echo "task: ${session_task:-${worktree_task:-none}}" ;;
   set)
     [ $# -eq 3 ] || usage
-    settings_path="$(settings_file "$PWD")" || { echo "wstack-mode.sh: no wStack.yaml here: run /wstack:init-service first" >&2; exit 1; }
+    settings_path="$(settings_file "$PWD")" || { echo "wstack-mode.sh: no wStack.yaml here: run /wstack:align-contract first" >&2; exit 1; }
     settings_set "$settings_path" "$2" "$3" || exit 2
     read -r value value_source <<<"$(project_setting_with_source "$2" "$PWD")"
     echo "$2: $value ($value_source)" ;;

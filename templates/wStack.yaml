@@ -1,4 +1,4 @@
-# wStack settings for this project. /wstack:init-service wrote it. Git ignores this file through
+# wStack settings for this project. /wstack:align-contract wrote it. Git ignores this file through
 # .git/info/exclude, so it stays on this computer.
 # A key that is commented out uses its default. Times are UTC+8, or the zone that the env var WSTACK_TIMEZONE names
 # (for example Asia/Tokyo).

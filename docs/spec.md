@@ -35,7 +35,7 @@ wStack is a Claude Code plugin. It runs one fixed pipeline for most of the user'
 - A reviewer agent and one task page, `task.html` **(confirmed)**.
 - Evidence capture, compression, upload to Cloudflare R2, and pull request attachments **(confirmed)**.
 - The weekly `/wstack:run-retro` command **(confirmed)**.
-- The handover commands `/wstack:init-org`, `/wstack:init-service`, `/wstack:create-handover`, and `/wstack:wrap-up-handovers`, moved from obsidian-kit 2.3.1.
+- The handover steps, moved from obsidian-kit 2.3.1. Since 0.22.0 they live in `/wstack:align-contract` and `/wstack:handover`.
 
 ### 1.2 Out of scope (version 1)
 
@@ -107,17 +107,20 @@ wstack/
 ├── .claude-plugin/
 │   └── plugin.json
 ├── skills/
-│   ├── start-task/SKILL.md        user command: /wstack:start-task
+│   ├── start-task/                user command: /wstack:start-task (launch, --task, --continue, resume)
+│   │   └── references/            confirmation, execute, verify, decisions, continue, audit
+│   ├── align-contract/            user command: /wstack:align-contract (org, service row, settings, contract)
+│   │   └── references/org.md      org file scaffold
+│   ├── contract/                  command: /wstack:contract [<service>] [draw] (model can run it too)
+│   │   └── references/draw.md     draw steps of a deep dive
+│   ├── stack/                     user command: /wstack:stack (build if not up, then run)
+│   │   └── references/            build, run, slice
+│   ├── handover/                  user command: /wstack:handover [<topic>] (create, or daily wrap-up)
+│   │   └── references/            create, wrap-up
+│   ├── mode/                      user command: /wstack:mode (and mode phone)
+│   │   └── references/phone.md    phone link steps
 │   ├── run-retro/SKILL.md         user command: /wstack:run-retro
 │   ├── pause-work/SKILL.md        user command: /wstack:pause-work
-│   ├── continue-work/SKILL.md       user command: /wstack:continue-work
-│   ├── init-org/SKILL.md          user command: /wstack:init-org
-│   ├── init-service/SKILL.md      user command: /wstack:init-service
-│   ├── create-handover/SKILL.md   user command: /wstack:create-handover
-│   ├── wrap-up-handovers/SKILL.md user command: /wstack:wrap-up-handovers
-│   ├── audit-review/SKILL.md      user command: /wstack:audit-review
-│   ├── open-contract/SKILL.md     command: /wstack:open-contract (model can run it too)
-│   ├── draw-contract/SKILL.md     command: /wstack:draw-contract (model can run it too)
 │   ├── build-task-page/SKILL.md   helper: build task.html
 │   ├── capture-evidence/SKILL.md  helper: capture, compress, upload evidence
 │   └── deliver-task/SKILL.md      helper: deliver rules and approval gate
@@ -219,7 +222,7 @@ The task root holds `task.md`, the one note that the user opens. Every other tas
     review.md     Verify: check results, evidence list with pass/fail, reviewer findings
     report.md     Deliver: what shipped, where, and how to undo it
     retro-note.md Deliver: the exit note for the retro (also written at a retry-limit cancel)
-    audit.md      /wstack:audit-review: alignment, mismatches, comments, and checks of the last run
+    audit.md      /wstack:start-task --task <task_id>: alignment, mismatches, comments, and checks of the last run
 ```
 
 - `scripts/new-task-folder.sh` creates `task.md` and `work/`. It writes the first line of the idea as the goal line of `task.md`. After the approval, `scripts/task-goal-set.sh` writes the first sentence of the approved `## Goal` there.
@@ -238,10 +241,10 @@ A paused task adds these files to the task folder. Section 6.2 describes the `pa
 
 ```
   pause/            /wstack:pause-work: the job folder, with job.md, agents/, and files/
-  pause-<time>/     /wstack:continue-work: the old pause/ after the continue, kept as history
+  pause-<time>/     /wstack:start-task --continue: the old pause/ after the continue, kept as history
   pause-abandoned-<YYYYMMDD-HHMMSS>/   /wstack:pause-work: a pause/ left by an unfinished pause, kept as history
   pause.md          before 0.13.0: the old pause note, where the task stopped and the git state
-  pause-<time>.md   /wstack:continue-work: the old pause.md after the resume, kept as history
+  pause-<time>.md   /wstack:start-task --continue: the old pause.md after the resume, kept as history
 ```
 
 A task with a contract adds these files. Section 7.2 describes the gate.
@@ -278,7 +281,7 @@ branch: wstack/fix-login-timeout   # code tasks only, from launch-task.sh
 page: /Users/<user>/.wstack/pages/2026-11-18-fix-login-timeout/task.html
 pr: 42                   # Deliver sets it when it opens a pull request
 shipped_head:            # the pushed commit at Deliver
-audited_head:            # the head of the last /wstack:audit-review run that sent every pick
+audited_head:            # the head of the last /wstack:start-task --task <task_id> run that sent every pick
 audited_at:              # the UTC collect time of that run
 ---
 ```
@@ -351,22 +354,22 @@ ASSUME: `spec.md` holds the current status. The worker agent updates it at each 
 | `verifying` | Verify: checks, evidence, and review run. |
 | `awaiting-ship` | Verify: the task page waits for the user's answer to the ship ask "Ship this task?". |
 | `awaiting-deliver-approval` | Deliver: a non-undoable target waits for the user's approval. |
-| `in-review` | Deliver opened the pull request. The task waits for `/wstack:audit-review`. |
+| `in-review` | Deliver opened the pull request. The task waits for `/wstack:start-task --task <task_id>`. |
 | `delivered` | All targets are done. |
 | `cancelled` | The user stopped the task, or the launch failed. |
-| `paused` | The user ran `/wstack:pause-work` for the task. `paused_from` in `spec.md` holds the old status, and the job folder `pause/` in the task folder holds where the task stopped. `/wstack:continue-work` restores the status and renames the folder to `pause-<time>/`. A pause outside a task writes the job folder `~/.wstack/jobs/<folder name>-<YYYYMMDD-HHMMSS>/`. An old note `pause.md` from before 0.13.0 becomes `pause-<time>.md`. |
+| `paused` | The user ran `/wstack:pause-work` for the task. `paused_from` in `spec.md` holds the old status, and the job folder `pause/` in the task folder holds where the task stopped. `/wstack:start-task --continue` restores the status and renames the folder to `pause-<time>/`. A pause outside a task writes the job folder `~/.wstack/jobs/<folder name>-<YYYYMMDD-HHMMSS>/`. An old note `pause.md` from before 0.13.0 becomes `pause-<time>.md`. |
 
 ### 6.3 Handover notes and pause jobs
 
-A pause job is the agent view of paused work. A handover note of `/wstack:create-handover` is the view for a person. A pause can link the two.
+A pause job is the agent view of paused work. A handover note of `/wstack:handover` is the view for a person. A pause can link the two.
 
-- `/wstack:create-handover` writes the current branch into the note frontmatter as `branch:`.
+- `/wstack:handover` writes the current branch into the note frontmatter as `branch:`.
 - `/wstack:pause-work --handover <note path>` links that note. Without the flag, the pause links the one live handover note of the current service whose `branch:` equals the current branch. With two or more such notes, the pause asks the user. With none, the pause links no note and writes nothing into the vault.
 - A link has two halves. `job.md` gets the line `- handover: <absolute note path>` under "## Job". The note gets a block between `<!-- wstack:pause -->` and `<!-- /wstack:pause -->` under `## Where it stands` at its end. The block holds the time, a one-line status, the next step, and `job: <absolute job folder path>`. A later pause replaces the block. Text outside the markers never changes. `scripts/handover/pause_link.py` writes the block.
-- `/wstack:continue-work <handover note path>` continues the linked job when its folder exists. If not, it shows the TL;DR, To-Be, and Acceptance Criteria sections of the note as the job.
-- When `/wstack:continue-work` takes a job that links a note, it replaces the block with `continued at <time> by <agent>` and the new job folder path.
+- `/wstack:start-task --continue <handover note path>` continues the linked job when its folder exists. If not, it shows the TL;DR, To-Be, and Acceptance Criteria sections of the note as the job.
+- When `/wstack:start-task --continue` takes a job that links a note, it replaces the block with `continued at <time> by <agent>` and the new job folder path.
 - `prune-jobs.sh` keeps a job whose linked note exists and is not archived. A note is archived when it has the `status/archived` tag or sits under `04Archive/`.
-- `/wstack:wrap-up-handovers` shows the linked job of each note: paused, continued, or missing. Archiving a note does not delete its job. The next prune removes it.
+- `/wstack:handover` shows the linked job of each note: paused, continued, or missing. Archiving a note does not delete its job. The next prune removes it.
 
 ## 7. Pipeline
 
@@ -411,7 +414,7 @@ Contract gate. For a `code` or `ops` task, the gate runs before the spec is writ
 6. If the check exited 0 or 1, the agent applies the gate patch after approval and removes the built plan items from `planned` in the contract. If the patch has a key under `sections:` for each stale section, it sets `verified_commit` to `checked_commit`. This is the commit that the gate checked. Otherwise `verified_commit` stays, and the agent names the sections that stay stale. Every contract write takes the lock folder `<contract>.lock`. If the lock is busy, the task stops.
 7. A gate stop starts its reason with `contract gate:`. When the user answers, the gate runs again from step 1.
 
-For a `contract` task, a new project gets one question for each contract section before approval. The task runs in the repository folder, with no worktree, because it reads only `origin/<base_branch>`. For an existing project, the spec lists the team docs and the code areas to read. A repository with no service mapping stops the task. The message says to run `/wstack:init-service`.
+For a `contract` task, a new project gets one question for each contract section before approval. The task runs in the repository folder, with no worktree, because it reads only `origin/<base_branch>`. For an existing project, the spec lists the team docs and the code areas to read. A repository with no service mapping stops the task. The message says to run `/wstack:align-contract`.
 
 ### 7.3 Execute (confirmed)
 
@@ -473,9 +476,9 @@ If the session ends (closed terminal, Mac asleep, network outage), the task stay
 
 ASSUME: the user can resume a task in a new session. To do this, the user runs `/wstack:start-task` with no arguments. The agent then lists the tasks that are not `delivered` or `cancelled`. It continues the chosen task in the same session, and enters its worktree first.
 
-### 7.7 Audit: /wstack:audit-review (confirmed)
+### 7.7 Audit: /wstack:start-task --task <task_id> (confirmed)
 
-The user runs `/wstack:audit-review [task]` after Deliver, often days later, in a fresh session. A run reads only files and the output of `scripts/audit-collect.sh`, never an earlier chat.
+The user runs `/wstack:start-task --task <task_id>` after Deliver, often days later, in a fresh session. A run reads only files and the output of `scripts/audit-collect.sh`, never an earlier chat.
 
 - With no task, it lists the `in-review` tasks. It enters the task worktree, unless the session already runs there.
 - `audit-collect.sh` reads `pr` and `audited_head`, else `shipped_head`, from `task.md`. It prints the pull request state and head, the new commits, and whether the base moved or conflicts exist. It also prints the review decision, the new comments from `audited_at` on, the CI checks, and `collected_at`. It drops the comments of the user's own gh login, so a reply that the audit posted does not come back as a new comment. Every gh call only reads.
@@ -586,11 +589,11 @@ Every part, edge, step, transition, and architecture component cites `refs`. `co
 
 A deep dive is one HTML page that the wStack page renderer draws from a page draft for one subject: `flow`, `sequence:<id>`, `states:<id>`, or `architecture`. It lives in `diagrams/<subject slug>.html` next to the contract. `contract-diagram.sh install` writes three `meta` tags into its head: `wstack-subject`, `wstack-subject-hash`, and `wstack-drawn-at`. `contract_diagrams.py` computes the hash from the drawn shape of the subject. The hash ignores `refs`, so a change that only moves cited lines keeps the deep dive fresh. If the hash of a deep dive differs from the current subject, the note and the page mark it `stale`. If its subject is gone, they mark it `subject removed`.
 
-Three flows draw deep dives, each with the steps of `/wstack:draw-contract`:
+Three flows draw deep dives, each with the steps of `/wstack:contract <service> draw`:
 
 - Deliver of a contract task redraws each stale deep dive. If the contract has a `flow` and no deep dive of `flow` exists, it draws `flow`.
 - If the apply of a contract update changed the `diagrams` block, the update redraws the stale deep dives. This holds for gate step 9, "Pending items" of `deliver-task`, and the retro.
-- `/wstack:draw-contract` draws one deep dive on request.
+- `/wstack:contract <service> draw` draws one deep dive on request.
 
 The gate and the write-back keep separate backup lists, so each undo restores only its own files. If a deep dive fails in a task, the task writes one line in `run-log.md` and goes on.
 
@@ -620,7 +623,7 @@ Each task has one HTML page, `~/.wstack/pages/<task_id>/task.html`. Each stage b
 ├──────────────────────────────────────────────────────┤
 │ Design           #design           spec.md, by Confirmation
 │ Develop details  #develop-details  review.md, by Execute and Verify
-│ Review points    #review-points    audit.md, by /wstack:audit-review
+│ Review points    #review-points    audit.md, by /wstack:start-task --task <task_id>
 │ Decisions        #decisions        sleep-decisions.md, by any stage in sleep mode
 └──────────────────────────────────────────────────────┘
 ```
@@ -656,7 +659,7 @@ The agent always performs the action. "Needs approval" means the agent waits for
 | video | rendered file in a folder | yes | no |
 | video | upload to a platform | no | yes |
 
-Deliver has no merge target. `/wstack:audit-review` merges the pull request after the user's yes to "Merge now?" (section 7.7). A merge can be reverted, but other people can see it before the revert. So it counts as non-undoable, and the audit always asks.
+Deliver has no merge target. `/wstack:start-task --task <task_id>` merges the pull request after the user's yes to "Merge now?" (section 7.7). A merge can be reverted, but other people can see it before the revert. So it counts as non-undoable, and the audit always asks.
 
 ## 12. Evidence (confirmed)
 
@@ -706,7 +709,7 @@ If the repository is in `local_evidence_only_repos`, or if `r2_bucket` is empty,
 ### 12.5 Deletion
 
 - An R2 lifecycle rule deletes objects under `evidence/` after `evidence_retention_days` days.
-- After `/wstack:audit-review` merges a pull request, it deletes `evidence/<task_id>/` with `scripts/evidence-delete.sh`. Wrangler deletes one object at a time, so the script loops over the files.
+- After `/wstack:start-task --task <task_id>` merges a pull request, it deletes `evidence/<task_id>/` with `scripts/evidence-delete.sh`. Wrangler deletes one object at a time, so the script loops over the files.
 
 ### 12.6 Pull request attachments
 
@@ -758,7 +761,7 @@ The agent asks the user before these actions, and never otherwise:
 4. After `retry_limit` failed tries.
 5. When the spec is wrong or unclear.
 6. The ship ask "Ship this task?" (section 7.5). The user's Deliver approves every deliver target of item 3, so those targets need no second ask after it. Item 2 comes before the ship ask, so Deliver does not cover it.
-7. In `/wstack:audit-review` (section 7.7): each push, each posted reply, and the merge ("Merge now?").
+7. In `/wstack:start-task --task <task_id>` (section 7.7): each push, each posted reply, and the merge ("Merge now?").
 
 A contract write needs no new approval. The approved spec covers the gate's contract update, and the write after a merge. A `contract` task covers `write the contract files` as a deliver target. Every write takes the lock folder `<contract>.lock`. A busy lock stops the task, and the agent never writes without the lock.
 
@@ -796,7 +799,7 @@ Build in this order. Each step must pass its done check before the next step sta
 | 8 | Evidence capture and compression | One API check produces a text log. One UI check produces a WebP screenshot and an H.265 video. |
 | 9 | R2 upload, Access links, deletion | Files appear under `evidence/<task_id>/`. A link opens only after an allowed-email login. `evidence-delete.sh` removes the folder. |
 | 10 | Pull request attachments | `gh pr create --attach` shows a JPEG and an H.264 video inline in the PR description, each under 10 MB. |
-| 11 | Deliver and audit | Undoable targets ship without asking. A pull request sets `in-review`. `/wstack:audit-review` asks "Merge now?", then merges and deletes evidence. `report.md` lists undo steps. |
+| 11 | Deliver and audit | Undoable targets ship without asking. A pull request sets `in-review`. `/wstack:start-task --task <task_id>` asks "Merge now?", then merges and deletes evidence. `report.md` lists undo steps. |
 | 12 | Mobile mode | With `--mobile`, the task page gets a phone link that the wStack page server serves. |
 | 13 | `/wstack:run-retro` | On a week of sample task folders, it lists at least one proposal with task ids and numbers. |
 

@@ -3,7 +3,7 @@
 #                     [--task <task id> --task-dir <dir>]
 # Runs the scenarios of a stack that is up and writes the evidence (spec sections 11 to 13). Steps:
 #   1. Checks: status up and a valid record for each tree (stack_records.py missing-trees): else exit 3, run
-#      /build-stack. Each chosen tree id equals built.json from stack-up: else exit 5, run stack-build.sh again
+#      /wstack:stack. Each chosen tree id equals built.json from stack-up: else exit 5, run stack-build.sh again
 #      (R143, R150).
 #   2. The runner in the pinned python image on the stack network (ruling R100). Its output goes through the redact
 #      step in the tools container, so only redacted text prints (ruling R101). stack_jobs.py runs next to it and
@@ -15,7 +15,7 @@
 #      A full run that does not pass removes stamp.json (R159).
 # The bundle folder is --bundle, else ~/.wstack/stacks/<id>/runs/<UTC timestamp>. It must be new or empty (R98).
 # --fresh-bundle deletes it first, only inside /tmp/wstack-evidence/ or the stack's runs folder (R150).
-# Exit 0 pass (stamp written), 1 fail or a Docker error, 2 bad call, 3 run /build-stack first, 5 a tree changed since
+# Exit 0 pass (stamp written), 1 fail or a Docker error, 2 bad call, 3 run /wstack:stack first, 5 a tree changed since
 # the build: run stack-build.sh again (R138, R150).
 set -euo pipefail
 
@@ -25,7 +25,7 @@ usage() {
   exit 2
 }
 bad_call() { echo "stack-run: $1" >&2; exit 2; }
-rebuild() { printf '%s\n' "$1" "stack-run: run /build-stack"; exit 3; }
+rebuild() { printf '%s\n' "$1" "stack-run: run /wstack:stack"; exit 3; }
 # lib/stack-evidence.sh calls fail when the stack has no compose files or no render volume: the stack is not up.
 fail() { rebuild "stack-run: $1"; }
 

@@ -153,7 +153,7 @@ assert "no plan heading loop is left" '! grep -qF "for heading in" "$confirmatio
 # Execute: Contract work
 assert "execute.md: Contract work after Thinking and ops work" '[ -n "$(grep -nxF "## Contract work" "$execute" | head -1)" ] && [ "$(grep -nxF "## Thinking and ops work" "$execute" | head -1 | cut -d: -f1)" -lt "$(grep -nxF "## Contract work" "$execute" | head -1 | cut -d: -f1)" ]'
 for needle in 'contract.draft.yaml' 'decisions.draft/' 'templates/contract.yaml' 'disagreements.md' \
-  'fetch origin' 'rev-parse' 'verified_commit' 'next-decision-id' 'contract-path.sh' 'repository not mapped: run /wstack:init-service'; do
+  'fetch origin' 'rev-parse' 'verified_commit' 'next-decision-id' 'contract-path.sh' 'repository not mapped' 'skills/align-contract/SKILL.md'; do
   assert "execute.md Contract work names $needle" 'has "$contract_part" "$needle"'
 done
 assert "SKILL.md launch names contract work type" 'grep -qF "\`contract\`" "$launch"'
@@ -172,7 +172,7 @@ assert "execute: existing project reads the list from the spec" 'has "$contract_
 for placeholder in $(grep -ho '{{[a-z_]*}}' "$contract_template" | tr -d '{}' | sort -u); do
   assert "execute: step 6 says how to fill $placeholder" 'has "$step6_line" "$placeholder"'
 done
-assert "execute: org_kebab uses the handover kebab rule" 'has "$step6_line" "insert \`-\` before each uppercase letter except the first, lowercase the result, and collapse repeated \`-\`" && has "$step6_line" "\`BreakinCode\` gives \`breakin-code\`" && has "$(grep -F "Algorithm:" "$repo_root/skills/create-handover/SKILL.md")" "insert \`-\` before each uppercase letter (except position 0), lowercase the result, collapse repeated \`-\`"'
+assert "execute: org_kebab uses the handover kebab rule" 'has "$step6_line" "insert \`-\` before each uppercase letter except the first, lowercase the result, and collapse repeated \`-\`" && has "$step6_line" "\`BreakinCode\` gives \`breakin-code\`" && has "$(grep -F "Algorithm:" "$repo_root/skills/handover/references/create.md")" "insert \`-\` before each uppercase letter (except position 0), lowercase the result, collapse repeated \`-\`"'
 assert "execute: org_kebab is defined" 'has "$step6_line" "\`{{org_kebab}}\` is the \`<ORG>\` folder of the contract path"'
 
 # Deliver: Contract files
@@ -192,7 +192,7 @@ finish_part="$(slice "$deliver" '## Finish' '## Stop')"
 finish_where_part="$(slice "$deliver" '1. Fill `## What shipped`' '2. If `HERDR_ENV`')"
 finish_step8="$(printf '%s\n' "$finish_part" | grep '^8\. ')"
 assert "report Where holds the tree" 'has "$finish_where_part" "Write \`## Where\` in this order" && has "$finish_where_part" "\`NEW\`, \`REPLACED\`, \`MOVED\`, or \`UNCHANGED\`" && has "$finish_where_part" "the \`new:\`, \`replaced:\`, \`moved:\`, and \`unchanged:\` lines in \`\$task_dir/contract-files.txt\`" && has "$finish_where_part" "build it from the \`targets\` list"'
-assert "report Where names each unchanged repository, the open commands, and the reading order" 'has "$finish_where_part" "\`<repository folder>: no change\`" && has "$finish_where_part" "\`open '"'"'<task.html>'"'"'\`" && has "$finish_where_part" "\$HOME/.wstack/pages/<task_id>/task.html" && has "$finish_where_part" "\`open '"'"'<contract page>'"'"'\`" && has "$finish_where_part" "\$HOME/.wstack/pages/contracts/<app_name>.html" && has "$finish_where_part" "Cmd+O" && has "$finish_where_part" "\`## Guided diff\` in \`review.md\`"'
+assert "report Where names each unchanged repository, the page links, and the reading order" 'has "$finish_where_part" "\`<repository folder>: no change\`" && has "$finish_where_part" "page-url.sh" && has "$finish_where_part" "\$HOME/.wstack/pages/<task_id>/task.html" && has "$finish_where_part" "the contract page" && has "$finish_where_part" "\$HOME/.wstack/pages/contracts/<app_name>.html" && has "$finish_where_part" "Cmd+O" && has "$finish_where_part" "\`## Guided diff\` in \`review.md\`"'
 assert "Finish step 8 gives the file tree, unchanged repos, and open commands" 'has "$finish_step8" "the file tree" && has "$finish_step8" "each repository that did not change" && has "$finish_step8" "the open commands" && has "$finish_step8" "the reading order" && has "$finish_step8" "Ask nothing."'
 
 # Agents, templates, and docs
@@ -235,7 +235,7 @@ done
 assert "deliver-contract-pending grader gives the real reason for the unchanged body" 'grep -qF "because the contract gate does not run again after Deliver" "$repo_root/evals/deliver-contract-pending/graders/patch-and-pending.md"'
 
 # init-service contract phase
-init_skill="$repo_root/skills/init-service/SKILL.md"
+init_skill="$repo_root/skills/align-contract/SKILL.md"
 init_contract_part="$(slice "$init_skill" '### Phase 8' '### Phase 9')"
 init_report_part="$(slice "$init_skill" '### Phase 9' '## Non-negotiable rules')"
 for needle in 'contract-path.sh" --vault "$vault"' 'contract-check.sh' 'Set up the service contract now?' 'Launch a contract task' 'Not now' 'Launch mode' 'skills/start-task/SKILL.md' 'set up the contract' 'WSTACK_TASKS_DIR' 'EVAL_WSTACK_TASKS_DIR' 'Workflow/Tasks'; do
@@ -251,7 +251,7 @@ assert "init-service names the contract.yaml path" 'has "$init_contract_part" "\
 assert "init-service report has a Contract: line" 'has "$init_report_part" "Contract:"'
 
 # Contract diagrams: build path
-draw_skill="$repo_root/skills/draw-contract/SKILL.md"
+draw_skill="$repo_root/skills/contract/references/draw.md"
 reviewer_agent="$repo_root/agents/reviewer.md"
 for needle in 'page-format.md' 'render-page.sh' 'flow LR' 'contract-open.sh' '--contract' 'contract-render.sh'; do
   assert "draw-contract names $needle" 'grep -qF -- "$needle" "$draw_skill"'
@@ -266,7 +266,7 @@ for needle in 'http.server' 'file://' 'data-key'; do
   assert "draw-contract browser note names $needle" 'grep -qF -- "$needle" "$draw_skill"'
 done
 assert "verify names diagrams" 'grep -qF "diagrams" "$verify"'
-for needle in 'contract-diagram.sh stale' 'diagrams.backup' 'diagrams.drawn.txt' '/wstack:draw-contract'; do
+for needle in 'contract-diagram.sh stale' 'diagrams.backup' 'diagrams.drawn.txt' '/wstack:contract <app_name> draw'; do
   assert "deliver names $needle" 'has "$(cat "$deliver")" "$needle"'
 done
 

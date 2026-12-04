@@ -157,7 +157,7 @@ test('a project without wStack.yaml still shows the band, with the init hint', O
   on('process.run', () => ran('settings: none\ndevice: not set\ndev_mode: not set\ndecision: not set\n'))
   await $.command.run(SHOW)
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: /no wStack\.yaml/ }))?.text).toContain('/wstack:init-service')
+  expect((await ui.find({ type: 'Text', text: /no wStack\.yaml/ }))?.text).toContain('/wstack:align-contract')
   await ui.unmount()
 })
 

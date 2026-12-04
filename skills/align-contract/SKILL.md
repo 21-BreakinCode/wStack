@@ -1,14 +1,18 @@
 ---
-name: init-service
-description: "Per-repo setup. Adds a repo to the service mapping table and creates the ./handover symlink into LifeOS. Takes repo paths, or --check for a read-only check of every mapped row."
+name: align-contract
+description: "Bring a repo in line with the vault: org file, service mapping row, ./handover link, settings file, service contract, and its deep dives. Safe to run again. Takes repo paths, or --check for a read-only check of every mapped row."
 argument-hint: "[<repo-path> ...] | --check"
 allowed-tools: ["Bash", "Read", "Write", "Edit", "AskUserQuestion"]
 disable-model-invocation: true
 ---
 
-# /wstack:init-service
+# /wstack:align-contract
 
-One-time per repo. It resolves the org of the repo, and finds or appends the service mapping row for the repo. If the LifeOS handover folder is missing, it creates one. It symlinks `./handover` to that folder, and writes `/handover` to the local git exclude file. Last, it offers to set up the service contract. It works on the current folder, or on each repo path that the user gives. `--check` reports the state of every mapped row and changes nothing.
+Safe to run again on a repo. It resolves the org of the repo. If the org has no `handover_handler__initiation.md`, it scaffolds the file. It finds or appends the service mapping row for the repo. If the LifeOS handover folder is missing, it creates one. It symlinks `./handover` to that folder, writes `/handover` to the local git exclude file, and writes the project settings file. Last, it aligns the service contract. If the contract is missing, it launches a contract task. If the contract exists, it redraws the stale deep dives and opens the contract page. It works on the current folder, or on each repo path that the user gives. `--check` reports the state of every mapped row and changes nothing.
+
+## Questions
+
+Read the decision setting once: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh" status` and read its `decision:` and `away:` lines. With `decision: sleep` or `away: on`, do not ask a question that has options: the ORG pick in Phase 1, the app_name and lifeos path of Phase 4, the contract question in Phase 8, and step 4 of Check mode. In Phase 4, take `$DEFAULT_APP_NAME` and `Services/$DEFAULT_APP_NAME`. In step 4 of Check mode, take "Not now", so the check stays read-only. For the other questions, pick the option yourself by rule 1 of "sleep" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/decisions.md`. List each pick with its reason under `Decisions:` in the Phase 9 report. The write approvals stay questions for the user in every setting: the scaffold of Phase 2, the Phase 4a question, and exit 4 of Phase 6.
 
 ## Vault location
 
@@ -48,7 +52,7 @@ ORG=$(cd "$TARGET" && bash "${CLAUDE_PLUGIN_ROOT}/scripts/handover/resolve-org.s
 }
 ```
 
-- If `$ORG` is empty, tell the user "Did not auto-detect an ORG. If this is a new ORG, run /wstack:init-org first. Otherwise, pick from the existing ORGs." Then use `AskUserQuestion` to list the ORG folders under `$vault/01Project/`. If the user picks one with no initiation.md, stop and tell them to run `/wstack:init-org $ORG` first.
+- If `$ORG` is empty, tell the user "Did not auto-detect an ORG. Pick an existing ORG, or name a new one." Then use `AskUserQuestion` to list the ORG folders under `$vault/01Project/`, plus "New ORG (enter name)". Phase 2 scaffolds the org file of a new ORG.
 
 Report: "Org: $ORG".
 
@@ -56,8 +60,10 @@ Report: "Org: $ORG".
 
 ```bash
 INIT="$vault/01Project/$ORG/handover_handler__initiation.md"
-[ -f "$INIT" ] || { echo "Run /wstack:init-org first — $INIT missing"; exit 1; }
+[ -f "$INIT" ] && echo init=yes || echo init=no
 ```
+
+If `init=no`, scaffold the org file now. Read `${CLAUDE_PLUGIN_ROOT}/skills/align-contract/references/org.md` and run its Phases 3 to 5 with this `$ORG`. Its Phase 4 asks the user before the write. If the user says no, stop this target. Then go on with Phase 3 below.
 
 ### Phase 3 — Resolve service mapping
 
@@ -166,7 +172,9 @@ echo "path_exit=$path_exit contract_file=$contract_file"
 
 - **Exit 1:** set the `Contract:` line to `not mapped`. Go to Phase 9.
 - **Exit 2:** set the `Contract:` line to the stderr text. Go to Phase 9.
-- **Exit 0 and the file exists:** run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/contract-check.sh" "$REPO_ROOT" "$contract_file"`. Exit 0 or 1 prints a `status:` line. Set the `Contract:` line to `present (<status>)`, with that value. Exit 2 or 3 is an error: set the line to its stderr text. Change nothing. Go to Phase 9.
+- **Exit 0 and the file exists:** run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/contract-check.sh" "$REPO_ROOT" "$contract_file"`. Exit 0 or 1 prints a `status:` line. Set the `Contract:` line to `present (<status>)`, with that value. Exit 2 or 3 is an error: set the line to its stderr text, and go to Phase 9. If the status is `stale`, add to the line that the next task of this repo refreshes the stale sections through the contract gate.
+  Then redraw the stale deep dives. Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/contract-diagram.sh" stale "$contract_file"`. It prints one `stale: <subject> <path>` line for each deep dive whose drawn shape changed. For each line, run the Draw steps of `${CLAUDE_PLUGIN_ROOT}/skills/contract/references/draw.md` with the contract path and that subject. The run of this command is the approval to redraw them. Add `Deep dives: <n> redrawn` to the report. If the script exits non-zero, add its stderr text instead.
+  Then open the contract page: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/contract-open.sh" --vault "$vault" "<app_name>"`. Add the link from `bash "${CLAUDE_PLUGIN_ROOT}/scripts/page-url.sh" "<printed path>"` to the report. Go to Phase 9.
 - **Exit 0 and the file does not exist:** ask one `AskUserQuestion`: "Set up the service contract now?" with the options "Launch a contract task" and "Not now". On "Not now", set the `Contract:` line to `not set up` and go to Phase 9.
 
 On "Launch a contract task", resolve the tasks folder as start-task does. Take the first value that is set and is not a literal `${user_config...}` text: the shell variable `WSTACK_TASKS_DIR`, then `EVAL_WSTACK_TASKS_DIR`, then `${user_config.tasks_dir}`, then `Workflow/Tasks`. Print the two shell variables in one call:
@@ -197,16 +205,21 @@ Print one block for each target, in the order given. For a target that stopped e
     Local exclude:  /handover (added | already present)
     Settings:       $REPO_ROOT/wStack.yaml
     Contract:       present (<status>) | task <task_id> started | not set up | <error>
+    Deep dives:     <n> redrawn | <error>
+    Page:           file:///...
 
 ✗ $REPO_ROOT: skipped by user | <the error that stopped it>
 
 Skipped:
     <path>: not a git work tree
 
-Next: /wstack:create-handover <topic>
+Decisions:
+    <question>: <pick>, because <reason>
+
+Next: /wstack:handover <topic>
 ```
 
-If no target was dropped, leave out the `Skipped:` part.
+If no target was dropped, leave out the `Skipped:` part. If the user answered every question, leave out the `Decisions:` part.
 
 Phase 8 can start contract tasks. If it started one or more, run work mode of start-task in this session for the first one after the report: follow "Work mode" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/SKILL.md` with `--task <task_id>`. For each other started task, print `/wstack:start-task --task <task_id>`.
 
@@ -226,7 +239,7 @@ Phase 8 can start contract tasks. If it started one or more, run work mode of st
 3. Show the rows as a table with the columns status, app_name, repo_path, link, ignore, vault, contract, and notes. Then explain each row that is not `ok`:
    - `fix`: the repo exists, but the link, the ignore rule, the vault folder, or `wStack.yaml` is missing or wrong. The init flow fixes it. The note `no wStack.yaml` names the missing settings file.
    - `broken`: the repo path does not exist, it is not a git work tree, or the row has no `lifeos_subpath`. Tell the user to fix or remove the row by hand, because this command never rewrites rows. The contract check needs the repo, so a `broken` row shows only whether the contract file is `present` or `missing`.
-   - The note `app_name is not kebab-case`: the contract file name uses `app_name` as written, but `/wstack:create-handover` converts it to kebab-case. Suggest a rename of the row by hand.
+   - The note `app_name is not kebab-case`: the contract file name uses `app_name` as written, but `/wstack:handover` converts it to kebab-case. Suggest a rename of the row by hand.
    - A `contract` value of `missing` or `stale` does not make a row fail. Name the repos with no contract, and say that the init flow offers a contract task.
 4. If one or more rows are `fix`, ask one `AskUserQuestion`: "Run the init flow for the <N> repos that need it?", with the options "Yes, all <N>" and "Not now". The user can name a subset in the free-text answer.
 5. On yes, use the `repo_path` values of the chosen rows as the targets, and run the flow from "Arguments" on. The rows come from this org's table. So in Phase 1, use the `$ORG` of this check for every target, and do not run `resolve-org.sh`. Each repo still gets its own Phase 4a question.

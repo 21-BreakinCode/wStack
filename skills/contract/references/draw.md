@@ -1,17 +1,12 @@
----
-name: draw-contract
-description: Draw a diagram of a service contract with the wStack page renderer, from the contract's diagrams block. Use when the user asks to draw, redraw, or visualize a contract, or one of its flows, sequences, state lifecycles, or architecture.
----
+# Draw a deep dive
 
-# draw-contract
-
-Usage: `/wstack:draw-contract [<service>] [<what to draw>]`.
+Usage: `/wstack:contract [<service>] draw [<what to draw>]`. `/wstack:align-contract` also runs these steps for each stale deep dive.
 
 The user's request to draw is the approval to write that deep dive. A deep dive is one HTML file in `diagrams/` next to the contract.
 
 ## Config
 
-Resolve the vault path in this order. Take the first one that is set and is not a literal `${user_config...}` text: the shell variable `WSTACK_VAULT_PATH`, then `EVAL_WSTACK_VAULT_PATH`, then `${user_config.vault_path}`. Read the shell variables with `echo "${WSTACK_VAULT_PATH:-}" "${EVAL_WSTACK_VAULT_PATH:-}"`. If no vault path is set, ask the user for it and stop. If the vault path is relative, make it absolute with `cd <value> && pwd`. Inside a task, skip all of this vault work, because Deliver passes the contract path.
+Use the vault path that the calling skill resolved. A reference file cannot read `${user_config...}` values. Inside a task, skip all of this vault work, because Deliver passes the contract path.
 
 Set `scripts="${CLAUDE_PLUGIN_ROOT}/scripts"`.
 
@@ -47,4 +42,4 @@ In every step below, "stop" means: outside a task, print the stderr text and sto
    - A node in a page SVG has a `data-key` attribute with its label, not a DOM id. Find it with `querySelector('[data-key="<label>"]')`.
    - In `playwright-cli eval`, use the `() => { ...; return x }` form.
 5. Run `contract-diagram.sh install` as `bash "$scripts/contract-diagram.sh" install "<contract>" <subject> "<drawn file>"`. If the caller gave `--backup-dir <dir>` and `--record <list>`, add them. The script prints `installed: <path>` and maybe `backup: <path>`. Exit 1 means the subject is gone: stop. Exit 2 means the drawn file is bad: stop. Exit 4 means the lock is busy: stop, and outside a task tell the user to try again in a moment.
-6. Run `bash "$scripts/contract-render.sh" "<contract>"`. It renders the note and the page again, so the page links the new deep dive. If it exits non-zero, stop. Otherwise print the installed path.
+6. Run `bash "$scripts/contract-render.sh" "<contract>"`. It renders the note and the page again, so the page links the new deep dive. If it exits non-zero, stop. Otherwise print the link that `bash "$scripts/page-url.sh" "<installed path>"` prints.

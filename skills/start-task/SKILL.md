@@ -11,6 +11,7 @@ Pick the mode from the arguments.
 | Arguments | Mode |
 |---|---|
 | `--task <task_id>` | work |
+| `--continue [<job folder, job.md, handover note, or note path>]` | continue |
 | any other text | launch |
 | none | resume |
 
@@ -63,7 +64,7 @@ The argument is a rough idea. Run these steps in order.
 |---|---|---|
 | 0 | ready | The last output line is `workspace_cwd`. For a `code` task, call the `EnterWorktree` tool with `path` set to `workspace_cwd`. If the tool refuses, print `cd "<repo path>" && claude "/wstack:start-task --task <task_id>"` and stop. `<repo path>` is the `--repo-path` value. Then run work mode in this session for the task. |
 | 6 | git failed to create the worktree | Print the error from stderr. Stop. |
-| 7 | the repository has no `wStack.yaml` | Tell the user to run `/wstack:init-service` in the repository, then start the task again. The script cancelled the task. Stop. |
+| 7 | the repository has no `wStack.yaml` | The script cancelled the task. Align the repository now: read `${CLAUDE_PLUGIN_ROOT}/skills/align-contract/SKILL.md` and run its flow with the repository path as the one target. Its Phase 4a still asks the user before any write. If the flow wrote the settings file, run steps 6 and 7 again. Otherwise stop. |
 | 1 | bad input | Print stderr. Stop. |
 
 `new-task-folder.sh` writes the idea text under `## Goal` in `spec.md`. Work mode reads the idea there.
@@ -74,6 +75,7 @@ The argument is `--task <task_id>`. The task root is `$vault/$tasks_dir/<task_id
 
 Enter the task worktree first. Read `work_type` and `workspace_cwd` from `$task_dir/spec.md`. For a `code` task, run steps 5 and 6 of "Resume mode". If this session already runs inside `workspace_cwd`, step 5 skips both.
 
+0. Read the decision setting: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh" status` in `workspace_cwd`. Write the `step` line `decision: <decision value>, away: <away value>` in `run-log.md`. Every question of every stage follows `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/decisions.md` with this setting.
 1. Record this session on the task: `bash "$scripts/session-id-add.sh" "$task_dir/spec.md" "${CLAUDE_SESSION_ID}"`. If it exits 3, write the `step` line `session id not available` in `run-log.md`. If it exits with any other non-zero code, write the `step` line `session id not recorded: <first stderr line>`. Go on in every case.
 2. Read the status from the frontmatter only: `(source "$scripts/lib/frontmatter.sh" && fm_get "$task_dir/spec.md" status)`.
 3. Continue from that stage:
@@ -82,12 +84,12 @@ Enter the task worktree first. Read `work_type` and `workspace_cwd` from `$task_
 |---|---|
 | `drafting`, `awaiting-approval` | Confirmation. Read `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/confirmation.md` and follow it. |
 | `executing` | Execute. Read `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/execute.md` and follow it. |
-| `paused` | Read `${CLAUDE_PLUGIN_ROOT}/skills/continue-work/SKILL.md` and follow Steps 1-3 with the note `$task_dir/pause/job.md`. With no such file, the note is `$task_dir/pause.md`. Then continue with the restored status. |
+| `paused` | Read `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/continue.md` and follow Steps 1-3 with the note `$task_dir/pause/job.md`. With no such file, the note is `$task_dir/pause.md`. Then continue with the restored status. |
 | `waiting-user` | Read the last item of `stopped_for_user` in `run-log.md`. Go on as "Stop items" says for its `stage`. |
 | `verifying` | Verify. Read `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/verify.md` and follow it. |
 | `awaiting-deliver-approval` | Deliver. Run the `deliver-task` skill and follow its "After the user answers" section. |
 | `awaiting-ship` | Ship. Read `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/verify.md` and follow its "After the ship answer" section. |
-| `in-review` | Tell the user to run `/wstack:audit-review <task_id>`. Stop. |
+| `in-review` | Audit. Read `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/audit.md` and follow it with the task id as its argument. |
 | `delivered`, `cancelled` | Tell the user the task is closed. Stop. |
 
 Change `status` only with `bash "$scripts/frontmatter-set.sh" "$task_dir/spec.md" status <value>`.
@@ -116,13 +118,17 @@ When the user answers a stop, in the same session or in a resumed task, tell the
 
 If `stopped_for_user` is empty, ask the user which stage to resume.
 
+## Continue mode
+
+The argument is `--continue`, with or without a path. Read `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/continue.md` and follow it from "Find the note", with the path or with no argument. Reuse `$vault`, `$tasks_dir`, and `$scripts` from this file, and skip its Config section.
+
 ## Resume mode
 
 No arguments.
 
-1. Run `bash "$scripts/list-open-tasks.sh" --vault "$vault" --tasks-dir "$tasks_dir"`. Each line is `task_id`, `status`, `workspace_cwd`, and `folder`, split by tabs.
-2. If there are no lines, tell the user there is no open task. Stop.
-3. Pick the task. Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh" status` and read its `decision:` line. With `decision: sleep` or `away: on`, read `stopped_for_user` in `run-log.md` of `work_dir_of` of each `folder`, from `$scripts/lib/task-dir.sh`. Pick the task with the oldest `at` time. A task with no item comes last. Write the `step` line `resume pick: <task_id>, oldest stop item` in its `run-log.md`. In every other setting, ask the user which task to resume. Show the task id and the status of each.
+1. Run `bash "$scripts/list-open-tasks.sh" --vault "$vault" --tasks-dir "$tasks_dir"`. Each line is `task_id`, `status`, `workspace_cwd`, and `folder`, split by tabs. An `in-review` task is in the list, and work mode audits it. Also run `bash "$scripts/list-pause-notes.sh" "$(pwd)"`. It prints the paused session jobs and old session notes of the current folder, newest first.
+2. If both lists are empty, tell the user there is no open task. Then run Continue mode with no path. It looks for the paused session jobs of the current folder. If it finds none, it tells the user that there is nothing to resume. Stop.
+3. Pick the task. Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh" status` and read its `decision:` line. With `decision: sleep` or `away: on`, read `stopped_for_user` in `run-log.md` of `work_dir_of` of each `folder`, from `$scripts/lib/task-dir.sh`. Pick the task with the oldest `at` time. A task with no item comes last. Write the `step` line `resume pick: <task_id>, oldest stop item` in its `run-log.md`. A session job comes after every task. To pick a session job, run Continue mode with its path, and stop this list. In every other setting, ask the user which task or job to resume. Show the task id and the status of each task, and the path of each job.
 4. If `workspace_cwd` of the task does not exist, tell the user that the working folder of the task is gone. Stop.
 5. Compare real paths, so a symlink or a subfolder does not count as another folder. First run `pwd -P` and keep its output as the session path. Then the real path of `workspace_cwd` is the output of `(cd "<workspace_cwd>" && pwd -P)`. The subshell keeps the `cd` from moving the folder of this session. If the session path is that path, or starts with that path and a `/`, this session already runs inside `workspace_cwd`. Then skip this step and step 6. If this session runs outside `workspace_cwd` and entered a worktree with `EnterWorktree`, call `ExitWorktree` with `action: "keep"`.
 6. For a `code` task (`work_type` in its `spec.md`), call `EnterWorktree` with `path` set to `workspace_cwd`. If the tool refuses, print `cd "<repo path>" && claude "/wstack:start-task --task <task_id>"` and stop. `<repo path>` is the path on the first `worktree` line of `git -C "<workspace_cwd>" worktree list --porcelain`.

@@ -1,24 +1,10 @@
----
-name: create-handover
-description: "Create a well-formed handover document in the vault handover folder of the current service, seeded from the current conversation context."
-allowed-tools: ["Bash", "Read", "Write", "AskUserQuestion"]
-argument-hint: "<topic>"
-disable-model-invocation: true
----
-
-# /wstack:create-handover
+# Create a handover
 
 Create a new handover document. The topic argument becomes the slug. Frontmatter, filename, and a seed body are filled in automatically. The new file lands in the vault handover folder of the service. It does not depend on the `./handover` symlink, so it works in a worktree.
 
 ## Vault location
 
-Resolve the vault path. Take the first value that is set and is not a literal `${user_config...}` text, in this order: the shell variable `WSTACK_VAULT_PATH`, then `EVAL_WSTACK_VAULT_PATH`, then `${user_config.vault_path}`. Print the two shell variables in one call:
-
-```sh
-printf '%s\n' "VAULT_PATH WSTACK=${WSTACK_VAULT_PATH:-} EVAL=${EVAL_WSTACK_VAULT_PATH:-}"
-```
-
-If no value is set, ask the user for it and stop. If the value is a relative path, make it absolute with `cd <value> && pwd`. Each Bash call is a new shell. Start each Bash call that needs the vault with `vault=<the absolute path>; export LIFEOS_ROOT="$vault"`.
+Use the vault path that the `handover` skill resolved, because a reference file cannot read `${user_config...}` values. Each Bash call is a new shell. Start each Bash call that needs the vault with `vault=<the absolute path>; export LIFEOS_ROOT="$vault"`.
 
 ## Flow
 
@@ -33,8 +19,8 @@ LIFEOS_SUBPATH="${RESULT#*|}"
 
 ### Phase 2 — Build filename
 
-- `TOPIC` = the slash-command argument (`$ARGUMENTS`). If missing, `AskUserQuestion` for a free-form topic.
-- `PREFIX` = `$APP_NAME` in kebab-case. Since /wstack:init-service now stores app_names as kebab-case, this is usually a passthrough. The conversion below only applies to legacy PascalCase rows.
+- `TOPIC` = the topic that the `handover` skill passes.
+- `PREFIX` = `$APP_NAME` in kebab-case. Since /wstack:align-contract now stores app_names as kebab-case, this is usually a passthrough. The conversion below only applies to legacy PascalCase rows.
   - Examples: `sample-studio` → `sample-studio` (passthrough), `SampleStudio` → `sample-studio`, `SamplePerf2` → `sample-perf-2`, `gameBackend` → `game-backend`.
   - Algorithm: insert `-` before each uppercase letter (except position 0), lowercase the result, collapse repeated `-`.
 - `SLUG` = topic kebab-cased, lowercased, non-alphanumerics → `-`, collapsed repeats, trimmed to 60 chars.
@@ -137,7 +123,7 @@ Read the files above, confirm you understand the state, then proceed with the ne
 
 ```bash
 TARGET="$vault/01Project/$ORG/$LIFEOS_SUBPATH/handover/$FILENAME"
-[ -d "$(dirname "$TARGET")" ] || { echo "Run /wstack:init-service first"; exit 1; }
+[ -d "$(dirname "$TARGET")" ] || { echo "Run /wstack:align-contract first"; exit 1; }
 [ -e "$TARGET" ] && { echo "File already exists: $TARGET"; exit 1; }
 ```
 

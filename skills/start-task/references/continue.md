@@ -1,31 +1,10 @@
----
-name: continue-work
-description: Continue paused work from its job folder or old pause note. Compare the git state, show the note, and go on from the next step.
-disable-model-invocation: true
----
+# Continue a paused job
 
-# continue-work
-
-Usage: `/wstack:continue-work [<job folder, job.md, handover note, or note path>]`. It works in any Claude Code session. `/wstack:pause-work` writes the jobs. A job is a folder with a `job.md`. An old note is `~/.wstack/pauses/*.md` or `<task folder>/pause.md`, written before 0.13.0. A handover note is a note of `/wstack:create-handover`. A pause can link one, and then the note holds a pause block with a link to the job.
+Usage: `/wstack:start-task --continue [<job folder, job.md, handover note, or note path>]`. It works in any Claude Code session. `/wstack:pause-work` writes the jobs. A job is a folder with a `job.md`. An old note is `~/.wstack/pauses/*.md` or `<task folder>/pause.md`, written before 0.13.0. A handover note is a note of `/wstack:handover`. A pause can link one, and then the note holds a pause block with a link to the job.
 
 ## Config
 
-If another skill read this file by path, `${CLAUDE_PLUGIN_ROOT}` in it is not replaced. Reuse the `$vault` and `$scripts` that the calling skill resolved, and skip the rest of this section.
-
-Resolve each value in this order. Take the first one that is set and is not a literal `${user_config...}` text.
-
-- Vault path: the shell variable `WSTACK_VAULT_PATH`, then `EVAL_WSTACK_VAULT_PATH`, then `${user_config.vault_path}`.
-- Tasks folder: `WSTACK_TASKS_DIR`, then `EVAL_WSTACK_TASKS_DIR`, then `${user_config.tasks_dir}`, then `Workflow/Tasks`.
-
-Print the shell variables in one call:
-
-```sh
-printf '%s\n' \
-  "VAULT_PATH WSTACK=${WSTACK_VAULT_PATH:-} EVAL=${EVAL_WSTACK_VAULT_PATH:-}" \
-  "TASKS_DIR WSTACK=${WSTACK_TASKS_DIR:-} EVAL=${EVAL_WSTACK_TASKS_DIR:-}"
-```
-
-If a value is a relative path, make it absolute with `cd <value> && pwd`. If no vault path is set, skip the task lookup. Each Bash call is a new shell. Start each Bash call with `vault=<abs path>; tasks_dir=<value>; scripts="${CLAUDE_PLUGIN_ROOT}/scripts"`.
+`/wstack:start-task` reads this file by path, so `${CLAUDE_PLUGIN_ROOT}` and `${user_config...}` in it are not replaced. Reuse the `$vault`, `$tasks_dir`, and `$scripts` that start-task resolved. If start-task found no vault path, skip the task lookup. Each Bash call is a new shell. Start each Bash call with `vault=<abs path>; tasks_dir=<value>; scripts=<scripts folder>`.
 
 ## Find the note
 
@@ -36,7 +15,7 @@ If a value is a relative path, make it absolute with `cd <value> && pwd`. If no 
 4. If both kinds exist, list them and ask the user which one to resume.
 5. If you found no note, tell the user there is nothing to resume and stop.
 6. For a task note, hand the task off and stop. A file read by path gets no configuration values, so do not run the steps below in this session. Read `workspace_cwd` with `(source "$scripts/lib/frontmatter.sh" && fm_get "$task_dir/spec.md" workspace_cwd)`. Tell the user to run `cd '<workspace_cwd>' && claude '/wstack:start-task --task <task_id>'`, with the path as is inside the single quotes and no backslash. Its `paused` row runs Steps 1-3 in that session. If `pwd` is already `<workspace_cwd>`, say that `/wstack:start-task --task <task_id>` in this session also works. When start-task reads this file, it starts at Step 1, so this step does not run there.
-7. For a session job, take it first, before you follow any step of `job.md`. If the folder name already holds `.continued-`, the job was taken before. Then do not rename it, and tell the user that the job was taken before. If not, rename its folder to `<name>.continued-<time>` with `mv`, so no other agent takes it. `<name>` is the folder name, and `<time>` comes from `date +%Y%m%d-%H%M%S`. Then read `job.md` in the renamed folder. If it holds a `- handover: <note path>` line, mark the note as continued with `python3 "$scripts/handover/pause_link.py" continue "<note path>" "<abs job folder>" '<agent>'`. The job folder is the renamed folder, and `<agent>` is your name, for example `Claude`. If the note does not exist, or the command exits 1, tell the user and go on. Then follow its "How to continue (any agent)" steps from step 2, because step 1 is done. Paths inside the folder are relative to `job.md`, so the rename keeps them valid. Steps 1 to 4 below do not run for a session job. If a step fails, the renamed folder stays, so the user passes its path to `/wstack:continue-work`. An old note keeps Steps 1 to 4 below.
+7. For a session job, take it first, before you follow any step of `job.md`. If the folder name already holds `.continued-`, the job was taken before. Then do not rename it, and tell the user that the job was taken before. If not, rename its folder to `<name>.continued-<time>` with `mv`, so no other agent takes it. `<name>` is the folder name, and `<time>` comes from `date +%Y%m%d-%H%M%S`. Then read `job.md` in the renamed folder. If it holds a `- handover: <note path>` line, mark the note as continued with `python3 "$scripts/handover/pause_link.py" continue "<note path>" "<abs job folder>" '<agent>'`. The job folder is the renamed folder, and `<agent>` is your name, for example `Claude`. If the note does not exist, or the command exits 1, tell the user and go on. Then follow its "How to continue (any agent)" steps from step 2, because step 1 is done. Paths inside the folder are relative to `job.md`, so the rename keeps them valid. Steps 1 to 4 below do not run for a session job. If a step fails, the renamed folder stays, so the user passes its path to `/wstack:start-task --continue`. An old note keeps Steps 1 to 4 below.
 
 ## Step 1: compare the git state
 
