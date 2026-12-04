@@ -2,20 +2,16 @@
 
 ## 0.22.0 - 2026-12-04
 
-- **breaking:** wStack has 8 skills that you start, not 15. The old names are gone. Use the new ones:
-
-  | Old command | New command |
-  |---|---|
-  | `/wstack:init-org`, `/wstack:init-service`, `/wstack:mode init` | `/wstack:align-contract` |
-  | `/wstack:open-contract` | `/wstack:contract` |
-  | `/wstack:draw-contract` | `/wstack:contract <service> draw` |
-  | `/wstack:continue-work` | `/wstack:start-task --continue` |
-  | `/wstack:audit-review <task_id>` | `/wstack:start-task --task <task_id>` |
-  | `/wstack:build-stack`, `/wstack:run-stack` | `/wstack:stack` |
-  | `/wstack:create-handover <topic>` | `/wstack:handover <topic>` |
-  | `/wstack:wrap-up-handovers` | `/wstack:handover` |
-  | `/wstack:phone-link` | `/wstack:mode phone` |
-
+- **breaking:** wStack has 8 skills that you start, not 15. The old names are gone. The next bullets give the new name of each old command.
+- **breaking:** `/wstack:init-org`, `/wstack:init-service`, and `/wstack:mode init` are now `/wstack:align-contract`.
+- **breaking:** `/wstack:open-contract` is now `/wstack:contract`.
+- **breaking:** `/wstack:draw-contract` is now `/wstack:contract <service> draw`.
+- **breaking:** `/wstack:continue-work` is now `/wstack:start-task --continue`.
+- **breaking:** `/wstack:audit-review <task_id>` is now `/wstack:start-task --task <task_id>`.
+- **breaking:** `/wstack:build-stack` and `/wstack:run-stack` are now `/wstack:stack`.
+- **breaking:** `/wstack:create-handover <topic>` is now `/wstack:handover <topic>`.
+- **breaking:** `/wstack:wrap-up-handovers` is now `/wstack:handover`.
+- **breaking:** `/wstack:phone-link` is now `/wstack:mode phone`.
 - **feat:** `/wstack:align-contract` is safe to run again. It scaffolds a missing org file, then does the old init-service work. If the contract exists, it redraws the stale deep dives and opens the contract page.
 - **feat:** wStack runs a missing step itself, in place of a stop that names another command. `start-task` aligns a repository that has no `wStack.yaml`, and it audits an `in-review` task. If the stack is not up, `/wstack:stack` builds it first. `align-contract` scaffolds a missing org file. A step that writes still asks you once.
 - **feat:** `/wstack:start-task` with no arguments also finds the paused session jobs of the current folder.
