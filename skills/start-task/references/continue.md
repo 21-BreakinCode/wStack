@@ -4,22 +4,7 @@ Usage: `/wstack:start-task --continue [<job folder, job.md, handover note, or no
 
 ## Config
 
-If another skill read this file by path, `${CLAUDE_PLUGIN_ROOT}` in it is not replaced. Reuse the `$vault` and `$scripts` that the calling skill resolved, and skip the rest of this section.
-
-Resolve each value in this order. Take the first one that is set and is not a literal `${user_config...}` text.
-
-- Vault path: the shell variable `WSTACK_VAULT_PATH`, then `EVAL_WSTACK_VAULT_PATH`, then `${user_config.vault_path}`.
-- Tasks folder: `WSTACK_TASKS_DIR`, then `EVAL_WSTACK_TASKS_DIR`, then `${user_config.tasks_dir}`, then `Workflow/Tasks`.
-
-Print the shell variables in one call:
-
-```sh
-printf '%s\n' \
-  "VAULT_PATH WSTACK=${WSTACK_VAULT_PATH:-} EVAL=${EVAL_WSTACK_VAULT_PATH:-}" \
-  "TASKS_DIR WSTACK=${WSTACK_TASKS_DIR:-} EVAL=${EVAL_WSTACK_TASKS_DIR:-}"
-```
-
-If a value is a relative path, make it absolute with `cd <value> && pwd`. If no vault path is set, skip the task lookup. Each Bash call is a new shell. Start each Bash call with `vault=<abs path>; tasks_dir=<value>; scripts="${CLAUDE_PLUGIN_ROOT}/scripts"`.
+`/wstack:start-task` reads this file by path, so `${CLAUDE_PLUGIN_ROOT}` and `${user_config...}` in it are not replaced. Reuse the `$vault`, `$tasks_dir`, and `$scripts` that start-task resolved. If start-task found no vault path, skip the task lookup. Each Bash call is a new shell. Start each Bash call with `vault=<abs path>; tasks_dir=<value>; scripts=<scripts folder>`.
 
 ## Find the note
 

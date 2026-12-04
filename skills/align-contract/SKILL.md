@@ -12,7 +12,7 @@ Safe to run again on a repo. It resolves the org of the repo. If the org has no 
 
 ## Questions
 
-Read the decision setting once: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh" status` and read its `decision:` and `away:` lines. With `decision: sleep` or `away: on`, do not ask a question that has options: the ORG pick in Phase 1 and the contract question in Phase 8. Pick the option yourself by rule 1 of "sleep" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/decisions.md`. List each pick with its reason under `Decisions:` in the Phase 9 report. The write approvals stay questions for the user in every setting: the scaffold of Phase 2, the Phase 4a question, and exit 4 of Phase 6.
+Read the decision setting once: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh" status` and read its `decision:` and `away:` lines. With `decision: sleep` or `away: on`, do not ask a question that has options: the ORG pick in Phase 1, the app_name and lifeos path of Phase 4, the contract question in Phase 8, and step 4 of Check mode. In Phase 4, take `$DEFAULT_APP_NAME` and `Services/$DEFAULT_APP_NAME`. In step 4 of Check mode, take "Not now", so the check stays read-only. For the other questions, pick the option yourself by rule 1 of "sleep" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/decisions.md`. List each pick with its reason under `Decisions:` in the Phase 9 report. The write approvals stay questions for the user in every setting: the scaffold of Phase 2, the Phase 4a question, and exit 4 of Phase 6.
 
 ## Vault location
 
