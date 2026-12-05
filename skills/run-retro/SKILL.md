@@ -124,7 +124,7 @@ Each entry under `## Task answers` has this shape.
    - Archive: a `:::question-multi` block "Which finished tasks do I archive?" with `all` and one choice for each finished task of `$data` and each id in `$archive_ids`. No pick means `none`.
    - Facts: for each candidate, a `:::question` block with the statement as context and the choices `fact` (write the statement) and `not` (write it as not true). The user can type new text as Other, and that text becomes the fact. A candidate with no answer stays unwritten.
 
-   Run `bash "$scripts/inbox-post.sh" --state-dir "$HOME/.wstack/retro/$retro_name" --thread "Retro $week" --project "<project folder>" --page "$retro_dir/$retro_name.html" --ask "$ask_file"`. `<project folder>` is the repository folder for a project scope, else `$vault`. If the render of step 6 failed, pass the `.md` file as `--page`. Remove `$ask_file` after the call.
+   Run `bash "$scripts/inbox-post.sh" --state-dir "$HOME/.wstack/retro/$retro_name" --thread "Retro $retro_name" --project "<project folder>" --page "$retro_dir/$retro_name.html" --ask "$ask_file"`. `<project folder>` is the repository folder for a project scope, else `$vault`. If the render of step 6 failed, pass the `.md` file as `--page`. Remove `$ask_file` after the call.
    - Exit 0: tell the user the `link:` line. End the reply with one line: answer in the Plannotator Inbox, or type the proposal numbers, contract parts, task ids, and fact answers here. End the reply. Wait.
    - Exit 3: plannotator is missing or its Inbox is off. Tell the user the stderr text, which names the fix. Ask the same parts in the chat. End the reply. Wait.
    - Exit 1 or 2: tell the user the stderr text, and ask the same parts in the chat. End the reply. Wait.

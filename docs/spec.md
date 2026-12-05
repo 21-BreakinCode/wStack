@@ -758,7 +758,7 @@ The user approves in the Claude Code session, in the terminal or in the Claude a
 
 ## 14.1 Away and quiet modes
 
-Away mode lets Claude keep working while the user is away. A risky step goes through only with a fresh `proceed` judgment from the `wstack:risk-judge` agent (section 8). Quiet mode holds every step that other people can see. `/wstack:mode` shows and changes both. A project sets them also in `wStack.yaml` at its repository root. `dev_mode: only_local` turns quiet mode on, and `dev_mode: to_remote` lets steps reach the remote. `decision: sleep` turns away mode on, and `device: mobile` turns on the phone link of the task page. Unset keys use time defaults in UTC+8, or in the zone that the env var `WSTACK_TIMEZONE` names.
+Away mode lets Claude keep working while the user is away. A risky step goes through only with a fresh `proceed` judgment from the `wstack:risk-judge` agent (section 8). Quiet mode holds every step that other people can see. `/wstack:mode` shows and changes both. A project sets them also in `wStack.yaml` at its repository root. `dev_mode: only_local` turns quiet mode on, and `dev_mode: to_remote` lets steps reach the remote. `decision: sleep` turns away mode on. `device: laptop` adds the local page link to each Inbox ask, and `device: mobile` gives the Inbox link only. Unset keys use time defaults in UTC+8, or in the zone that the env var `WSTACK_TIMEZONE` names.
 
 The kill switch is the file `~/.wstack/guard-off`. Remove it with `rm ~/.wstack/guard-off` to turn the guard back on.
 
