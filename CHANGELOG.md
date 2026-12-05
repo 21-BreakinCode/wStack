@@ -9,7 +9,7 @@
 - **change:** `risk_contract.py` loads argparse, subprocess, and tempfile only when it needs them, so `held-count` and `lookup` start faster. `contract-validate.sh` checks the yq version only when yq cannot read the file. `evidence-delete.sh` starts one jq per listing instead of two.
 - **change:** 146 scripts and tests find their folder without starting `dirname`.
 - **fix:** `check-page-width.sh` lets the local server pick its own port (`scripts/lib/static_server.sh`), so two checks at the same time never race for one port.
-- **change:** The full suite runs in about 3 minutes instead of about 4. `test_contract_blocks.sh` runs its zsh half as `test_contract_blocks_zsh.sh`. `test_build_task_page.sh` leaves the serial lane and opens one browser per width. The guard test fixture builds the hook input in bash. The fake tools start with `/bin/bash`.
+- **change:** The slow test files do less work: `test_contract_blocks.sh` runs its zsh half as `test_contract_blocks_zsh.sh`. `test_build_task_page.sh` leaves the serial lane and opens one browser per width. The guard test fixture builds the hook input in bash. The fake tools start with `/bin/bash`.
 - **fix:** The render tests print the renderer's error when a render fails.
 
 ## 0.24.5 - 2026-12-05
