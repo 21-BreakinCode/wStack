@@ -11,7 +11,7 @@
 # becomes "Diagram not rendered: <reason>" in the page and a warning. The build still succeeds.
 set -euo pipefail
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+script_dir="${BASH_SOURCE[0]:-$0}"; script_dir="${script_dir%/*}"; [ "$script_dir" != "${BASH_SOURCE[0]:-$0}" ] || script_dir=.; script_dir="$(cd "$script_dir" && pwd)"
 plugin_root="$(dirname "$script_dir")"
 source "$script_dir/lib/frontmatter.sh"
 fail() { echo "build-task-page: $1" >&2; exit "${2:-2}"; }

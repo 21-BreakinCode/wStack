@@ -11,6 +11,7 @@ page="${1:-}" width="${2:-375}"
 command -v playwright-cli >/dev/null 2>&1 || { echo "check-page-width: playwright-cli not found. install: npm i -g @playwright/cli@0.1.24" >&2; exit 2; }  # handled: prints the install hint and exits 2
 
 page_dir="$(cd "$(dirname "$page")" && pwd)"
+script_dir="${BASH_SOURCE[0]}"; script_dir="${script_dir%/*}"; [ "$script_dir" != "${BASH_SOURCE[0]}" ] || script_dir=.; script_dir="$(cd "$script_dir" && pwd)"
 page_name="$(basename "$page")"
 session="wstack-width-$$"
 server_pid=""
@@ -24,10 +25,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Ask the OS for a free port. Two runs at once get two ports. Another process can still grab it before the server binds.
-port="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')" || { echo "check-page-width: could not pick a port" >&2; exit 2; }
-python3 -m http.server --bind 127.0.0.1 --directory "$page_dir" "$port" >/dev/null 2>&1 &  # handled: the curl loop below exits 2 when the server is not up
-server_pid=$!
+# The server picks its own port, so two runs at once never race for one port.
+source "$script_dir/lib/static_server.sh"
+static_server_start "$page_dir" "$scratch_dir/server.log" \
+  || { server_pid="$static_server_pid"; echo "check-page-width: the local server did not start: $(tail -n 1 "$scratch_dir/server.log")" >&2; exit 2; }
+server_pid="$static_server_pid" port="$static_server_port"
 # Without disown, bash prints a "Terminated" job notice into the output when cleanup kills the server.
 disown "$server_pid"
 

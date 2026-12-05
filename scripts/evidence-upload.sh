@@ -31,7 +31,8 @@ for path in "$dir"/* "$dir"/stack/*; do
   bash "$(dirname "${BASH_SOURCE[0]}")/redact-log.sh" "$path" "$path"
 done
 
-source "$(dirname "${BASH_SOURCE[0]}")/lib/modes.sh"
+lib_source_dir="${BASH_SOURCE[0]}"; lib_source_dir="${lib_source_dir%/*}"; [ "$lib_source_dir" != "${BASH_SOURCE[0]}" ] || lib_source_dir=.
+source "$lib_source_dir/lib/modes.sh"
 if quiet_on; then
   bash "$(dirname "${BASH_SOURCE[0]}")/risk-record.sh" --source quiet --cwd "$PWD" --command "evidence-upload.sh --task-id $task_id" \
     --category "r2 upload" --reason "quiet mode holds the evidence upload" --task "$task_id" >/dev/null || true  # expected: risk-record prints its own error, and the hold still applies

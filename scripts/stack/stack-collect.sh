@@ -20,7 +20,7 @@ bundle_dir="$2" results="$3"
 [ -f "$results" ] || fail "no results file: $results"
 [ ! -e "$bundle_dir" ] || { [ -d "$bundle_dir" ] && [ -z "$(ls -A "$bundle_dir")" ]; } \
   || fail "the bundle folder is not empty: $bundle_dir"
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+script_dir="${BASH_SOURCE[0]}"; script_dir="${script_dir%/*}"; [ "$script_dir" != "${BASH_SOURCE[0]}" ] || script_dir=.; script_dir="$(cd "$script_dir" && pwd)"
 collect_py="$script_dir/stack_collect.py"
 source "$script_dir/../lib/stack-evidence.sh"
 evidence_init "$1"

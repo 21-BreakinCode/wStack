@@ -7,14 +7,15 @@ contract_file="${1:-}"
 [ -n "$contract_file" ] || { echo "usage: contract-validate.sh <contract.yaml>" >&2; exit 2; }
 [ -f "$contract_file" ] || { echo "contract-validate.sh: no such file: $contract_file" >&2; exit 2; }
 
-yq_version="$(yq --version 2>&1 || true)"  # expected: the case below rejects a missing or wrong yq
-case "$yq_version" in
-  *mikefarah*" version v4."* | *mikefarah*" version 4."*) ;;
-  *) echo "contract-validate.sh: needs mikefarah yq v4: brew install yq" >&2; exit 2 ;;
-esac
-
-contract_json="$(yq -o=json '.' "$contract_file")" || {
-  echo "contract-validate.sh: cannot read YAML: $contract_file" >&2; exit 2; }
+# The yq version is checked only when the read fails: another yq, or yq v3, cannot run yq -o=json '.' either.
+if ! contract_json="$(yq -o=json '.' "$contract_file")"; then
+  yq_version="$(yq --version 2>&1 || true)"  # expected: the case below rejects a missing or wrong yq
+  case "$yq_version" in
+    *mikefarah*" version v4."* | *mikefarah*" version 4."*) ;;
+    *) echo "contract-validate.sh: needs mikefarah yq v4: brew install yq" >&2; exit 2 ;;
+  esac
+  echo "contract-validate.sh: cannot read YAML: $contract_file" >&2; exit 2
+fi
 
 # one line per finding: "E <rule>: <where>" or "W <warning>"
 findings="$(printf '%s' "$contract_json" | jq -r '

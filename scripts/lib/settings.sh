@@ -55,7 +55,7 @@ settings_file() {  # [dir]: the wStack.yaml of the worktree of dir, else of its 
 settings_init() {
   local lib_dir main_top
   unset WSTACK_SETTINGS_DIR WSTACK_SETTINGS_FILE  # the file can be new
-  lib_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  lib_dir="${BASH_SOURCE[0]}"; lib_dir="${lib_dir%/*}"; [ "$lib_dir" != "${BASH_SOURCE[0]}" ] || lib_dir=.; lib_dir="$(cd "$lib_dir" && pwd)"
   main_top="$(main_worktree "$1")" || return 1
   [ -e "$main_top/wStack.yaml" ] || cp "$lib_dir/../../templates/wStack.yaml" "$main_top/wStack.yaml"
   bash "$lib_dir/../handover/ensure-exclude.sh" "$main_top" /wStack.yaml >/dev/null

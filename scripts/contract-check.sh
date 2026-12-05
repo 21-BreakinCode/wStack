@@ -24,7 +24,7 @@ while [ $# -gt 0 ]; do
     *) usage ;;
   esac
 done
-plugin_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+plugin_root="${BASH_SOURCE[0]}"; plugin_root="${plugin_root%/*}"; [ "$plugin_root" != "${BASH_SOURCE[0]}" ] || plugin_root=.; plugin_root="$(cd "$plugin_root/.." && pwd)"
 source "$plugin_root/scripts/lib/frontmatter.sh"
 max_listed_files=10
 

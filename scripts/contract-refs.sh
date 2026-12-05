@@ -15,7 +15,7 @@ usage_line="usage: contract-refs.sh <repo_dir> <contract.yaml> [--mapping-from <
 repo_dir="$1"
 contract_file="$2"
 mapping_from="${4:-$contract_file}"
-plugin_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+plugin_root="${BASH_SOURCE[0]}"; plugin_root="${plugin_root%/*}"; [ "$plugin_root" != "${BASH_SOURCE[0]}" ] || plugin_root=.; plugin_root="$(cd "$plugin_root/.." && pwd)"
 source "$plugin_root/scripts/lib/contract-refs-read.sh"
 
 fail() { echo "contract-refs.sh: $1" >&2; exit 2; }

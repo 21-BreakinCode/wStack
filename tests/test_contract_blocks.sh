@@ -2,7 +2,7 @@
 # Runs the contract lock blocks of the skill text in a test world (Ruling 26).
 # Each block runs in bash, and in zsh when zsh exists, because the Bash tool runs the user's shell.
 set -euo pipefail
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="${BASH_SOURCE[0]}"; repo_root="${repo_root%/*}"; [ "$repo_root" != "${BASH_SOURCE[0]}" ] || repo_root=.; repo_root="$(cd "$repo_root/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 source "$repo_root/scripts/lib/frontmatter.sh"
 confirmation="$repo_root/skills/start-task/references/confirmation.md"
@@ -11,8 +11,8 @@ work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
 export HOME="$work_dir/home"; mkdir -p "$HOME"
 task_id=2026-11-22-add-health
-test_shells=bash
-if command -v zsh >/dev/null 2>&1; then test_shells="bash zsh"; fi
+# test_contract_blocks_zsh.sh runs this file for zsh, so the bash half and the zsh half run at the same time.
+test_shells="${WSTACK_BLOCK_SHELL:-bash}"
 
 # block_after <file> <text>: the first bash block after the first line that holds <text>
 block_after() {

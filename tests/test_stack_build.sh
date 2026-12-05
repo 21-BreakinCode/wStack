@@ -3,7 +3,7 @@
 # approval loop (exit 3, run each next line, exit 0, then up to date), the remembered tree choice, and a rebuild after
 # a commit. No Docker, no Vault. yq must be on the PATH.
 set -euo pipefail
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="${BASH_SOURCE[0]}"; repo_root="${repo_root%/*}"; [ "$repo_root" != "${BASH_SOURCE[0]}" ] || repo_root=.; repo_root="$(cd "$repo_root/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 build_sh="$repo_root/scripts/stack-build.sh"
 work_dir="$(mktemp -d)"

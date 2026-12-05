@@ -41,7 +41,7 @@ if ! [[ "$task_id" =~ $task_id_pattern ]]; then
 fi
 [ -f "$body_file" ] || { echo "body file not found: $body_file" >&2; exit 1; }
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+script_dir="${BASH_SOURCE[0]}"; script_dir="${script_dir%/*}"; [ "$script_dir" != "${BASH_SOURCE[0]}" ] || script_dir=.; script_dir="$(cd "$script_dir" && pwd)"
 gh_dir="${WSTACK_EVIDENCE_ROOT:-/tmp/wstack-evidence}/$task_id/gh"
 if [ -d "$gh_dir" ]; then  # each run deletes gh/, so an input inside it would be lost
   gh_dir_real="$(cd "$gh_dir" && pwd -P)"

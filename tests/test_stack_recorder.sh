@@ -2,7 +2,7 @@
 # The recorder addon: the stub path lookup and its refusals, the fault count, and the fault file read and write.
 # Plain Python 3.9 with no mitmproxy, no Docker.
 set -euo pipefail
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="${BASH_SOURCE[0]}"; repo_root="${repo_root%/*}"; [ "$repo_root" != "${BASH_SOURCE[0]}" ] || repo_root=.; repo_root="$(cd "$repo_root/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 recorder_dir="$repo_root/scripts/stack/recorder"
 work_dir="$(mktemp -d)"

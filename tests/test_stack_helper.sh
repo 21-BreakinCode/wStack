@@ -2,7 +2,7 @@
 # The runner helper library (Task 20 Part B, rulings R69-R74) against stdlib fakes on localhost: an app behind the
 # recorder, the Pub/Sub emulator publish path, and the fake-gcs listing, plus temp tap, call log, and fault files.
 set -euo pipefail
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="${BASH_SOURCE[0]}"; repo_root="${repo_root%/*}"; [ "$repo_root" != "${BASH_SOURCE[0]}" ] || repo_root=.; repo_root="$(cd "$repo_root/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT

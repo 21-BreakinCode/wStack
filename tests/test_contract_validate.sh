@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="${BASH_SOURCE[0]}"; repo_root="${repo_root%/*}"; [ "$repo_root" != "${BASH_SOURCE[0]}" ] || repo_root=.; repo_root="$(cd "$repo_root/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 script="$repo_root/scripts/contract-validate.sh"
 work_dir="$(mktemp -d)"
@@ -271,5 +271,16 @@ assert "a 41-character label only warns" '[ "$rc" = "0" ] && printf "%s\n" "$err
 
 printf 'sections: [\n' > "$work_dir/broken.yaml"; run_case "$work_dir/broken.yaml"
 assert "unreadable YAML exits 2, shows the yq reason, and names the file" '[ "$rc" = "2" ] && [[ "$err" == *"cannot read YAML: $work_dir/broken.yaml"* ]] && [ "$(printf "%s\n" "$err" | wc -l)" -ge 2 ]'
+
+# The yq version is checked when the read fails: another yq gets the install hint, a v4 yq the YAML error.
+mkdir -p "$work_dir/old-yq" "$work_dir/v4-yq"
+printf '#!/bin/sh\n[ "$1" = --version ] && { echo "yq version 3.4.1"; exit 0; }\nexit 1\n' > "$work_dir/old-yq/yq"
+printf '#!/bin/sh\n[ "$1" = --version ] && { echo "yq (https://github.com/mikefarah/yq/) version v4.54.3"; exit 0; }\nexit 1\n' > "$work_dir/v4-yq/yq"
+chmod +x "$work_dir/old-yq/yq" "$work_dir/v4-yq/yq"
+write_valid "$work_dir/yq-check.yaml"
+old_yq_out="$(PATH="$work_dir/old-yq:$PATH" bash "$script" "$work_dir/yq-check.yaml" 2>&1)" && old_yq_rc=0 || old_yq_rc=$?
+assert "another yq: exit 2 with the install hint" '[ "$old_yq_rc" = 2 ] && [[ "$old_yq_out" == *"needs mikefarah yq v4"* ]]'
+v4_yq_out="$(PATH="$work_dir/v4-yq:$PATH" bash "$script" "$work_dir/yq-check.yaml" 2>&1)" && v4_yq_rc=0 || v4_yq_rc=$?
+assert "a v4 yq that cannot read the file: exit 2, cannot read YAML" '[ "$v4_yq_rc" = 2 ] && [[ "$v4_yq_out" == *"cannot read YAML"* ]]'
 
 finish

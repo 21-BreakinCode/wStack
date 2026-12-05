@@ -11,7 +11,7 @@
 # Exit 0 with the Markdown on stdout. Exit 2 on a bad call, a missing spec.md or review.md, or a failed hash.
 set -euo pipefail
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+script_dir="${BASH_SOURCE[0]:-$0}"; script_dir="${script_dir%/*}"; [ "$script_dir" != "${BASH_SOURCE[0]:-$0}" ] || script_dir=.; script_dir="$(cd "$script_dir" && pwd)"
 source "$script_dir/lib/frontmatter.sh"
 target_table="$script_dir/../skills/deliver-task/SKILL.md"
 fail() { echo "page-head: $1" >&2; exit 2; }

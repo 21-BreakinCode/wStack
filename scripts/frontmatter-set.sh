@@ -2,8 +2,10 @@
 # Usage: frontmatter-set.sh <file> <key> <value>
 #        frontmatter-set.sh --append <file> <key> <json-object>
 set -euo pipefail
-source "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/frontmatter.sh"
-source "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/task-dir.sh"
+lib_source_dir="${BASH_SOURCE[0]:-$0}"; lib_source_dir="${lib_source_dir%/*}"; [ "$lib_source_dir" != "${BASH_SOURCE[0]:-$0}" ] || lib_source_dir=.
+source "$lib_source_dir/lib/frontmatter.sh"
+lib_source_dir="${BASH_SOURCE[0]:-$0}"; lib_source_dir="${lib_source_dir%/*}"; [ "$lib_source_dir" != "${BASH_SOURCE[0]:-$0}" ] || lib_source_dir=.
+source "$lib_source_dir/lib/task-dir.sh"
 
 mode=set
 if [ "${1:-}" = "--append" ]; then mode=append; shift; fi

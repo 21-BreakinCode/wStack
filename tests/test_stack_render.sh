@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The host prepare step and the container write step of stack_render.py, without Docker.
 set -euo pipefail
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="${BASH_SOURCE[0]}"; repo_root="${repo_root%/*}"; [ "$repo_root" != "${BASH_SOURCE[0]}" ] || repo_root=.; repo_root="$(cd "$repo_root/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 render_py="$repo_root/scripts/stack/stack_render.py"
 fixture_dir="$repo_root/tests/fixtures/stack"

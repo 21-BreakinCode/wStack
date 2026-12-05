@@ -6,7 +6,7 @@
 # __WEEK_FIXTURE__ (the staged tests/fixtures/week), __FIXTURES__ (the staged tests/fixtures), and __PLUGIN_ROOT__ (the staged plugin root). The eval vault is the sandbox working directory (case env sets it to "."):
 # the sandbox lets a run write only there.
 set -euo pipefail
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)"
+repo_root="${BASH_SOURCE[0]:-$0}"; repo_root="${repo_root%/*}"; [ "$repo_root" != "${BASH_SOURCE[0]:-$0}" ] || repo_root=.; repo_root="$(cd "$repo_root/.." && pwd)"
 stage_dir="$(mktemp -d)"
 trap 'rm -rf "$stage_dir"' EXIT
 

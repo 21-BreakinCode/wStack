@@ -21,7 +21,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$vault" ] || usage
 [ -d "$vault" ] || { echo "contract-open: no vault folder $vault" >&2; exit 2; }
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+script_dir="${BASH_SOURCE[0]}"; script_dir="${script_dir%/*}"; [ "$script_dir" != "${BASH_SOURCE[0]}" ] || script_dir=.; script_dir="$(cd "$script_dir" && pwd)"
 pages_dir="$HOME/.wstack/pages/contracts"
 
 no_contract() {

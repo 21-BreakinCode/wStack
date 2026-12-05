@@ -7,7 +7,7 @@
 # Exit 0 link printed, 2 usage error, missing page, or no page CLI, 3 no live server or a server without --tailscale (prints the start command).
 set -euo pipefail
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+script_dir="${BASH_SOURCE[0]:-$0}"; script_dir="${script_dir%/*}"; [ "$script_dir" != "${BASH_SOURCE[0]:-$0}" ] || script_dir=.; script_dir="$(cd "$script_dir" && pwd)"
 fail() { echo "phone-link: $1" >&2; exit 2; }
 serve_port=8765
 secret_file="$HOME/.wstack/am-serve-secret"

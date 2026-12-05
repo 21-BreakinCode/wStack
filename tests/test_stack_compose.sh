@@ -2,7 +2,7 @@
 # Compose generation: the per-stack names, the infra services, the recorder ports, the WSTACK_* variables, the slice
 # compose rewrites, the duplicate service check, and the resolver Corefile. No Docker, no yq.
 set -euo pipefail
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="${BASH_SOURCE[0]}"; repo_root="${repo_root%/*}"; [ "$repo_root" != "${BASH_SOURCE[0]}" ] || repo_root=.; repo_root="$(cd "$repo_root/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 stack_dir="$repo_root/scripts/stack"
 work_dir="$(mktemp -d)"

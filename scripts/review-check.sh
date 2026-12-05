@@ -12,7 +12,8 @@
 #          A non-empty "held" list in report.md is printed and is not a failure.
 # Exit codes: 0 ok, 1 a check failed (each failure is on stderr), 2 bad call.
 set -euo pipefail
-source "$(dirname "${BASH_SOURCE[0]}")/lib/frontmatter.sh"
+lib_source_dir="${BASH_SOURCE[0]}"; lib_source_dir="${lib_source_dir%/*}"; [ "$lib_source_dir" != "${BASH_SOURCE[0]}" ] || lib_source_dir=.
+source "$lib_source_dir/lib/frontmatter.sh"
 
 usage() { echo "usage: review-check.sh counts <review.md> | gate <task_dir> [--check-only]" >&2; exit 2; }
 

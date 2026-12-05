@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo="${BASH_SOURCE[0]}"; repo="${repo%/*}"; [ "$repo" != "${BASH_SOURCE[0]}" ] || repo=.; repo="$(cd "$repo/.." && pwd)"
 source "$repo/tests/_assert.sh"
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT

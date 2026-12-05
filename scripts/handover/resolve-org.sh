@@ -12,7 +12,7 @@ set -euo pipefail
 LIFEOS="$LIFEOS_ROOT"
 PROJECT_ROOT="$LIFEOS/01Project"
 [ -d "$PROJECT_ROOT" ] || exit 3
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="${BASH_SOURCE[0]}"; SCRIPT_DIR="${SCRIPT_DIR%/*}"; [ "$SCRIPT_DIR" != "${BASH_SOURCE[0]}" ] || SCRIPT_DIR=.; SCRIPT_DIR="$(cd "$SCRIPT_DIR" && pwd)"
 source "$SCRIPT_DIR/../lib/repo.sh"
 
 # A worktree resolves to its main checkout.

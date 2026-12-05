@@ -4,7 +4,7 @@
 # stops there with exit 1. Uses a temp HOME, made-up names, and made-up git trees. The --fresh-bundle checks use one
 # made-up task folder under /tmp/wstack-evidence/, which the test removes.
 set -euo pipefail
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="${BASH_SOURCE[0]}"; repo_root="${repo_root%/*}"; [ "$repo_root" != "${BASH_SOURCE[0]}" ] || repo_root=.; repo_root="$(cd "$repo_root/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 work_dir="$(mktemp -d)"
 evidence_task="/tmp/wstack-evidence/test-stack-report-$$"

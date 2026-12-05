@@ -17,14 +17,15 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-source "$(dirname "${BASH_SOURCE[0]}")/lib/task-dir.sh"
+lib_source_dir="${BASH_SOURCE[0]}"; lib_source_dir="${lib_source_dir%/*}"; [ "$lib_source_dir" != "${BASH_SOURCE[0]}" ] || lib_source_dir=.
+source "$lib_source_dir/lib/task-dir.sh"
 if ! task_id_ok "$task_id"; then
   echo "evidence-delete: invalid task id '$task_id' (expected YYYY-MM-DD-slug)" >&2
   exit 1
 fi
 [ -n "$bucket" ] || { echo "evidence-delete: --bucket is required" >&2; exit 1; }
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+script_dir="${BASH_SOURCE[0]}"; script_dir="${script_dir%/*}"; [ "$script_dir" != "${BASH_SOURCE[0]}" ] || script_dir=.; script_dir="$(cd "$script_dir" && pwd)"
 if bash "$script_dir/repo-is-local-only.sh" "$repo" "$local_only_repos"; then
   echo "skipped: repo $repo is in local_evidence_only_repos"
   exit 0
@@ -45,7 +46,9 @@ fi
 # A listing page holds at most 1000 keys. Delete it and list again until the prefix is empty.
 previous_listing="" deleted_count=0
 for _round in $(seq 1 1000); do
-  keys_json="$(cf r2 objects list --bucket-name "$bucket" --prefix "$prefix" --per-page 1000 | jq -c --arg prefix "$prefix" 'if type == "array" then [.[].key | select(startswith($prefix))] | .[:1000] else error("cf list output is not a JSON array") end')"
+  # One jq start prints the key count, a space, and the keys.
+  listing="$(cf r2 objects list --bucket-name "$bucket" --prefix "$prefix" --per-page 1000 | jq -r --arg prefix "$prefix" 'if type == "array" then [.[].key | select(startswith($prefix))] | .[:1000] | "\(length) \(tojson)" else error("cf list output is not a JSON array") end')"
+  keys_count="${listing%% *}" keys_json="${listing#* }"
   if [ "$keys_json" = "[]" ]; then
     if [ "$deleted_count" = 0 ]; then echo "nothing found under $prefix"; else echo "deleted $deleted_count objects under $prefix"; fi
     exit 0
@@ -55,7 +58,7 @@ for _round in $(seq 1 1000); do
     exit 1
   fi
   cf r2 objects bulk-delete --bucket-name "$bucket" --body "$keys_json" --force >/dev/null
-  deleted_count=$((deleted_count + $(jq 'length' <<< "$keys_json")))
+  deleted_count=$((deleted_count + keys_count))
   previous_listing="$keys_json"
 done
 echo "evidence-delete: too many delete rounds under $prefix" >&2

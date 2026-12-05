@@ -12,7 +12,7 @@ set -euo pipefail
 usage_line="usage: contract-verify-draft.sh <repo_dir> <task_dir> <contract_file> <task_id> <evidence_dir>"
 [ $# -eq 5 ] && [ -n "$3" ] && [ -n "$4" ] && [ -n "$5" ] || { echo "$usage_line" >&2; exit 2; }
 repo_dir="$1"; task_dir="$2"; contract_file="$3"; task_id="$4"; evidence_dir="$5"
-scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+scripts="${BASH_SOURCE[0]}"; scripts="${scripts%/*}"; [ "$scripts" != "${BASH_SOURCE[0]}" ] || scripts=.; scripts="$(cd "$scripts" && pwd)"
 draft_file="$task_dir/contract.draft.yaml"
 [ -d "$repo_dir" ] || { echo "contract-verify-draft.sh: no repo folder: $repo_dir" >&2; exit 2; }
 [ -f "$draft_file" ] || { echo "contract-verify-draft.sh: no draft: $draft_file" >&2; exit 2; }

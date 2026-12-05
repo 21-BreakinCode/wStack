@@ -2,7 +2,7 @@
 # Sleep enforcement: the guard denies AskUserQuestion, and the Stop hook blocks a reply that ends with a question,
 # only in a session with an open wStack task and decision sleep.
 set -euo pipefail
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="${BASH_SOURCE[0]}"; repo_root="${repo_root%/*}"; [ "$repo_root" != "${BASH_SOURCE[0]}" ] || repo_root=.; repo_root="$(cd "$repo_root/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 work_dir="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$work_dir"' EXIT

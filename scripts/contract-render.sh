@@ -8,7 +8,7 @@ contract="${1:-}"
 [ -f "$contract" ] || { echo "contract-render: no such file: $contract" >&2; exit 2; }
 command -v yq >/dev/null 2>&1 || { echo "contract-render: yq not found" >&2; exit 2; }  # handled: prints the reason and exits 2
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+script_dir="${BASH_SOURCE[0]}"; script_dir="${script_dir%/*}"; [ "$script_dir" != "${BASH_SOURCE[0]}" ] || script_dir=.; script_dir="$(cd "$script_dir" && pwd)"
 contract_dir="$(cd "$(dirname "$contract")" && pwd)"
 app_name="$(yq -r '.app_name // ""' "$contract")" || { echo "contract-render: cannot parse $contract" >&2; exit 2; }
 [[ "$app_name" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "contract-render: bad or missing app_name in $contract" >&2; exit 2; }

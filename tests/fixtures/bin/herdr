@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # Fake herdr. Logs one line per call, each argument shell-quoted with printf %q, prints canned JSON in the shapes of decision S5.
 # Switches: FAKE_AGENT_EXISTS=1 (agent get succeeds), FAKE_NOT_READY=trust|other (agent start fails once),
 #           FAKE_CREATE_FAIL=1 (worktree/workspace create exit 7 with a stderr message),

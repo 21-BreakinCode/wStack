@@ -14,7 +14,7 @@
 # moves it into place, then runs contract-render.sh. A refused write leaves the contract unchanged.
 set -euo pipefail
 
-plugin_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+plugin_root="${BASH_SOURCE[0]}"; plugin_root="${plugin_root%/*}"; [ "$plugin_root" != "${BASH_SOURCE[0]}" ] || plugin_root=.; plugin_root="$(cd "$plugin_root/.." && pwd)"
 source "$plugin_root/scripts/lib/frontmatter.sh"
 lock_tries=10
 staged_file=""

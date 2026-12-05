@@ -5,7 +5,7 @@
 # WSTACK_PAGE_CLI overrides the page CLI path, for tests.
 set -euo pipefail
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+script_dir="${BASH_SOURCE[0]:-$0}"; script_dir="${script_dir%/*}"; [ "$script_dir" != "${BASH_SOURCE[0]:-$0}" ] || script_dir=.; script_dir="$(cd "$script_dir" && pwd)"
 fail() { echo "render-page: $1" >&2; exit 2; }
 
 draft="${1:-}" out_html="${2:-}" theme_file="$script_dir/../themes/gate.json"

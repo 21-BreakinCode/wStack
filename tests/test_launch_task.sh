@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # launch-task.sh: sets workspace_cwd for the calling session, makes the worktree of a code task, and never calls herdr.
 set -euo pipefail
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="${BASH_SOURCE[0]}"; repo_root="${repo_root%/*}"; [ "$repo_root" != "${BASH_SOURCE[0]}" ] || repo_root=.; repo_root="$(cd "$repo_root/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 source "$repo_root/scripts/lib/frontmatter.sh"
 script="$repo_root/scripts/launch-task.sh"

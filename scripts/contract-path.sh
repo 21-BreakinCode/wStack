@@ -9,7 +9,7 @@ if [ "${1:-}" != "--vault" ] || [ -z "${2:-}" ] || [ -z "${3:-}" ]; then
 fi
 vault="$2"
 cwd="$3"
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+script_dir="${BASH_SOURCE[0]}"; script_dir="${script_dir%/*}"; [ "$script_dir" != "${BASH_SOURCE[0]}" ] || script_dir=.; script_dir="$(cd "$script_dir" && pwd)"
 [ -d "$cwd" ] || { echo "contract-path.sh: no folder $cwd" >&2; exit 2; }
 
 export LIFEOS_ROOT="$vault"

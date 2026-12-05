@@ -3,7 +3,7 @@
 # regex characters match literally, a 5-character value is named and left in place, a value that is part of a label
 # never rewrites the label, and the scan finds a planted base64 form but not a value inside a label. The secrets list is built with the render's own secret_forms. Made-up values only, no Docker.
 set -euo pipefail
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="${BASH_SOURCE[0]}"; repo_root="${repo_root%/*}"; [ "$repo_root" != "${BASH_SOURCE[0]}" ] || repo_root=.; repo_root="$(cd "$repo_root/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT

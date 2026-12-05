@@ -29,7 +29,7 @@ done
 [ -d "$tree" ] || fail "no folder $tree"
 command -v yq >/dev/null || fail "yq not found"
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+script_dir="${BASH_SOURCE[0]}"; script_dir="${script_dir%/*}"; [ "$script_dir" != "${BASH_SOURCE[0]}" ] || script_dir=.; script_dir="$(cd "$script_dir" && pwd)"
 export LIFEOS_ROOT="$vault"
 tree_top="$(git -C "$tree" rev-parse --show-toplevel 2>/dev/null)" || fail "$tree is not in a mapped repository" # expected: not in a mapped repository is a normal outcome, fail names it
 org="$(cd "$tree_top" && bash "$script_dir/handover/resolve-org.sh" 2>/dev/null)" || fail "$tree is not in a mapped repository" # expected: not in a mapped repository is a normal outcome, fail names it

@@ -20,7 +20,7 @@ org="${2:?usage: resolve-service.sh <cwd> <org>}"
 
 [ -n "${LIFEOS_ROOT:-}" ] || { echo "resolve-service.sh: LIFEOS_ROOT not set" >&2; exit 3; }
 LIFEOS="$LIFEOS_ROOT"
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="${BASH_SOURCE[0]}"; SCRIPT_DIR="${SCRIPT_DIR%/*}"; [ "$SCRIPT_DIR" != "${BASH_SOURCE[0]}" ] || SCRIPT_DIR=.; SCRIPT_DIR="$(cd "$SCRIPT_DIR" && pwd)"
 PROJECT_ROOT="$LIFEOS/01Project"
 [ -d "$PROJECT_ROOT" ] || exit 3
 source "$SCRIPT_DIR/../lib/repo.sh"

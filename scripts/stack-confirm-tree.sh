@@ -26,7 +26,7 @@ while [ $# -gt 0 ]; do
   shift 2
 done
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+script_dir="${BASH_SOURCE[0]}"; script_dir="${script_dir%/*}"; [ "$script_dir" != "${BASH_SOURCE[0]}" ] || script_dir=.; script_dir="$(cd "$script_dir" && pwd)"
 # the pattern of stack_state.STACK_ID
 [[ "$stack_id" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || fail "not a stack id: $stack_id"
 state_dir="$(python3 "$script_dir/stack/stack_state.py" state-dir "$stack_id")"

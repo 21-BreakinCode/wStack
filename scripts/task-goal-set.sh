@@ -7,7 +7,7 @@
 # stays), 2 bad call.
 set -euo pipefail
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+script_dir="${BASH_SOURCE[0]:-$0}"; script_dir="${script_dir%/*}"; [ "$script_dir" != "${BASH_SOURCE[0]:-$0}" ] || script_dir=.; script_dir="$(cd "$script_dir" && pwd)"
 source "$script_dir/lib/frontmatter.sh"
 source "$script_dir/lib/task-dir.sh"
 fail() { echo "task-goal-set: $1" >&2; exit "${2:-1}"; }

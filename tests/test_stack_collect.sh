@@ -3,7 +3,7 @@
 # R88), the scenario windows (R92), the commits of the chosen trees (R92), the storage listing against a stdlib fake
 # of fake-gcs-server, the CLI error lines, and the bad calls of stack-logs.sh and stack-collect.sh.
 set -euo pipefail
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="${BASH_SOURCE[0]}"; repo_root="${repo_root%/*}"; [ "$repo_root" != "${BASH_SOURCE[0]}" ] || repo_root=.; repo_root="$(cd "$repo_root/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT

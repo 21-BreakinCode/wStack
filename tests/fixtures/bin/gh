@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # Fake gh. Logs arguments to $FAKE_LOG.
 # FAKE_REPO_URL: what `gh repo view` prints (default https://github.com/o/r).
 # FAKE_PR_FAIL=1: `gh pr create` prints a URL then exits 1.

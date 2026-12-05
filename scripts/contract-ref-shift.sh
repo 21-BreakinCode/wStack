@@ -10,7 +10,7 @@
 # cross-repo file did not change, `unchecked: <ref>: <reason>`, then a `refs:` count line.
 # Exit: 0 done, 2 error.
 set -euo pipefail
-plugin_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+plugin_root="${BASH_SOURCE[0]}"; plugin_root="${plugin_root%/*}"; [ "$plugin_root" != "${BASH_SOURCE[0]}" ] || plugin_root=.; plugin_root="$(cd "$plugin_root/.." && pwd)"
 source "$plugin_root/scripts/lib/contract-refs-read.sh"
 
 fail() { echo "contract-ref-shift: $1" >&2; exit 2; }

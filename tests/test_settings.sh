@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # wStack.yaml: the settings reader, the modes, status, the guard, and the launch.
 set -euo pipefail
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="${BASH_SOURCE[0]}"; repo_root="${repo_root%/*}"; [ "$repo_root" != "${BASH_SOURCE[0]}" ] || repo_root=.; repo_root="$(cd "$repo_root/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 source "$repo_root/scripts/lib/frontmatter.sh"
 work_dir="$(cd "$(mktemp -d)" && pwd -P)"  # git prints /private/var for /var

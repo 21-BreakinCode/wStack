@@ -8,7 +8,8 @@
 # The --session form warns on stderr for each id without a main transcript.
 # Exit 2 with no output when the folder or transcript is missing or holds no usage.
 set -euo pipefail
-source "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/transcripts.sh"
+lib_source_dir="${BASH_SOURCE[0]:-$0}"; lib_source_dir="${lib_source_dir%/*}"; [ "$lib_source_dir" != "${BASH_SOURCE[0]:-$0}" ] || lib_source_dir=.
+source "$lib_source_dir/lib/transcripts.sh"
 
 # <file>...: sum the usage of all files, each message.id once (last line wins). Lines that are not JSON are skipped. Prints nothing when no usage.
 sum_usage() {

@@ -3,7 +3,7 @@
 # and GET, HEAD, and 404 over HTTPS that trusts only the written CA. No Docker. openssl must be on the PATH.
 set -euo pipefail
 # test-lane: serial (it picks free ports, then binds them later)
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="${BASH_SOURCE[0]}"; repo_root="${repo_root%/*}"; [ "$repo_root" != "${BASH_SOURCE[0]}" ] || repo_root=.; repo_root="$(cd "$repo_root/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 cdn_py="$repo_root/scripts/stack/stack_cdn.py"
 work_dir="$(mktemp -d)"

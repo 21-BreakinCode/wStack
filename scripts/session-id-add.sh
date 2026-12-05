@@ -3,8 +3,10 @@
 # Adds the id last in the session_ids list.
 # Exit 1 no such file, 2 usage, 3 the id is not a UUID, 4 the stored session_ids is a block-style list or not valid JSON.
 set -euo pipefail
-source "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/frontmatter.sh"
-source "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/transcripts.sh"
+lib_source_dir="${BASH_SOURCE[0]:-$0}"; lib_source_dir="${lib_source_dir%/*}"; [ "$lib_source_dir" != "${BASH_SOURCE[0]:-$0}" ] || lib_source_dir=.
+source "$lib_source_dir/lib/frontmatter.sh"
+lib_source_dir="${BASH_SOURCE[0]:-$0}"; lib_source_dir="${lib_source_dir%/*}"; [ "$lib_source_dir" != "${BASH_SOURCE[0]:-$0}" ] || lib_source_dir=.
+source "$lib_source_dir/lib/transcripts.sh"
 
 [ "$#" -eq 2 ] || { echo "usage: session-id-add.sh <spec.md> <session id>" >&2; exit 2; }
 spec="$1"; session_id="$2"

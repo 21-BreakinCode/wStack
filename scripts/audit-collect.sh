@@ -13,8 +13,10 @@
 # Every gh call only reads. The gh binary is ${WSTACK_GH:-gh}.
 # Exit 0 done, 1 bad input, 2 gh failed.
 set -euo pipefail
-source "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/frontmatter.sh"
-source "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/task-dir.sh"
+lib_source_dir="${BASH_SOURCE[0]:-$0}"; lib_source_dir="${lib_source_dir%/*}"; [ "$lib_source_dir" != "${BASH_SOURCE[0]:-$0}" ] || lib_source_dir=.
+source "$lib_source_dir/lib/frontmatter.sh"
+lib_source_dir="${BASH_SOURCE[0]:-$0}"; lib_source_dir="${lib_source_dir%/*}"; [ "$lib_source_dir" != "${BASH_SOURCE[0]:-$0}" ] || lib_source_dir=.
+source "$lib_source_dir/lib/task-dir.sh"
 
 gh_bin="${WSTACK_GH:-gh}"
 usage="usage: audit-collect.sh --task-dir <work> --repo-path <path>"

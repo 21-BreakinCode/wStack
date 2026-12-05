@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # Fake cf. FAKE_CF_AUTH=loggedin|loggedout sets what "cf auth whoami" prints. Both exit 0, like real cf 1.0.0-rc.1.
 echo "cf $*" >> "${FAKE_LOG:-/dev/null}"
 case "$*" in

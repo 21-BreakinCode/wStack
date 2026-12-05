@@ -3,7 +3,7 @@
 # the files under the state folder (R61), the Docker step order and environment (R62, R63), ports.json (R64), the
 # failure cleanup (R65), --down (R66), and the output rule (R67). No Docker, no Vault. yq must be on the PATH.
 set -euo pipefail
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="${BASH_SOURCE[0]}"; repo_root="${repo_root%/*}"; [ "$repo_root" != "${BASH_SOURCE[0]}" ] || repo_root=.; repo_root="$(cd "$repo_root/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT

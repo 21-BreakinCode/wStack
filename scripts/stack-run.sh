@@ -57,7 +57,7 @@ done
 [ -z "$feature" ] || [ -f "$feature" ] || bad_call "no feature file: $feature"
 [ -z "$scenario" ] || [[ "$scenario" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || bad_call "bad scenario name: $scenario"
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+script_dir="${BASH_SOURCE[0]}"; script_dir="${script_dir%/*}"; [ "$script_dir" != "${BASH_SOURCE[0]}" ] || script_dir=.; script_dir="$(cd "$script_dir" && pwd)"
 stack_dir="$script_dir/stack"
 report_py="$stack_dir/stack_report.py"
 state_dir="$(python3 "$stack_dir/stack_state.py" state-dir "$stack_id")"

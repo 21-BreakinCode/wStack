@@ -27,6 +27,8 @@ results_dir="$(mktemp -d)"
 trap 'rm -rf "$results_dir"' EXIT
 # Files that share the CPU run slower, so each wall-clock limit (time_limit_ms in _assert.sh) gets three times longer.
 [ "$jobs" = 1 ] || export WSTACK_TEST_SLOWDOWN="${WSTACK_TEST_SLOWDOWN:-3}"
+# One download cache for every file, though each file sets its own HOME: the diagram bundle is about 20 MB.
+export WSTACK_CACHE_DIR="${WSTACK_CACHE_DIR:-$tests_dir/.cache}"
 
 all_files=(); job_list=()
 : > "$results_dir/serial.list"

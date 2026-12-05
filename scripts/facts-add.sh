@@ -3,7 +3,7 @@
 # Adds one entry to the project facts file next to the contract. Exit 0 written, 1 bad input, 2 lock busy or folder missing, 3 target heading not found.
 set -euo pipefail
 
-plugin_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+plugin_root="${BASH_SOURCE[0]}"; plugin_root="${plugin_root%/*}"; [ "$plugin_root" != "${BASH_SOURCE[0]}" ] || plugin_root=.; plugin_root="$(cd "$plugin_root/.." && pwd)"
 [ $# -eq 5 ] || { echo "usage: facts-add.sh <facts_file> <fact|not> <YYYY-MM-DD> <evidence> <text>" >&2; exit 1; }
 facts_file="$1"; kind="$2"; entry_date="$3"; evidence="$4"; text="$5"
 

@@ -8,7 +8,7 @@
 # Exit 0 done, 1 no such subject or a missing backup, 2 bad call or input, 4 lock busy.
 set -euo pipefail
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+script_dir="${BASH_SOURCE[0]}"; script_dir="${script_dir%/*}"; [ "$script_dir" != "${BASH_SOURCE[0]}" ] || script_dir=.; script_dir="$(cd "$script_dir" && pwd)"
 py=python3; [ ! -x /usr/bin/python3 ] || py=/usr/bin/python3
 tab="$(printf '\t')"
 

@@ -22,7 +22,7 @@ set -euo pipefail
 usage_line="usage: contract-deliver.sh write|undo|rehearse <task_dir> <contract_file> <task_id>"
 [ $# -eq 4 ] && [ -n "$2" ] && [ -n "$3" ] && [ -n "$4" ] || { echo "$usage_line" >&2; exit 1; }
 action="$1"; task_dir="$2"; contract_file="$3"; task_id="$4"
-scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+scripts="${BASH_SOURCE[0]}"; scripts="${scripts%/*}"; [ "$scripts" != "${BASH_SOURCE[0]}" ] || scripts=.; scripts="$(cd "$scripts" && pwd)"
 source "$scripts/lib/task-dir.sh"
 
 fail() { echo "contract-deliver.sh: $1" >&2; exit 1; }

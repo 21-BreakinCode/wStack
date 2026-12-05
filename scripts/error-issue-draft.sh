@@ -7,7 +7,7 @@ set -euo pipefail
 
 command -v jq >/dev/null || { echo "error-issue-draft.sh: jq is required: brew install jq" >&2; exit 2; }
 error_log="$HOME/.wstack/errors.log"
-plugin_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+plugin_root="${BASH_SOURCE[0]}"; plugin_root="${plugin_root%/*}"; [ "$plugin_root" != "${BASH_SOURCE[0]}" ] || plugin_root=.; plugin_root="$(cd "$plugin_root/.." && pwd)"
 [ -s "$error_log" ] || { echo "error-issue-draft.sh: no errors in $error_log, nothing to report" >&2; exit 1; }
 
 version="$(jq -r '.version // "unknown"' "$plugin_root/.claude-plugin/plugin.json")"

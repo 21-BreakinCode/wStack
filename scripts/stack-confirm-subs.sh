@@ -10,7 +10,7 @@ fail() { echo "stack-confirm-subs: $1" >&2; exit 2; }
 
 [ $# -eq 2 ] || { echo "usage: stack-confirm-subs.sh <stack id> <sha256>" >&2; exit 2; }
 stack_id="$1" approved_sha="$2"
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+script_dir="${BASH_SOURCE[0]}"; script_dir="${script_dir%/*}"; [ "$script_dir" != "${BASH_SOURCE[0]}" ] || script_dir=.; script_dir="$(cd "$script_dir" && pwd)"
 # the pattern of stack_state.STACK_ID
 [[ "$stack_id" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || fail "not a stack id: $stack_id"
 [[ "$approved_sha" =~ ^[0-9a-f]{64}$ ]] || fail "not a sha256 (64 lower case hex characters): $approved_sha"

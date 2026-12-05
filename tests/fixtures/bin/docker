@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # Fake docker for tests/test_stack_up.sh. Logs each call as "docker <arguments>" to $FAKE_LOG.
 # FAKE_ENV_LOG: each compose call also logs "<compose command>: <WSTACK_* variables, sorted>" there.
 # FAKE_ENV_NAMES_LOG: each compose call also logs "<compose command>: <every variable name it sees, sorted>" there,

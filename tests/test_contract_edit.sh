@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+here="${BASH_SOURCE[0]}"; here="${here%/*}"; [ "$here" != "${BASH_SOURCE[0]}" ] || here=.; here="$(cd "$here" && pwd)"
 source "$here/_assert.sh"
 edit="$here/../scripts/contract-edit.sh"
 work="$(mktemp -d)"

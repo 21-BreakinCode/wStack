@@ -3,7 +3,7 @@
 # Prints one JSON object of tool use, errors, compactions, user turns and time range for the given sessions.
 set -euo pipefail
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+script_dir="${BASH_SOURCE[0]:-$0}"; script_dir="${script_dir%/*}"; [ "$script_dir" != "${BASH_SOURCE[0]:-$0}" ] || script_dir=.; script_dir="$(cd "$script_dir" && pwd)"
 source "$script_dir/lib/transcripts.sh"
 
 for session_id in "$@"; do

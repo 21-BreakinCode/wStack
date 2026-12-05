@@ -2,7 +2,7 @@
 # Static pins for the contract instructions in the skills. Evals cannot run on every Mac.
 # Each pin reads one section of a file, so a match in another section does not count.
 set -euo pipefail
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="${BASH_SOURCE[0]}"; repo_root="${repo_root%/*}"; [ "$repo_root" != "${BASH_SOURCE[0]}" ] || repo_root=.; repo_root="$(cd "$repo_root/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 
 confirmation="$repo_root/skills/start-task/references/confirmation.md"

@@ -13,7 +13,7 @@ set -euo pipefail
 
 vault="${1:?usage: check-mapping.sh <vault> <org>}"
 org="${2:?usage: check-mapping.sh <vault> <org>}"
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+script_dir="${BASH_SOURCE[0]}"; script_dir="${script_dir%/*}"; [ "$script_dir" != "${BASH_SOURCE[0]}" ] || script_dir=.; script_dir="$(cd "$script_dir" && pwd)"
 init="$vault/01Project/$org/handover_handler__initiation.md"
 [ -f "$init" ] || { echo "check-mapping.sh: initiation file missing: $init" >&2; exit 2; }
 records="$(bash "$script_dir/parse-mapping.sh" "$init")"

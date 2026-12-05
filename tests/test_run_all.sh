@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="${BASH_SOURCE[0]}"; repo_root="${repo_root%/*}"; [ "$repo_root" != "${BASH_SOURCE[0]}" ] || repo_root=.; repo_root="$(cd "$repo_root/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
@@ -53,7 +53,7 @@ status=0; output="$(/bin/bash "$repo_root/tests/run-all.sh" "$work_dir/empty" 2>
 assert "a folder with no test files exits 2 and says so" '[ "$status" = 2 ] && [[ "$output" == *"no test_*.sh files in"* ]]'
 
 # A port fixed in the test file, or picked in it and bound later, can clash with another file that runs at the same time.
-# A script that picks its own port, such as check-page-width.sh, exits 2 with a named message when it loses that race.
+# A server that binds port 0 itself, as scripts/lib/static_server.sh does, needs no serial lane.
 unmarked_port_files=""; port_file_count=0
 while IFS= read -r port_file; do
   port_file_count=$((port_file_count + 1))

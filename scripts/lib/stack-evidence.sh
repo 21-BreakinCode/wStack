@@ -3,7 +3,7 @@
 # step (ruling R87). Source this file, then call evidence_init <stack id>. The caller defines fail <message>.
 set -euo pipefail
 
-evidence_scripts_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+evidence_scripts_dir="${BASH_SOURCE[0]}"; evidence_scripts_dir="${evidence_scripts_dir%/*}"; [ "$evidence_scripts_dir" != "${BASH_SOURCE[0]}" ] || evidence_scripts_dir=.; evidence_scripts_dir="$(cd "$evidence_scripts_dir/.." && pwd)"
 step_args=() # extra docker run arguments of the redact step: the bundle mount, and the R90 test switch
 
 # The redact step, in the tools container. The raw text comes from stdin (the command cat) or from a collector command,

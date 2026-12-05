@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# test-lane: serial (it picks a free port, then binds it later)
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="${BASH_SOURCE[0]}"; repo_root="${repo_root%/*}"; [ "$repo_root" != "${BASH_SOURCE[0]}" ] || repo_root=.; repo_root="$(cd "$repo_root/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 work_root="$(mktemp -d)"
 trap 'rm -rf "$work_root"' EXIT
@@ -157,22 +156,26 @@ if ! curl -fs -m 20 -r 0-0 -o /dev/null "https://cdn.jsdelivr.net/npm/@excalidra
 fi
 export HOME="$page_home"
 
-# Opens a built page at a width and prints the result of a JS function. Test-only server and session.
-page_probe() {  # <page> <width> <js arrow function>
-  local page="$1" width="$2" js="$3" port session server_pid result probe_origin="$PWD" probe_dir
-  port="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+# Opens a built page at a width and prints the result of each JS function, one per line, in order, in one browser
+# session (a browser start takes seconds). A function that changes the page goes last. Test-only server and session.
+source "$repo_root/scripts/lib/static_server.sh"
+page_probe() {  # <page> <width> <js arrow function>...
+  local page="$1" width="$2" js port session server_pid probe_origin="$PWD" probe_dir
+  shift 2
   session="wstack-test-probe-$$-$width"
-  python3 -m http.server --bind 127.0.0.1 --directory "$(dirname "$page")" "$port" >/dev/null 2>&1 &
-  server_pid=$!
-  for _ in 1 2 3 4 5 6 7 8 9 10; do curl -fs -o /dev/null "http://127.0.0.1:$port/$(basename "$page")" && break; sleep 0.5; done
-  probe_dir="$(mktemp -d)"; cd "$probe_dir"  # playwright-cli writes .playwright-cli/ into its folder
+  probe_dir="$(mktemp -d)"
+  static_server_start "$(dirname "$page")" "$probe_dir/server.log" || { echo "probe server failed: $(cat "$probe_dir/server.log")"; return 0; }
+  server_pid="$static_server_pid" port="$static_server_port"
+  cd "$probe_dir"  # playwright-cli writes .playwright-cli/ into its folder
   playwright-cli -s "$session" open "http://127.0.0.1:$port/$(basename "$page")" >/dev/null 2>&1 || true
   playwright-cli -s "$session" resize "$width" 500 >/dev/null 2>&1 || true
-  result="$(playwright-cli -s "$session" --raw eval "$js" 2>&1 || true)"
+  for js in "$@"; do
+    playwright-cli -s "$session" --raw eval "$js" 2>&1 | tr '\n' ' ' || true
+    echo
+  done
   playwright-cli -s "$session" close >/dev/null 2>&1 || true
   cd "$probe_origin"; rm -rf "$probe_dir"
   kill "$server_pid" 2>/dev/null || true
-  echo "$result"
 }
 # JS: count nav links that are cut off at the right edge or whose target id is missing.
 nav_problems_js='() => [...document.querySelectorAll(".wstack-nav a")].filter(a => a.getBoundingClientRect().right > innerWidth || !document.getElementById(a.getAttribute("href").slice(1))).length'
@@ -185,17 +188,22 @@ real="$(make_task real code yes yes)"
 cp "$develop/sleep-decisions.md" "$real/"
 cp "$review/audit.md" "$real/"
 real_exit=0
-bash "$build" --task-dir "$real" --work-dir "$work_root/real/tmp" --page "$(page_for real)" --active review --ask "$work_root/ask.md" >/dev/null 2>&1 || real_exit=$?
+bash "$build" --task-dir "$real" --work-dir "$work_root/real/tmp" --page "$(page_for real)" --active review --ask "$work_root/ask.md" >/dev/null 2>"$work_root/real-build.err" || real_exit=$?
+real_build_warnings="$(tr '\n' ' ' < "$work_root/real-build.err")"  # a failed diagram render prints its reason here
 page="$(page_for real)"
 assert "real build exits 0 and fits at 375 px" '[ "$real_exit" -eq 0 ] && [ -s "$page" ]'
 assert "real page has all four nav links" '[ "$(nav_anchors_of "$page" | wc -l | tr -d " ")" -eq 4 ]'
 assert "diagram holds a full-width inline svg in Develop details" '[ "$(line_of "$page" "<svg style=\"width:100%")" -gt "$(line_of "$page" "<h2 id=\"develop-details\"")" ] && [ "$(line_of "$page" "<svg style=\"width:100%")" -lt "$(line_of "$page" "<h2 id=\"review-points\"")" ]'
-assert "work dir has diagram.svg" '[ -s "$work_root/real/tmp/diagram.svg" ]'
+assert "work dir has diagram.svg (build stderr: ${real_build_warnings:-none})" '[ -s "$work_root/real/tmp/diagram.svg" ]'
 for width in 375 1280; do
-  assert "no layer covers a toolbar button at $width px" '[ "$(page_probe "$page" "$width" "$covered_js")" = "0" ]'
-  assert "nav jumps land below the toolbar at $width px" '[ "$(page_probe "$page" "$width" "$jump_problems_js")" = "0" ]'
+  probe_results="$(page_probe "$page" "$width" "$nav_problems_js" "$covered_js" "$jump_problems_js")"
+  nav_result="$(sed -n 1p <<<"$probe_results" | tr -d ' ')"
+  covered_result="$(sed -n 2p <<<"$probe_results" | tr -d ' ')"
+  jump_result="$(sed -n 3p <<<"$probe_results" | tr -d ' ')"
+  assert "no layer covers a toolbar button at $width px ($covered_result)" '[ "$covered_result" = "0" ]'
+  assert "nav jumps land below the toolbar at $width px ($jump_result)" '[ "$jump_result" = "0" ]'
+  [ "$width" != 375 ] || assert "every nav link fits at 375 px and has a target id in the installed am ($nav_result)" '[ "$nav_result" = "0" ]'
 done
-assert "every nav link fits at 375 px and has a target id in the installed am" '[ "$(page_probe "$page" 375 "$nav_problems_js")" = "0" ]'
 
 blog="$(make_task blog blog yes no)"
 bash "$build" --task-dir "$blog" --work-dir "$work_root/blog/tmp" --page "$(page_for blog)" --active develop >/dev/null 2>&1 || true

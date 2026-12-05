@@ -12,12 +12,34 @@ main_repo="$work_dir/main-repo"; feature_repo="$work_dir/feature-repo"
 for repo in "$main_repo" "$feature_repo"; do git init -q -b main "$repo"; done
 git -C "$feature_repo" symbolic-ref HEAD refs/heads/wstack/feature
 
+# The hook input is built in bash, with no jq start (about 6 ms per check). jq builds it for text with a control
+# character other than tab, CR, and LF, or for text over 4096 bytes, where bash pattern edits slow down.
+json_into() {  # <variable> <text>: sets the variable to the text as a JSON string
+  local text="$2" LC_ALL=C
+  if [ "${#text}" -gt 4096 ] || [[ "$text" == *[$'\001'-$'\010'$'\013'$'\014'$'\016'-$'\037'$'\177']* ]]; then
+    printf -v "$1" '%s' "$(jq -n --arg text "$text" '$text')"; return 0
+  fi
+  text="${text//\\/\\\\}"; text="${text//\"/\\\"}"
+  text="${text//$'\n'/\\n}"; text="${text//$'\t'/\\t}"; text="${text//$'\r'/\\r}"
+  printf -v "$1" '"%s"' "$text"
+}
+guard_payload() {  # <cwd> <tool> <command> [<file_path>]: sets payload. agent_type is AGENT_TYPE, or null when unset.
+  local cwd_json tool_json command_json file_json="" agent_json=null
+  json_into cwd_json "$1"; json_into tool_json "$2"; json_into command_json "$3"
+  [ -z "${4-}" ] || { json_into file_json "$4"; file_json=",\"file_path\":$file_json"; }
+  [ -z "${AGENT_TYPE+set}" ] || json_into agent_json "$AGENT_TYPE"
+  payload="{\"tool_name\":$tool_json,\"tool_input\":{\"command\":$command_json$file_json},\"cwd\":$cwd_json,\"agent_type\":$agent_json}"
+}
 decide_in() {  # <cwd> <tool> <command> [<file_path>] -> decision or "pass"
   local payload output
-  payload="$(jq -n --arg tool "$2" --arg cmd "$3" --arg cwd "$1" --arg file "${4-}" \
-    '{tool_name:$tool, tool_input:{command:$cmd}, cwd:$cwd} | if $file == "" then . else .tool_input.file_path = $file end | .agent_type = (env.AGENT_TYPE // null)')"
+  guard_payload "$@"
   output="$(printf '%s' "$payload" | "$BASH" "$guard")"
-  if [ -z "$output" ]; then echo pass; else printf '%s' "$output" | jq -r '.hookSpecificOutput.permissionDecision'; fi
+  # The decision is one word in a fixed spot of emit's JSON, so bash reads it with no jq start (about 6 ms per check).
+  if [ -z "$output" ]; then echo pass; return 0; fi
+  case "$output" in
+    *'"permissionDecision":"'*) output="${output#*\"permissionDecision\":\"}"; echo "${output%%\"*}" ;;
+    *) printf '%s' "$output" | jq -r '.hookSpecificOutput.permissionDecision' ;;  # another shape: jq names what is wrong
+  esac
 }
 decide() { decide_in "$feature_repo" Bash "$1"; }
 
@@ -28,8 +50,9 @@ check() {  # <expected> <command>
 mkdir -p "$HOME/.wstack"
 g() { git -c user.name=t -c user.email=t@example.com "$@"; }
 guard_reason() {  # <command> -> the reason of the guard's answer
-  jq -n --arg cmd "$1" --arg cwd "$feature_repo" '{tool_name:"Bash", tool_input:{command:$cmd}, cwd:$cwd}' \
-    | "$BASH" "$guard" | jq -r '.hookSpecificOutput.permissionDecisionReason' | sed '/^If you say yes: /d'
+  local payload
+  guard_payload "$feature_repo" Bash "$1"
+  printf '%s' "$payload" | "$BASH" "$guard" | jq -r '.hookSpecificOutput.permissionDecisionReason' | sed '/^If you say yes: /d'
 }
 records_reason="wStack: approval records change only through the approval scripts"
 write_subs_table() {  # <data rows> [<cell text>]: a made-up table, then subs_sha is its sha256
@@ -57,9 +80,9 @@ timed_decision() {  # <command>: sets decision and elapsed_ms for the guard unde
   elapsed_ms=$(( $(now_ms) - start_ms ))
 }
 guard_output() {  # <tool> <command> [<file_path>] [<cwd>] -> the guard's JSON, or nothing
-  jq -n --arg tool "$1" --arg cmd "$2" --arg file "${3-}" --arg cwd "${4:-$feature_repo}" \
-    '{tool_name:$tool, tool_input:{command:$cmd}, cwd:$cwd} | if $file == "" then . else .tool_input.file_path = $file end | .agent_type = (env.AGENT_TYPE // null)' \
-    | "$BASH" "$guard"
+  local payload
+  guard_payload "${4:-$feature_repo}" "$1" "$2" "${3-}"
+  printf '%s' "$payload" | "$BASH" "$guard"
 }
 run_guard() {  # <tool> <command> [<file_path>] [<cwd>]: sets decision ("pass" for no output) and reason
   local output; output="$(guard_output "$@")"

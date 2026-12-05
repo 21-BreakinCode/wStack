@@ -68,7 +68,7 @@ if [ -n "$task_id" ] || [ -n "$task_dir" ]; then
 fi
 tree_top="$(git -C "$tree" rev-parse --show-toplevel 2>/dev/null)" || bad_call "$tree is not in a git tree" # handled: bad_call names it
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+script_dir="${BASH_SOURCE[0]}"; script_dir="${script_dir%/*}"; [ "$script_dir" != "${BASH_SOURCE[0]}" ] || script_dir=.; script_dir="$(cd "$script_dir" && pwd)"
 stack_dir="$script_dir/stack"
 stacks_root="$HOME/.wstack/stacks"
 # The stack whose plan has this tree as the root's chosen tree, compared by real path.

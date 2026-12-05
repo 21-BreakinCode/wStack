@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the resume restore block and the pause trace block of the skill text, in bash and in zsh when zsh exists.
 set -euo pipefail
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="${BASH_SOURCE[0]}"; repo_root="${repo_root%/*}"; [ "$repo_root" != "${BASH_SOURCE[0]}" ] || repo_root=.; repo_root="$(cd "$repo_root/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 source "$repo_root/scripts/lib/frontmatter.sh"
 resume_skill="$repo_root/skills/start-task/references/continue.md"
