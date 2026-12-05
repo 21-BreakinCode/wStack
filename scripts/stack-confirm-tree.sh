@@ -42,9 +42,9 @@ if [ -n "$task_id" ] || [ -n "$task_dir" ]; then
   [ -d "$task_dir" ] || fail "the task dir is not a folder: $task_dir"
   scope="task:$task_id:$(cd "$task_dir" && pwd)"
 fi
-sha="$(git -C "$tree" rev-parse --verify -q HEAD 2>/dev/null)" || fail "cannot read HEAD of $tree" # expected: fail names it
+sha="$(git -C "$tree" rev-parse --verify -q HEAD 2>/dev/null)" || fail "cannot read HEAD of $tree" # handled: fail names it
 branch="$(git -C "$tree" symbolic-ref --short -q HEAD 2>/dev/null)" \
-  || fail "$tree has a detached HEAD: switch to a branch, then approve again" # expected: fail names it
+  || fail "$tree has a detached HEAD: switch to a branch, then approve again" # handled: fail names it
 
 record="$state_dir/confirmed/$(python3 "$script_dir/stack/stack_state.py" tree-record-name "$tree")"
 mkdir -p "$state_dir/confirmed"

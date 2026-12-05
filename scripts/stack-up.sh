@@ -124,7 +124,7 @@ fi
 # The hard checks (ruling R59). Checks 1 and 2 here, checks 3 to 8 in stack_up.py check.
 [ -f "$plan_file" ] || bad_call "no plan.json for stack $stack_id: run stack-plan.sh first"
 plan_status="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("status") or "")' \
-  "$plan_file" 2>/dev/null)" || bad_call "cannot read $plan_file" # expected: bad_call names it
+  "$plan_file" 2>/dev/null)" || bad_call "cannot read $plan_file" # handled: bad_call names it
 [ "$plan_status" != up ] || bad_call "stack $stack_id is up: run stack-up.sh $stack_id --down first"
 status=0
 missing_trees="$(python3 "$stack_dir/stack_records.py" missing-trees "$stack_id" \

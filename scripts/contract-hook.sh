@@ -28,7 +28,7 @@ path_rc=0
 contract="$(bash "$script_dir/contract-path.sh" --vault "$vault" "$cwd" 2>&1)" || path_rc=$?
 [ "$path_rc" -ne 1 ] || exit 0  # expected: exit 1 means the folder maps to no service
 [ "$path_rc" -eq 0 ] || log_and_exit "contract-path.sh failed (exit $path_rc) in $cwd: $contract"  # fail open: never block
-check_error_file="$(mktemp "${TMPDIR:-/tmp}/wstack-contract-hook.XXXXXX")"
+check_error_file="$(mktemp "${TMPDIR:-/tmp}/wstack-contract-hook.XXXXXX")" || log_and_exit "mktemp failed in ${TMPDIR:-/tmp}"
 trap 'rm -f "$check_error_file"' EXIT
 set +e
 report="$(bash "$script_dir/contract-check.sh" "$cwd" "$contract" 2>"$check_error_file")"

@@ -564,7 +564,7 @@ def main(argv: list) -> int:
     if len(argv) in (4, 5) and argv[0] == "write":
         try:
             print(write(*argv[1:]))
-        except Exception:  # expected: an error message can quote a rendered value, so only a fixed line leaves
+        except Exception:  # handled: an error message can quote a rendered value, so only a fixed line leaves
             print("stack-render: write failed", file=sys.stderr)
             return 1
         return 0

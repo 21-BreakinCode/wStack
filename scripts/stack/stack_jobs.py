@@ -102,23 +102,31 @@ def _tail(path: str) -> str:
     return "".join(lines[-OUTPUT_LINES:])
 
 
+def remove_job_container(container: str) -> None:
+    """Remove a job container. docker's stderr can quote Vault values, so a failure prints a fixed line instead."""
+    removed = subprocess.run(["docker", "rm", "-f", container],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # handled: the exit code is checked below
+    if removed.returncode != 0:
+        print(f"stack_jobs: could not remove the job container {container} (docker exit {removed.returncode})", file=sys.stderr)
+
+
 def run_job(stack_id: str, request_id: str, log_dir: str, service: str, command: list, timeout_s: int,
             env_args: list) -> dict:
     """Run one checked job through stack-job.sh. On timeout, remove the job container, so compose run ends."""
     container, log_name = f"wstack-{stack_id}-job-{request_id}", f"{request_id}.log"
     process = subprocess.Popen(["bash", JOB_SCRIPT, stack_id, log_dir, container, log_name, service, *env_args, "--",
                                 *command],
-                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, text=True)
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, text=True)  # handled: the job writes to its log file and returns its status on stdout; stderr can quote Vault values
     is_timed_out = False
     try:
         try:
             status_text, _ = process.communicate(timeout=timeout_s)
         except subprocess.TimeoutExpired:  # expected: a timeout is a normal outcome, flagged by is_timed_out
             is_timed_out = True
-            subprocess.run(["docker", "rm", "-f", container], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            remove_job_container(container)
             status_text, _ = process.communicate()
-    except BaseException:  # expected: SIGTERM from stack-run.sh: no job container stays
-        subprocess.run(["docker", "rm", "-f", container], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except BaseException:  # handled: SIGTERM from stack-run.sh: the job container is removed, then the signal is re-raised
+        remove_job_container(container)
         process.kill()
         raise
     log_path = os.path.join(log_dir, log_name)

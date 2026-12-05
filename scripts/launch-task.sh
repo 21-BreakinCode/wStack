@@ -75,7 +75,8 @@ if [ "$work_type" = code ] && [ -n "$repo_path" ]; then
   fi
   default_ref="$(git -C "$repo_path" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)" || default_ref=""  # expected: no origin/HEAD means no fetch and no base ref
   if [ -n "$default_ref" ]; then  # a failed fetch still leaves the last fetched origin/<default>
-    git -C "$repo_path" fetch -q origin "${default_ref#origin/}" || echo "launch-task: fetch failed, using the local $default_ref" >&2
+    fetch_error="$(git -C "$repo_path" fetch -q origin "${default_ref#origin/}" 2>&1)" \
+      || echo "launch-task: fetch failed, using the local $default_ref: $(printf '%s' "$fetch_error" | sed -E 's#://[^/@]+@#://***@#g' | tail -n 1)" >&2  # handled: the reason is printed with any URL credential masked
     base_ref="$default_ref"
   fi
   fm_set "$task_dir/spec.md" task_branch "$task_branch"

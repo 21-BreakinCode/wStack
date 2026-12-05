@@ -47,4 +47,7 @@ assert "--contract prints the YAML path for the current repository" '[ "$out" = 
 out="$(cd "$work_dir" && bash "$script" --vault "$VAULT" --contract svc)"
 assert "--contract prints the YAML path for a service name" '[ "$out" = "$CONTRACT" ]'
 assert "--contract writes no page" '[ ! -e "$page" ]'
+mkdir -p "$work_dir/empty vault"
+empty_rc=0; empty_out="$(cd "$work_dir" && bash "$script" --vault "$work_dir/empty vault" --print svc 2>&1)" || empty_rc=$?
+assert "a vault with no 01Project folder is named, not a silent exit" '[ "$empty_rc" != 0 ] && [[ "$empty_out" == *"no 01Project folder"* ]]'
 finish

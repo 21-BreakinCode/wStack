@@ -363,7 +363,10 @@ stack_hooks_reason() {  # <segment>: prints the reason, or nothing for a call th
   scope="stack $stack_id"; [ -n "$stack_id" ] || scope="every stack"
   # The guard's own copy of the script, in its own process group, stopped after 3 s with everything it started.
   local list_error_file list_status=0
-  list_error_file="$(mktemp "${TMPDIR:-/tmp}/wstack-guard.XXXXXX")"
+  list_error_file="$(mktemp "${TMPDIR:-/tmp}/wstack-guard.XXXXXX")" || {
+    wstack_log_error "guard.sh: mktemp failed in ${TMPDIR:-/tmp}" || echo "guard.sh: mktemp failed" >&2  # logging must not block
+    list_error_file=/dev/null
+  }
   listed="$(perl -e 'my $pid = fork; defined $pid or exit 1; if (!$pid) { setpgrp(0, 0); exec @ARGV or exit 127 }
       $SIG{ALRM} = sub { kill "KILL", -$pid; exit 124 }; alarm 3; waitpid($pid, 0); exit($? & 127 ? 1 : $? >> 8)' \
       -- bash "$scripts_dir/stack-hooks.sh" list "$action" ${stack_id:+"$stack_id"} 2>"$list_error_file")" || list_status=$?
@@ -652,7 +655,7 @@ away_decision() {
   # lookup prints the decision as its last line, after any stderr line that names a corrupt contract.
   local lookup_output
   lookup_output="$(bash "$scripts_dir/risk-record.sh" lookup --cwd "$cwd" --command "$command_text" 2>&1)" \
-    && judgment="${lookup_output##*$'\n'}" || judgment=none  # fail open: deny below, and log the reason
+    && judgment="${lookup_output##*$'\n'}" || judgment=none  # handled: no judgment means deny or ask below (fail closed), and the reason is logged
   if [ "$lookup_output" != "$judgment" ]; then
     wstack_log_error "guard.sh: risk-record.sh lookup in $cwd: $lookup_output" || echo "guard.sh: risk-record.sh lookup: $lookup_output" >&2  # logging must not block
   fi

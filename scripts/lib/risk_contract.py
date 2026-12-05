@@ -90,7 +90,7 @@ def _contract_lock():
             except FileExistsError:  # expected: another writer holds the lock, wait below
                 pass
             # shortcut: two writers that break one stale lock at the same moment can both get in; a stale lock needs a killed writer, so add an owner pid check if this shows up.
-            with suppress(OSError):  # another writer moved or removed the stale lock first
+            with suppress(OSError):  # expected: another writer moved or removed the stale lock first
                 if time.time() - lock_dir.stat().st_mtime > STALE_LOCK_S:
                     stale_name = f"{lock_dir}.stale-{os.getpid()}"
                     os.rename(lock_dir, stale_name)
@@ -116,7 +116,7 @@ def append(entry: dict) -> dict:
     with _contract_lock():
         try:
             entries = load() + [stored]
-        except ContractError as error:  # expected: keep the bad file for the user, and keep recording
+        except ContractError as error:  # handled: the bad file is kept for the user and named on stderr, and recording goes on
             aside = f"{contract_path()}.corrupt-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}"
             os.replace(contract_path(), aside)
             print(f"risk-record: {error}. Moved it to {aside} and started a new contract.", file=sys.stderr)

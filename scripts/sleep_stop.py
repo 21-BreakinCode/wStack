@@ -68,10 +68,15 @@ def log_error(message: str) -> None:
     print(message, file=sys.stderr)
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     log_dir = Path.home() / ".wstack"
+    line = " ".join(message.splitlines())
     try:
         log_dir.mkdir(parents=True, exist_ok=True)
-        with open(log_dir / "errors.log", "a", encoding="utf-8") as log:
-            log.write(f"{stamp} {' '.join(message.splitlines())}\n")
+        log_file = log_dir / "errors.log"
+        last = log_file.read_text(encoding="utf-8").splitlines()[-1:] if log_file.exists() else []
+        if last and last[0].split(" ", 1)[-1] == line:  # the same error as the last line counts once, as lib/error_log.sh does
+            return
+        with open(log_file, "a", encoding="utf-8") as log:
+            log.write(f"{stamp} {line}\n")
     except OSError as error:  # fail open: logging must not block; the stderr lines carry the error when the log cannot
         print(f"sleep_stop.py: cannot write {log_dir / 'errors.log'}: {error}", file=sys.stderr)
 

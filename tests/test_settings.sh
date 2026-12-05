@@ -116,6 +116,9 @@ mode_status() {  # <folder> <session id>: all of status, with the test vault
 enforce_line() { mode_status "$1" "$2" | grep '^enforce: ' || true; }
 assert "status guard: on by default" 'grep -qx "guard: on" <<<"$(mode_status "$worktree" "$beta_session")"'
 assert "status errors: 0 with no error log" 'grep -qx "errors: 0" <<<"$(mode_status "$worktree" "$beta_session")"'
+( source "$repo_root/scripts/lib/error_log.sh"; wstack_log_error "same error"; wstack_log_error "same error"; wstack_log_error "other error" )
+assert "error log: a repeat of the last line is written once" '[ "$(wc -l < "$HOME/.wstack/errors.log" | tr -d " ")" = 2 ]'
+rm -f "$HOME/.wstack/errors.log"
 mkdir -p "$HOME/.wstack"; printf 'a\nb\n' > "$HOME/.wstack/errors.log"
 assert "status errors: counts the lines of the error log" 'grep -qx "errors: 2" <<<"$(mode_status "$worktree" "$beta_session")"'
 rm -f "$HOME/.wstack/errors.log"

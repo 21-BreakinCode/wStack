@@ -187,7 +187,7 @@ def _apply(render_dir: str, swaps_path: str) -> int:
     try:
         swaps = load_json(swaps_path, None)
         errors = apply_swaps(render_dir, swaps)
-    except Exception:  # expected: a traceback can quote a rendered value, so only a fixed line leaves
+    except Exception:  # handled: a traceback can quote a rendered value, so only a fixed line leaves
         print("stack-swap: apply failed")
         return 1
     if errors:

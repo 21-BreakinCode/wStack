@@ -295,7 +295,7 @@ def main(argv: list) -> int:
         return 2
     try:
         command()
-    except Exception:  # expected: an error message can quote raw evidence, so only a fixed line leaves
+    except Exception:  # handled: an error message can quote raw evidence, so only a fixed line leaves
         print(f"stack-collect: {argv[0]} failed", file=sys.stderr)
         return 1
     return 0

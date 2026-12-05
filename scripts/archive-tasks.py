@@ -150,7 +150,7 @@ def archive_task(vault, tasks_dir, week, task_id):
                 failure = "%s: %s" % (name, move_error)
                 break
             moved.append((kind, name))
-    except BaseException as abort:  # expected: a kill, an interrupt, or an unexpected error: move back, report, stop the run
+    except BaseException as abort:  # handled: a kill, an interrupt, or an unexpected error: move back, report, stop the run
         inside_moves = False
         what = str(abort) if isinstance(abort, Stopped) else "an unexpected error, %s: %s" % (type(abort).__name__, abort)
         failure = stop_reason = "stopped by %s during the moves" % what

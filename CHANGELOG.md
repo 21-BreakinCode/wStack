@@ -5,7 +5,11 @@
 - **fix:** An audit read every place in `scripts/` and `hooks/` that can hide an error: 367 sites across about 80 files. 31 swallowed errors now speak out loud. Each one exits with a named message, logs to `~/.wstack/errors.log` from a hook, or keeps the reason that it used to drop. One example is a corrupt stack `plan.json`. Others are a failed `shasum` in the guard, bad JSON in `held`, and a corrupt pre-push `index.json`.
 - **fix:** Each other site carries a same-line comment. `# expected:` marks a normal outcome. `# handled:` marks an error that is re-raised or turned into a named exit. `# fail open:` marks a hook that logs it.
 - **feat:** The new `tests/test_error_sites.sh` fails on each error-hiding site that has no such comment. The sites are `2>/dev/null`, `>/dev/null 2>&1`, `|| true`, `|| exit 0`, and `except`.
-- **docs:** The top rule in `CLAUDE.md` names the four comment tags and the test.
+- **fix:** `contract-open.sh` names a vault with no `01Project` folder. Before, it exited 1 with no message.
+- **fix:** The error log writes a repeat of its last line only once, so one repeating error counts once in the band.
+- **fix:** A failed `git fetch` at launch prints its reason, with any credential in the remote URL masked.
+- **fix:** A job container that `docker rm` cannot remove is named on stderr.
+- **docs:** The top rule in `CLAUDE.md` names the four comment tags and the test. The `held` list of `report.md` is a JSON string array, as `deliver-task` now says.
 
 ## 0.24.1 - 2026-12-05
 

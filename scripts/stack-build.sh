@@ -66,7 +66,7 @@ if [ -n "$task_id" ] || [ -n "$task_dir" ]; then
   task_args=(--task "$task_id" --task-dir "$task_dir")
   task_text=" --task $task_id --task-dir \"$task_dir\""
 fi
-tree_top="$(git -C "$tree" rev-parse --show-toplevel 2>/dev/null)" || bad_call "$tree is not in a git tree" # expected: bad_call names it
+tree_top="$(git -C "$tree" rev-parse --show-toplevel 2>/dev/null)" || bad_call "$tree is not in a git tree" # handled: bad_call names it
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 stack_dir="$script_dir/stack"

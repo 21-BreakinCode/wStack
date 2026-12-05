@@ -42,7 +42,8 @@ if [ -z "$service" ]; then
     no_contract "the current folder is not a mapped repository"
 else
   [[ "$service" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "contract-open: bad service name $service" >&2; exit 2; }
-  contract="$(find "$vault/01Project" -name "$service.contract.yaml" -not -path '*/_archive/*' 2>/dev/null | head -n 1)"  # expected: no vault folder is reported by no_contract below
+  [ -d "$vault/01Project" ] || no_contract "no 01Project folder in the vault $vault"
+  contract="$(find "$vault/01Project" -name "$service.contract.yaml" -not -path '*/_archive/*' | head -n 1)"
 fi
 [ -n "$contract" ] && [ -f "$contract" ] || no_contract "no contract for ${service:-the current repository}"
 
