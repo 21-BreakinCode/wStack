@@ -94,10 +94,6 @@ Section 18 of `docs/spec.md` lists the other Cloudflare steps.
 
 Each repository has a `wStack.yaml` with the keys `device`, `dev_mode`, and `decision`. A band above the prompt shows them. Press a value to switch it. With `decision: sleep`, wStack decides each question itself and logs the decision. In a task session, hooks enforce it, and the band shows `sleep enforced`. The band also shows `GUARD OFF`, `away: on`, `quiet: on`, and the count of held steps while each one applies. If a hook logged an error in `~/.wstack/errors.log`, it shows `errors: <n>` in red. `docs/runbook-errors.md` says how to report each error as a GitHub issue. Away mode, quiet mode, and the kill switch `~/.wstack/guard-off` are in section 14.1 of `docs/spec.md`.
 
-## Layout
-
-![The wStack file layout](docs/diagrams/layout.svg)
-
 ## Diagrams
 
 The diagrams in `docs/diagrams/` are Excalidraw scenes. To render a scene to SVG, run:

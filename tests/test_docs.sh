@@ -15,7 +15,7 @@ elif ! curl -fs -m 20 -r 0-0 -o /dev/null "https://cdn.jsdelivr.net/npm/@excalid
   echo "SKIP render cases: cdn.jsdelivr.net not reachable"; render_possible=0
 fi
 
-for name in pipeline launcher layout; do
+for name in pipeline launcher; do
   source_file="$diagram_dir/$name.excalidraw"
   svg_file="$diagram_dir/$name.svg"
   assert "$name.excalidraw exists" '[ -f "$source_file" ]'
@@ -77,7 +77,7 @@ else
   echo "SKIP design check: $design is not here (docs/superpowers is local only)"
 fi
 assert "CHANGELOG has a 0.1.0 entry dated today or earlier" 'grep -qE "^## 0\.1\.0 - [0-9]{4}-[0-9]{2}-[0-9]{2}$" "$repo_root/CHANGELOG.md"'
-for name in pipeline launcher layout; do
+for name in pipeline launcher; do
   assert "README embeds docs/diagrams/$name.svg" 'grep -qF "](docs/diagrams/$name.svg)" "$readme"'
 done
 
