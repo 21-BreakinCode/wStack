@@ -33,6 +33,18 @@ printf '1 test_a.sh\n9 test_z.sh\n' > "$order_dir/.last-times"
 WSTACK_TEST_JOBS=1 /bin/bash "$repo_root/tests/run-all.sh" "$order_dir" > /dev/null 2>&1
 assert "the file that was slowest last time starts first" '[ "$(tr "\n" " " < "$order_log")" = "z a " ]'
 
+printf '1 test_a.sh\n9 test_z.sh\n' > "$order_dir/.last-times"
+printf '#!/usr/bin/env bash\necho n >> "%s"\n' "$order_log" > "$order_dir/test_n.sh"; : > "$order_log"
+WSTACK_TEST_JOBS=1 /bin/bash "$repo_root/tests/run-all.sh" "$order_dir" > /dev/null 2>&1
+assert "a new file with no time yet starts before the timed files" '[ "$(tr "\n" " " < "$order_log")" = "n z a " ]'
+
+crash_dir="$work_dir/crash"; mkdir -p "$crash_dir"
+printf '#!/usr/bin/env bash\necho "a ran"\n' > "$crash_dir/test_a.sh"
+printf '#!/usr/bin/env bash\nkill -9 $PPID\n' > "$crash_dir/test_k.sh"  # kills the job wrapper of the runner
+status=0; output="$(/bin/bash "$repo_root/tests/run-all.sh" "$crash_dir" 2>&1)" || status=$?
+assert "a killed job wrapper still prints the other logs and names the file that did not run" \
+  '[ "$status" = 1 ] && [[ "$output" == *"== test_a.sh"$'"'"'\n'"'"'"a ran"* ]] && [[ "$output" == *"Failed files: test_k.sh (did not run)"* ]]'
+
 status=0; output="$(WSTACK_TEST_JOBS=many /bin/bash "$repo_root/tests/run-all.sh" "$fixture_dir" 2>&1)" || status=$?
 assert "a bad WSTACK_TEST_JOBS exits 2 and names the value" '[ "$status" = 2 ] && [[ "$output" == *"WSTACK_TEST_JOBS must be a whole number above 0, not '"'"'many'"'"'"* ]]'
 
@@ -40,10 +52,14 @@ mkdir "$work_dir/empty"
 status=0; output="$(/bin/bash "$repo_root/tests/run-all.sh" "$work_dir/empty" 2>&1)" || status=$?
 assert "a folder with no test files exits 2 and says so" '[ "$status" = 2 ] && [[ "$output" == *"no test_*.sh files in"* ]]'
 
-# A port fixed in the file, or picked first and bound later, can clash with another file that runs at the same time.
-port_files="$(grep -lE "port=[0-9]{4,5}\$|free_port|getsockname" "$repo_root"/tests/test_*.sh | grep -v "/test_run_all.sh\$")"
-unmarked_port_files="$(grep -L "^# test-lane: serial" $port_files)" || true  # expected: grep -L exits 1 when every file is marked
+# A port fixed in the test file, or picked in it and bound later, can clash with another file that runs at the same time.
+# A script that picks its own port, such as check-page-width.sh, exits 2 with a named message when it loses that race.
+unmarked_port_files=""; port_file_count=0
+while IFS= read -r port_file; do
+  port_file_count=$((port_file_count + 1))
+  grep -q "^# test-lane: serial" "$port_file" || unmarked_port_files+="$port_file "
+done < <(grep -lE "port=[0-9]{4,5}\$|free_port|getsockname" "$repo_root"/tests/test_*.sh | grep -v "/test_run_all.sh\$")
 assert "each file that binds a port it chose first is in the serial lane (unmarked: ${unmarked_port_files:-none})" \
-  '[ -n "$port_files" ] && [ -z "$unmarked_port_files" ]'
+  '[ "$port_file_count" -gt 0 ] && [ -z "$unmarked_port_files" ]'
 
 finish

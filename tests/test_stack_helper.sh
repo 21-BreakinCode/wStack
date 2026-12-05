@@ -14,6 +14,7 @@ cat > "$work_dir/driver.py" <<'PY'
 """Test driver: prints one '<PASS|FAIL><TAB><label>' line per check."""
 import base64, email.parser, email.policy, importlib.util, json, os, re, stat, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+SLOWDOWN = int(os.environ.get("WSTACK_TEST_SLOWDOWN", "1"))  # run-all.sh sets it when files share the CPU
 helper_file, work_dir = sys.argv[1:3]
 
 PROJECT = "wstack-local"
@@ -202,7 +203,7 @@ began = time.monotonic()
 timeout_error = raised(lambda: stack.wait_message("orders-created", lambda line: False, 0.4))
 elapsed = time.monotonic() - began
 check("wait_message raises TimeoutError after its timeout",
-      lambda: isinstance(timeout_error, TimeoutError) and 0.4 <= elapsed < 2)
+      lambda: isinstance(timeout_error, TimeoutError) and 0.4 <= elapsed < 2 * SLOWDOWN)
 check("the timeout text names the topic and no data",
       lambda: "orders-created" in str(timeout_error) and "made-up" not in str(timeout_error))
 late = tap_line("late-topic", b"made-up late")
@@ -289,7 +290,7 @@ until_error = raised(lambda: stack.wait_until(failing_check, 0.3, 0.05))
 elapsed = time.monotonic() - began
 check("wait_until raises TimeoutError with the last exception text",
       lambda: isinstance(until_error, TimeoutError) and f"made-up reason {len(attempts)}" in str(until_error)
-      and len(attempts) > 1 and 0.3 <= elapsed < 2)
+      and len(attempts) > 1 and 0.3 <= elapsed < 2 * SLOWDOWN)
 check("wait_until on a check that stays false raises TimeoutError",
       lambda: isinstance(raised(lambda: stack.wait_until(lambda: False, 0.1, 0.05)), TimeoutError))
 

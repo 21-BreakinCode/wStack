@@ -18,7 +18,7 @@ contract_template="$repo_root/templates/contract.yaml"
 # slice <file> <first line prefix> <end line prefix>: the lines from the first line with the first prefix, up to the next line with the end prefix
 slice() { awk -v from="$2" -v to="$3" 'on && index($0, to) == 1 { exit } !on && index($0, from) == 1 { on = 1 } on' "$1"; }
 has() { printf '%s\n' "$1" | grep_all -F -- "$2"; }
-line_in() { printf '%s\n' "$1" | grep -m 1 -nF -- "$2" | cut -d: -f1; }
+line_in() { grep -m 1 -nF -- "$2" <<< "$1" | cut -d: -f1; }
 
 gate_part="$(slice "$confirmation" '## Contract gate' '## Write the spec')"
 write_part="$(slice "$confirmation" '## Write the spec' '## Show the spec')"

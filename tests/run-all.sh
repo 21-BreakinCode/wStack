@@ -36,7 +36,8 @@ for test_file in "$tests_dir"/test_*.sh; do
   if grep -qx '# test-lane: serial.*' "$test_file"; then echo "$test_file" >> "$results_dir/serial.list"; else job_list+=("$test_file"); fi
 done
 [ ! -s "$results_dir/serial.list" ] || job_list=(serial ${job_list[@]+"${job_list[@]}"})
-# The slowest jobs start first, by the times of the last run, so no long file starts last. A job with no time keeps its place.
+# The slowest jobs start first, by the times of the last run, so no long file starts last.
+# A file with no time yet starts first of all, because it can be slow.
 last_times="$tests_dir/.last-times"
 if [ -f "$last_times" ]; then
   sorted_jobs=()
@@ -44,23 +45,24 @@ if [ -f "$last_times" ]; then
     printf '%s\n' "${job_list[@]}" | awk -v times="$last_times" -v lane="$results_dir/serial.list" '
       BEGIN { while ((getline line < times) > 0) { split(line, part, " "); seconds[part[2]] = part[1] }
               while ((getline path < lane) > 0) { n = split(path, bits, "/"); lane_seconds += seconds[bits[n]] } }
-      { n = split($0, bits, "/"); cost = ($0 == "serial") ? lane_seconds : seconds[bits[n]]
-        printf "%09.1f %06d %s\n", (cost == "" ? 0 : cost), NR, $0 }' | sort -k1,1r -k2,2n | cut -d" " -f3-)
+      { n = split($0, bits, "/"); cost = ($0 == "serial") ? lane_seconds : ((bits[n] in seconds) ? seconds[bits[n]] : 99999)
+        printf "%09.1f %06d %s\n", cost, NR, $0 }' | sort -k1,1r -k2,2n | cut -d" " -f3-)
   job_list=("${sorted_jobs[@]}")
 fi
 
 started=$SECONDS
-printf '%s\0' "${job_list[@]}" | xargs -0 -n 1 -P "$jobs" bash "${BASH_SOURCE[0]}" --job "$results_dir"
+xargs_status=0
+printf '%s\0' "${job_list[@]}" | xargs -0 -n 1 -P "$jobs" bash "${BASH_SOURCE[0]}" --job "$results_dir" || xargs_status=$?  # handled: named below, and each file without a result fails
+[ "$xargs_status" = 0 ] || echo "run-all.sh: a job wrapper stopped early (xargs exit $xargs_status). Each file that has no result is listed as did not run."
 
 failed=(); timings=""
 for test_file in "${all_files[@]}"; do
   name="$(basename "$test_file" .sh)"
   echo "== $name.sh"
-  if [ ! -f "$results_dir/$name.result" ]; then
+  if [ ! -f "$results_dir/$name.result" ] || ! read -r status seconds < "$results_dir/$name.result"; then
     echo "run-all.sh: $name.sh did not run"; failed+=("$name.sh (did not run)"); continue
   fi
   cat "$results_dir/$name.log"
-  read -r status seconds < "$results_dir/$name.result"
   [ "$status" = 0 ] || failed+=("$name.sh (exit $status)")
   timings+="$seconds $name.sh"$'\n'
 done
