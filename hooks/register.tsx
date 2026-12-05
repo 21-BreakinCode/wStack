@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { SettingKey, SettingRow, SettingsView } from '../types'
+import type { BandWarning, SettingKey, SettingRow, SettingsView } from '../types'
 
 const COMMAND = 'wstack-set'
 const view = atom({ plugin: 'wstack', key: 'view' } as const, null as SettingsView | null)
@@ -30,7 +30,28 @@ export function parseStatus(stdout: string): SettingsView {
   }
   const taskLine = lines.find(line => line.startsWith('task: '))
   const task = taskLine && taskLine !== 'task: none' ? taskLine.slice('task: '.length) : null
-  return { file, rows, task }
+  const has = (line: string) => lines.includes(line)
+  const heldLine = lines.find(line => line.startsWith('held: '))
+  return {
+    file,
+    rows,
+    task,
+    away: has('away: on'),
+    quiet: has('quiet: on'),
+    held: Number(heldLine?.slice('held: '.length)) || 0,
+    guard: !has('guard: off'),  // an older status prints no guard line
+    enforce: has('enforce: on'),
+  }
+}
+
+/** The states the band shows in color, the kill switch first. A normal session has none. */
+export function warnings(settings: SettingsView): BandWarning[] {
+  return [
+    ...(settings.guard ? [] : [{ label: 'GUARD OFF', color: 'error' as const }]),
+    ...(settings.away ? [{ label: 'away: on', color: 'warning' as const }] : []),
+    ...(settings.quiet ? [{ label: 'quiet: on', color: 'warning' as const }] : []),
+    ...(settings.held > 0 ? [{ label: `held: ${settings.held}`, color: 'warning' as const }] : []),
+  ]
 }
 
 /** The value after a click: always the other choice, written to the file. Only `/wstack-set <key> default` brings the time default back. */
@@ -101,10 +122,20 @@ export const register: Register = (on, options) => {
     const settings = await read($, view)
     if (e.props.hasSurvey || !settings) return next(e)  // null until wstack-mode.sh status answers
     const { Box, Button, Text } = $.ui.resolve(e)
+    // What the hooks enforce, then each state that needs a look: the kill switch, the global flags, the held steps.
+    const states = [
+      ...(settings.enforce ? [<Text key="enforce" color="success">{' sleep enforced'}</Text>] : []),
+      ...warnings(settings).map(warning => <Text key={warning.label} color={warning.color}>{` ${warning.label}`}</Text>),
+    ]
     // Shown in every project where the wstack plugin is on: the band is part of it.
     if (!settings.file) {
       const foundTask = settings.task ? ` task: ${settings.task}` : ''
-      return <Text dimColor>{`wStack: no wStack.yaml here. Run /wstack:align-contract to add one.${foundTask}`}</Text>
+      return (
+        <Box>
+          <Text dimColor>{`wStack: no wStack.yaml here. Run /wstack:align-contract to add one.${foundTask}`}</Text>
+          {states}
+        </Box>
+      )
     }
     return (
       <Box>
@@ -113,6 +144,7 @@ export const register: Register = (on, options) => {
           <Button key={row.key} label={buttonLabel(row)} onPress={() => clickSetting($, optionEnv, row)} />
         ))}
         <Text dimColor>{` task: ${settings.task ?? 'none'}`}</Text>
+        {states}
       </Box>
     )
   })
