@@ -30,26 +30,32 @@ safe_git() {  # git that starts no program from the repo config (ruling R14)
 }
 
 if ! command -v jq >/dev/null 2>&1; then  # expected: a probe for jq; the branch names the missing tool
-  # Away mode never asks. This tests the flag file itself: modes.sh needs dirname, which can be missing too.
+  # Away mode never asks. This tests the flag file itself: modes.sh is not loaded yet.
   if [ -e "$HOME/.wstack/away" ]; then emit deny "wStack guard cannot parse the command: install jq"; exit 0; fi
   emit ask "wStack guard cannot parse the command: install jq"
   exit 0
 fi
-scripts_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+case "${BASH_SOURCE[0]}" in */*) scripts_dir="${BASH_SOURCE[0]%/*}" ;; *) scripts_dir=. ;; esac  # no dirname: each program start costs about 5 ms
+scripts_dir="$(cd "$scripts_dir" && pwd)"
 source "$scripts_dir/lib/modes.sh"
 source "$scripts_dir/lib/error_log.sh"
 
 input="$(cat)"
-if ! input_error="$(printf '%s' "$input" | jq -e 'type == "object"' 2>&1 >/dev/null)"; then  # fail open: no tool to judge
+# One jq start reads every field (each start costs about 6 ms). A field of another type reads as its JSON text, and
+# NUL and trailing new lines drop, as $( ) dropped them from one jq call per field. agent_type is set only inside a subagent.
+input_fields_filter='def field: (. // "" | tostring | gsub("\u0000"; "") | sub("\n+$"; ""));
+  select(type == "object") | @sh "tool_name=\(.tool_name | field) command_text=\(.tool_input.command? // "" | field)
+  cwd=\(.cwd // "." | field) agent_type=\(.agent_type | field) session_id=\(.session_id | field)
+  file_path=\(.tool_input.file_path? // "" | field)"'
+# stderr stays out of $input_fields, so eval never reads a jq warning. Only a failure starts jq again, for its error text.
+if ! input_fields="$(printf '%s' "$input" | jq -r "$input_fields_filter" 2>/dev/null)" || [ -z "$input_fields" ]; then  # fail open: no tool to judge
+  input_error="$(printf '%s' "$input" | jq -e 'type == "object"' 2>&1 >/dev/null || true)"  # expected: the error text for the log line below
   input_error="guard.sh: hook input is not a JSON object, so the step went through unchecked: ${input_error:-$(printf '%s' "$input" | head -c 200)}"
   wstack_log_error "$input_error" || echo "$input_error (cannot write ~/.wstack/errors.log)" >&2  # logging must not block
   exit 0
 fi
-tool_name="$(printf '%s' "$input" | jq -r '.tool_name // ""' 2>/dev/null || true)"  # expected: the object check above passed; an odd field shape reads as empty
-command_text="$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null || true)"  # expected: as above
-cwd="$(printf '%s' "$input" | jq -r '.cwd // "."' 2>/dev/null || echo .)"  # expected: as above
+eval "$input_fields"  # @sh quotes each value, so the values stay data
 settings_dir="$cwd"  # away_on and quiet_on read the wStack.yaml of the step's project
-agent_type="$(printf '%s' "$input" | jq -r '.agent_type // ""' 2>/dev/null || true)"  # expected: as above; set only inside a subagent
 set -f  # word splitting below must not glob
 records_reason="wStack: approval records change only through the approval scripts"
 mode_files_reason="wStack: mode files change only through wstack-mode.sh and risk-record.sh"
@@ -72,7 +78,6 @@ hold_for_consent() {  # <command> <category> <reason>
 # Sleep enforcement: in a session with an open wStack task and away or sleep on, Claude does not ask the user.
 # status decides it ("enforce: on"), so the band shows the same state. It is off with the kill switch.
 if [ "$tool_name" = "AskUserQuestion" ]; then
-  session_id="$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null || true)"  # expected: the input is a JSON object (checked above)
   # Fail open: a sleep check that cannot run lets the ask through, but it logs why, so the band shows it.
   if ! mode_status="$({ cd "$cwd" && CLAUDE_CODE_SESSION_ID="${session_id:-${CLAUDE_CODE_SESSION_ID:-}}" \
       bash "$scripts_dir/wstack-mode.sh" status; } 2>&1)"; then
@@ -92,7 +97,6 @@ fi
 
 # Rule 7: a Write or Edit of a mode file. Rule 5 (spec sections 5 and 15): a Write or Edit into an approval record folder.
 if [ "$tool_name" = "Write" ] || [ "$tool_name" = "Edit" ]; then
-  file_path="$(printf '%s' "$input" | jq -r '.tool_input.file_path // ""' 2>/dev/null || true)"  # expected: the input is a JSON object (checked above)
   case "$file_path" in
     "~"|"~/"*) file_path="$HOME${file_path#\~}" ;;
     /*) ;;
@@ -136,9 +140,6 @@ deploy_commands=("npm publish" "gh release create" "docker push" "terraform appl
   "helm upgrade" "vercel --prod" "vercel deploy --prod" "pnpm publish" "yarn publish" "yarn npm publish" "cargo publish" \
   "fly deploy" "firebase deploy" "wrangler deploy" "cf workers deploy")
 
-default_branch="$(safe_git -C "$cwd" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"  # expected: no origin/HEAD falls back to main and master below
-default_branch="${default_branch#origin/}"
-if [ -n "$default_branch" ]; then default_branches=("$default_branch"); else default_branches=(main master); fi
 
 # Judges the words of one "git ... push ..." segment. Returns 0 when risky.
 push_is_risky() {  # <words...>, starting at the word "git"
@@ -446,16 +447,24 @@ separated="$(split_segments "$command_text")" && separated="${separated%x}"
 if [ "$exemption_allowed" = 1 ]; then
   # A separator inside quotes splits nothing, so grep -E "a|gh pr merge" is one segment. Only this check reads the copy.
   # quiet_check.py makes it in linear time; bash 3.2 takes seconds on a long line. If the call fails, no exemption.
-  if exemption_segments="$(printf '%s' "$command_text" | python3 "$scripts_dir/lib/quiet_check.py" --exemption-segments)"; then
+  # Without a quote or a backslash, or with a new line, the copy is the plain split above, so python3 does not start.
+  if [[ "$command_text" == *$'\n'* || "$command_text" != *[\"\'\\]* ]]; then
+    exemption_segments="$separated"
+  elif ! exemption_segments="$(printf '%s' "$command_text" | python3 "$scripts_dir/lib/quiet_check.py" --exemption-segments)"; then
+    exemption_allowed=0
+  fi
+  if [ "$exemption_allowed" = 1 ]; then
     while IFS= read -r segment; do
       [[ "$segment" =~ ^[[:space:]]*(done|fi|\})?[[:space:]]*$ ]] && continue
       is_read_only_segment "$segment" || { exemption_allowed=0; break; }
     done <<< "$exemption_segments"
-  else
-    exemption_allowed=0
   fi
   [ "$exemption_allowed" = 0 ] || exit 0  # expected: every segment is read-only, so nothing to judge
 fi
+# Only the rules below read the default branch, so a read-only command starts no git.
+default_branch="$(safe_git -C "$cwd" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"  # expected: no origin/HEAD falls back to main and master below
+default_branch="${default_branch#origin/}"
+if [ -n "$default_branch" ]; then default_branches=("$default_branch"); else default_branches=(main master); fi
 # Rulings RF3i and RF3j: only the wstack:risk-judge agent records a judgment, so Claude cannot write its own proceed.
 # Another caller passes only with a read-only call or a literal consent or quiet source, in the words the shell gives
 # the script (quiet_check.py reads them). A judgment opens steps in away mode, as a mode file does, so this check comes

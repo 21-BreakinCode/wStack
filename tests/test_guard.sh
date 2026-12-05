@@ -195,6 +195,14 @@ assert "tree approval: a corrupt plan.json: unknown tree, and errors.log names i
 rm -rf "$HOME/.wstack/stacks/corrupt-plan-1" "$HOME/.wstack/errors.log"
 assert "hook input that is not a JSON object: pass, and errors.log names it" '[ -z "$(printf "{not json" | "$BASH" "$guard")" ] && grep -q "guard.sh: hook input is not a JSON object" "$HOME/.wstack/errors.log"'
 rm -f "$HOME/.wstack/errors.log"
+# One jq call reads every field of the hook input. The values stay data, and an odd field shape reads as before.
+assert "hook input: a JSON value that is not an object: pass, and errors.log names it" '[ -z "$(printf "[1]" | "$BASH" "$guard")" ] && grep -q "guard.sh: hook input is not a JSON object, so the step went through unchecked: \[1\]" "$HOME/.wstack/errors.log"'
+rm -f "$HOME/.wstack/errors.log"
+assert "hook input: a tool_input that is a string: pass, no error" '[ -z "$(printf "{\"tool_name\":\"Bash\",\"tool_input\":\"x\"}" | "$BASH" "$guard")" ] && [ ! -e "$HOME/.wstack/errors.log" ]'
+assert "hook input: shell text in the command stays data" 'decide "echo \$(touch $work_dir/ran-1)\`touch $work_dir/ran-2\`'"'"'; touch $work_dir/ran-3" >/dev/null; [ ! -e "$work_dir/ran-1" ] && [ ! -e "$work_dir/ran-2" ] && [ ! -e "$work_dir/ran-3" ]'
+check ask $'gh pr merge 5\n\n'
+# A NUL drops, as bash drops it from $( ): gh pr me<NUL>rge reads as gh pr merge.
+assert "hook input: a NUL in the command drops" '[ "$(printf "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"gh pr me\\\\u0000rge 5\"},\"cwd\":\"%s\"}" "$feature_repo" | "$BASH" "$guard" | jq -r .hookSpecificOutput.permissionDecision)" = ask ]'
 cmd="bash scripts/stack-confirm-tree.sh $stack_id \"$stack_tree\""
 assert "tree approval: ask" '[ "$(decide "$cmd")" = "ask" ]'
 assert "tree approval: reason names app, branch, sha, ahead, behind, clean" '[ "$(guard_reason "$cmd")" = "$tree_reason" ]'
@@ -348,6 +356,16 @@ check ask  $'cat "a\ncat "; gh pr merge 5; cat "\ncat"'
 check ask  $'cat x # it\'s\ncat y; gh pr merge 5; cat \'\ncat\''
 # Ruling RF2e: quiet_check.py makes the exemption copy. If that call fails, the exemption does not apply.
 assert "a failed exemption copy: no exemption" '[ "$(PATH="$work_dir/failing-python:$PATH" decide "grep -n \"gh pr merge\" notes.md")" = ask ]'
+# A read-only command without a quote or a backslash, or with a new line, starts no python3 and no git.
+counting="$work_dir/counting"; starts="$work_dir/starts.log"; mkdir -p "$counting"
+for tool in python3 git; do
+  printf '#!/bin/sh\necho %s >> "%s"\nexec "%s" "$@"\n' "$tool" "$starts" "$(command -v "$tool")" > "$counting/$tool"; chmod +x "$counting/$tool"
+done
+starts_for() { rm -f "$starts"; PATH="$counting:$PATH" decide "$1" >/dev/null; sort -u "$starts" 2>/dev/null | tr '\n' ' '; }
+assert "no quotes: a read-only command starts no python3 and no git" '[ -z "$(starts_for "ls -la; grep -n merge notes.md | head")" ]'
+assert "a new line: a read-only command starts no python3" '[ -z "$(starts_for $'"'"'ls\ngrep "x" f'"'"')" ]'
+assert "a quote on one line: python3 makes the exemption copy" '[ "$(starts_for "grep -n \"a|b\" f")" = "python3 " ]'
+assert "no quotes: a merge after a read is still judged" '[ "$(PATH="$work_dir/failing-python:$PATH" decide "ls; gh pr merge 5")" = ask ]'
 
 
 finish

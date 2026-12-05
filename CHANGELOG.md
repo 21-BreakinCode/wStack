@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.24.5 - 2026-12-05
+
+- **change:** The guard hook runs in about 30 ms instead of about 90 ms for a read-only command, and in about 95 ms instead of about 160 ms for other commands. It reads the hook input with one jq start instead of seven.
+- **change:** For a read-only command without a quote or a backslash, or with a new line, the guard starts no python3 and no git. The plain split gives the same segments as quiet_check.py for such a command. The default branch lookup runs only for a command that the rules judge.
+- **change:** `guard.sh` and `lib/modes.sh` find their folder without `dirname`.
+
 ## 0.24.4 - 2026-12-05
 
 - **change:** `tests/run-all.sh` runs 8 test files at a time, and the full suite takes about 5 minutes instead of about 13. `WSTACK_TEST_JOBS` sets the count. The slowest files of the last run start first. The times are in the git-ignored `tests/.last-times`.
