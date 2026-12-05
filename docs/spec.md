@@ -287,7 +287,6 @@ audited_at:              # the UTC collect time of that run
 task_id: 2026-11-18-fix-login-timeout
 work_type: code            # code | ops | thinking | blog | video
 repo: owner/repo           # code and ops tasks only
-mobile: false              # true when the user asked for mobile mode
 status: awaiting-approval  # see 6.2
 paused_from:               # the status before /wstack:pause-work; empty when the task is not paused
 session_ids: []            # every Claude session that worked on the task, newest last
@@ -371,7 +370,6 @@ A pause job is the agent view of paused work. A handover note of `/wstack:handov
 
 - The user types `/wstack:start-task <rough idea>` in the terminal or in the Claude app through Remote Control.
 - The worker agent works out the work type (section 9) and the steps. The user does not choose a type.
-- Mobile mode: if the user asks for mobile, the task runs in mobile mode. ASSUME: the user writes `--mobile` anywhere in the arguments, or uses the word "mobile" in the request. The agent sets `mobile: true` in `spec.md`.
 - The agent creates the task folder with `scripts/new-task-folder.sh`.
 - A `code` task gets a worktree at `<root>/<repo>/<branch slug>`, recorded as `workspace_cwd`. `<root>` is the `directory` key in the `[worktrees]` section of the herdr config (`$HERDR_CONFIG_PATH`, else `~/.config/herdr/config.toml`). A missing or relative value gives `~/.herdr/worktrees`. The session moves into the worktree with `EnterWorktree`. If the tool refuses, the agent prints a `cd` line and stops. Other work types run in the current session.
 - Repeating jobs ("fixed workflows") also start by hand with `/wstack:start-task`.
@@ -728,7 +726,7 @@ If an upload fails, the agent keeps the local copy and writes the failure in `re
 - ASSUME: the agent saves the retro to `<vault_path>/<tasks_dir>/../Retros/<YYYY-Www>.md`.
 - Apply: a `wstack` or `project` change is a commit on `wstack/retro-<week>` in its repository, never pushed. A `facts` change goes through `facts-add.sh`.
 - Drift walk: for a repository scope, the retro also checks the service contract of the current repository. It fetches `origin/<base_branch>`, resolves the pending items of the contract as the gate does, and runs `contract-check.sh`. A repository with no mapping or no contract gets a `Contract:` status line, and the retro goes on.
-- If sections are stale, the `contract-reader` agent writes a YAML patch to `<retro>.contract-patch.yaml` in the Retros folder. The user picks the sections to update in the same question as the proposals.
+- If sections are stale, the `contract-reader` agent writes a YAML patch to `<retro>.contract-patch.yaml` in the Retros folder. The user picks the sections to update in the same Plannotator Inbox message as the proposals, with the retro page attached.
 - Contract write: the retro applies the chosen sections under the contract lock. It first copies the contract once to `<retro>.contract-before.yaml` for undo. If every stale section was applied, `verified_commit` moves to the checked commit. The retro file gets a `## Contract` section with the status, the applied and still stale sections, and the undo.
 - After the user answers, the retro runs three steps. It sets `retro_read` on each finished task it read. It writes the facts the user accepted (`facts-add.sh`). It archives the tasks the user named (`archive-tasks.py`). It records the last two under `## Facts` and `## Archived` in the retro file. All three run before the proposals apply.
 - Exit notes: each task writes `retro-note.md` in its task folder at exit. The analyst reads it.

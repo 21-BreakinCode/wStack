@@ -26,7 +26,7 @@ done
 assert "no placeholder left" '! grep -rq "{{" "$folder"'
 assert "status drafting" '[ "$(fm_get "$folder/spec.md" status)" = "drafting" ]'
 assert "spec has the empty retro_read key" 'grep -qx "retro_read:" "$folder/spec.md"'
-assert "mobile false" '[ "$(fm_get "$folder/spec.md" mobile)" = "false" ]'
+assert "no mobile key in a new spec" '! grep -q "^mobile:" "$folder/spec.md"'
 assert "work_type default code" '[ "$(fm_get "$folder/spec.md" work_type)" = "code" ]'
 assert "created_at format" '[[ "$(fm_get "$folder/spec.md" created_at)" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}[+-][0-9]{2}:[0-9]{2}$ ]]'
 
@@ -49,8 +49,10 @@ long_second="$(bash "$script" --vault "$vault" --tasks-dir Workflow/Tasks --slug
 long_second_slug="$(basename "${long_second%/work}" | cut -c12-)"
 assert "long collision slug valid" '[[ "$long_second_slug" =~ ^[a-z][a-z0-9-]{0,31}$ ]] && [ "$long_second_slug" != "$long_slug" ]'
 
-mobile_folder="$(bash "$script" --vault "$vault" --tasks-dir Workflow/Tasks --slug phone --date 2026-11-18 --mobile --work-type ops --repo owner/repo | tail -n 1)"
-assert "mobile true" '[ "$(fm_get "$mobile_folder/spec.md" mobile)" = "true" ]'
+mobile_folder="$(bash "$script" --vault "$vault" --tasks-dir Workflow/Tasks --slug phone --date 2026-11-18 --work-type ops --repo owner/repo | tail -n 1)"
+assert "the spec has no mobile key" '! grep -q "^mobile:" "$mobile_folder/spec.md"'
+rc=0; bash "$script" --vault "$vault" --tasks-dir Workflow/Tasks --slug old-flag --mobile >/dev/null 2>&1 || rc=$?
+assert "--mobile is gone: an unknown argument exits non-zero" '[ "$rc" -ne 0 ]'
 assert "work type and repo" '[ "$(fm_get "$mobile_folder/spec.md" work_type)" = "ops" ] && [ "$(fm_get "$mobile_folder/spec.md" repo)" = "owner/repo" ]'
 
 contract_folder="$(bash "$script" --vault "$vault" --tasks-dir Workflow/Tasks --slug set-contract --date 2026-11-18 --work-type contract --repo owner/repo | tail -n 1)"

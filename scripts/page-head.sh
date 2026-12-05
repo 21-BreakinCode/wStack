@@ -3,11 +3,11 @@
 # Prints a part of the task page as page draft Markdown: task prints the draft frontmatter (title <task_id>) and a status callout.
 # goal prints the first sentence of "## Goal" in spec.md (the callout of the spec panel), or nothing.
 # spec, review, and ship print one panel each, without a frontmatter, for build-task-page.sh.
-# The approval and ship questions are the strings that inbox-read.sh pick compares (the retro ask: reply-pick.sh). Do not reword them.
+# The approval and ship questions are the strings that inbox-read.sh pick compares. Do not reword them.
 # The approval and ship questions end with a version tag "(v<6 hex>)" from the files that the ask approves (see version_tag).
 # The page restores a pick by page path and question text, so a new tag keeps a rebuilt page from showing the last round's pick.
 # question prints the current question for inbox-read.sh pick. An answer to an older version of the page then gives none.
-# retro prints the "## Apply proposals" panel for the "### P<n> <title>" headings of the retro note, and nothing for 0 proposals.
+# retro prints one Inbox :::question-multi block for the "### P<n> <title>" headings of the retro note, and nothing for 0 proposals.
 # Exit 0 with the Markdown on stdout. Exit 2 on a bad call, a missing spec.md or review.md, or a failed hash.
 set -euo pipefail
 
@@ -255,30 +255,13 @@ EOF
 
 retro_panel() {
   [ -f "$retro_file" ] || fail "no retro note: $retro_file"
-  local proposals count group_count group_size base extra group start end
-  # One line per proposal: "P<n> <title>". A " | " in a title would split the option label.
-  proposals="$(sed -n 's/^### \(P[0-9][0-9]*\) /\1 /p' "$retro_file" | sed 's/ | / - /g')"
-  count="$(grep -c . <<<"$proposals" || true)"  # expected: no proposal is zero
-  [ "$count" -gt 0 ] || return 0  # expected: nothing to report when the count is 0
-  echo "## Apply proposals"
-  if [ "$count" -eq 1 ]; then
-    printf '\n```ask\nApply %s?\n* Apply | make the change of this proposal\n- Skip | leave it for a later retro\n```\n' "${proposals%% *}"
-    return 0
-  fi
-  # Even groups (the first "extra" groups get one more) keep every ask at 2 to 6 options. The range in the question keeps each question unique for reply-pick.sh.
-  group_count=$(( (count + 5) / 6 ))
-  base=$(( count / group_count )) extra=$(( count % group_count ))
-  start=1
-  for ((group = 0; group < group_count; group++)); do
-    group_size=$(( base + (group < extra ? 1 : 0) ))
-    end=$(( start + group_size - 1 ))
-    printf '\n```ask multi\nWhich proposals do I apply?'
-    [ "$group_count" -eq 1 ] || printf ' (%s to %s)' "$(sed -n "${start}p" <<<"$proposals" | cut -d' ' -f1)" "$(sed -n "${end}p" <<<"$proposals" | cut -d' ' -f1)"
-    printf '\n'
-    sed -n "${start},${end}p" <<<"$proposals" | sed 's/^/- /'
-    printf '```\n'
-    start=$(( end + 1 ))
-  done
+  local proposals
+  # One line per proposal: "P<n> <title>". The Inbox reads " — " after a label as its reason, so a dash in a title stays a hyphen.
+  proposals="$(sed -n 's/^### \(P[0-9][0-9]*\) /\1 /p' "$retro_file" | sed 's/ — / - /g')"
+  [ -n "$proposals" ] || return 0  # expected: nothing to ask when the note has no proposal
+  printf ':::question-multi\nWhich proposals do I apply?\n\nEach pick becomes the change that its proposal names. A proposal you leave open waits for a later retro.\n\n'
+  sed 's/^/- [ ] /' <<<"$proposals"
+  printf ':::\n'
 }
 
 case "$subcommand" in

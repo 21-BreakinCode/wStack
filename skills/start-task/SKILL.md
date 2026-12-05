@@ -52,15 +52,14 @@ The argument is a rough idea. Run these steps in order.
 2. Pick the work type: `code`, `ops`, `thinking`, `blog`, `video`, or `contract`. If the idea asks to set up, create, or rebuild a service contract, pick `contract`.
 3. Pick the slug. Write 2 to 4 English words from the idea, lowercase, joined by hyphens. It starts with a letter, holds only `a-z`, `0-9`, and `-`, and has 32 characters at most. For an idea in another language, use English words for its meaning.
 4. If this session entered a worktree with `EnterWorktree`, call `ExitWorktree` with `action: "keep"` first. After step 3, pick the repository for a `code` or `contract` task. Use the git repository of the current directory, or a repository that the idea names. Take the path from `git rev-parse --show-toplevel` and `owner/repo` from `gh repo view --json nameWithOwner -q .nameWithOwner`. If the task is `code` or `contract` and no repository exists, ask the user one question and stop until they answer.
-5. Set mobile when the arguments contain `--mobile` or the word "mobile". Remove `--mobile` from the idea text.
-6. Run `bash "$scripts/new-task-folder.sh" --vault "$vault" --tasks-dir "$tasks_dir" --slug <slug> --work-type <type> [--repo owner/repo] [--mobile] --idea '<idea text>'`. The idea text is the arguments without `--mobile`. Put it in single quotes, and write each `'` in it as `'\''`. If a task folder already has the slug, the script adds `-2`, `-3`, and so on. The last output line is `$task_dir`, the work folder. The task id is the name of its parent folder.
-7. Run `bash "$scripts/launch-task.sh" --task-dir "$task_dir" [--repo-path <path>]`. Add `--repo-path` only for a `code` or `contract` task with a repository. Act on the exit code:
+5. Run `bash "$scripts/new-task-folder.sh" --vault "$vault" --tasks-dir "$tasks_dir" --slug <slug> --work-type <type> [--repo owner/repo] --idea '<idea text>'`. The idea text is the arguments. Put it in single quotes, and write each `'` in it as `'\''`. If a task folder already has the slug, the script adds `-2`, `-3`, and so on. The last output line is `$task_dir`, the work folder. The task id is the name of its parent folder.
+6. Run `bash "$scripts/launch-task.sh" --task-dir "$task_dir" [--repo-path <path>]`. Add `--repo-path` only for a `code` or `contract` task with a repository. Act on the exit code:
 
 | Exit | Meaning | Action |
 |---|---|---|
 | 0 | ready | The last output line is `workspace_cwd`. For a `code` task, call the `EnterWorktree` tool with `path` set to `workspace_cwd`. If the tool refuses, print `cd "<repo path>" && claude "/wstack:start-task --task <task_id>"` and stop. `<repo path>` is the `--repo-path` value. Then run work mode in this session for the task. |
 | 6 | git failed to create the worktree | Print the error from stderr. Stop. |
-| 7 | the repository has no `wStack.yaml` | The script cancelled the task. Align the repository now: read `${CLAUDE_PLUGIN_ROOT}/skills/align-contract/SKILL.md` and run its flow with the repository path as the one target. Its Phase 4a still asks the user before any write. If the flow wrote the settings file, run steps 6 and 7 again. Otherwise stop. |
+| 7 | the repository has no `wStack.yaml` | The script cancelled the task. Align the repository now: read `${CLAUDE_PLUGIN_ROOT}/skills/align-contract/SKILL.md` and run its flow with the repository path as the one target. Its Phase 4a still asks the user before any write. If the flow wrote the settings file, run steps 5 and 6 again. Otherwise stop. |
 | 1 | bad input | Print stderr. Stop. |
 
 `new-task-folder.sh` writes the idea text under `## Goal` in `spec.md`. Work mode reads the idea there.

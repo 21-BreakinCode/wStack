@@ -2,7 +2,6 @@
 task_id: {{task_id}}
 work_type: {{work_type}}
 repo: {{repo}}
-mobile: {{mobile}}
 status: drafting
 workspace_cwd:
 task_branch:

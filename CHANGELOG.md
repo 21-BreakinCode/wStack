@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.26.1 - 2026-12-06
+
+- **breaking:** The retro asks in the Plannotator Inbox too. One message holds the proposals, the contract sections, the archive pick, and the fact candidates, with the retro page attached. `inbox-post.sh` has a second form for a page with no task folder: `--state-dir`, `--thread`, and `--project`. A typed answer in the chat still works.
+- **breaking:** `scripts/reply-pick.sh` and `scripts/reply-comments.sh` are gone, because no page asks for a pasted Reply any more. `page-head.sh retro` prints one `:::question-multi` block with every proposal, with no six-option groups.
+- **breaking:** The `--mobile` task flag and the `mobile` key of `spec.md` are gone. Nothing read them since 0.26.0: the Inbox shows every task on the phone. `device` in `wStack.yaml` still picks whether an ask also gives the local page link.
+
 ## 0.26.0 - 2026-12-06
 
 - **breaking:** Every task question goes to the [Plannotator Inbox](https://github.com/backnotprop/plannotator), with the task page attached. You answer "Approve this spec?", "Ship this task?", the interact questions, and the audit picks with one click on the laptop, in herdr, or on the phone. With the plannotator Claude Code plugin, the answer comes back to the session as its next turn. Without it, type `inbox`, and wStack reads the answer. A typed answer such as `approve` still works, and a missing plannotator never stops a task: each ask names the install command.

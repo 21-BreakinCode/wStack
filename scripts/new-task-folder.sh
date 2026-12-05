@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: new-task-folder.sh --vault <abs> --tasks-dir <rel> --slug <slug>
-#          [--date YYYY-MM-DD] [--work-type code|ops|thinking|blog|video|contract] [--repo owner/repo] [--mobile]
+#          [--date YYYY-MM-DD] [--work-type code|ops|thinking|blog|video|contract] [--repo owner/repo]
 #          [--idea <text>]   (written under ## Goal in spec.md as one line, and its first line as the Goal line of task.md)
 # Creates <task folder>/task.md and <task folder>/work/{spec,run-log,review,report}.md.
 # Prints the absolute work/ folder path as the last stdout line.
@@ -11,10 +11,9 @@ source "$script_dir/lib/task-dir.sh"
 templates_dir="$script_dir/../templates"
 fail() { echo "new-task-folder: $1" >&2; exit 1; }
 
-vault="" tasks_dir="" slug="" date_stamp="$(date +%Y-%m-%d)" work_type=code repo="" idea="" mobile=false
+vault="" tasks_dir="" slug="" date_stamp="$(date +%Y-%m-%d)" work_type=code repo="" idea=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --mobile) mobile=true; shift; continue ;;
     --vault|--tasks-dir|--slug|--date|--work-type|--repo|--idea) [ "$#" -ge 2 ] || fail "missing value for $1" ;;
     *) fail "unknown argument: $1" ;;
   esac
@@ -62,7 +61,7 @@ page="$HOME/.wstack/pages/$task_id/task.html"
 created_at="$(date +%Y-%m-%dT%H:%M:%S%z | sed 's/\([0-9][0-9]\)$/:\1/')"
 for name in spec run-log review report; do
   sed -e "s|{{task_id}}|$task_id|g" -e "s|{{work_type}}|$work_type|g" -e "s|{{repo}}|$repo|g" \
-      -e "s|{{mobile}}|$mobile|g" -e "s|{{created_at}}|$created_at|g" \
+      -e "s|{{created_at}}|$created_at|g" \
       "$templates_dir/$name.md" >"$work_folder/$name.md"
 done
 # page holds HOME, which can hold "|" or "&", so it goes through ENVIRON, not a sed replacement.

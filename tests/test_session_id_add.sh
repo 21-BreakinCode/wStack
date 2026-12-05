@@ -10,7 +10,7 @@ first_id=0f8fad5b-d9cb-469f-a165-70867728950e
 second_id=1b4e28ba-2fa1-11d2-883f-0016d3cca427
 spec="$work_dir/spec.md"
 sed -e 's/{{task_id}}/2026-11-23-demo/' -e 's/{{work_type}}/code/' -e 's/{{repo}}/o\/r/' \
-    -e 's/{{mobile}}/false/' -e 's/{{created_at}}/2026-11-23T10:00:00+08:00/' \
+    -e 's/{{created_at}}/2026-11-23T10:00:00+08:00/' \
     "$repo_root/templates/spec.md" >"$spec"
 
 bash "$script" "$spec" "$first_id"

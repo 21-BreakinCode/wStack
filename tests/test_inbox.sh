@@ -137,6 +137,21 @@ sed -i.bak "s#^workspace_cwd: .*#workspace_cwd: $work_dir/gone#" "$task_dir/spec
 run "$post" --task-dir "$task_dir" --page "$page" --ask spec
 assert "a missing workspace files the thread under the task root" '[ "$(sed -n "s/^send_message //p" "$log" | jq -r .project_path)" = "$task_root" ]'
 
+# The state-dir form: a page with no task folder, such as the retro page
+retro_state="$work_dir/retro-state"
+rm -f "$work_dir/read_thread.json"
+: >"$log"
+run "$post" --state-dir "$retro_state" --thread "Retro 2026-W49" --project "$work_dir/repo" --page "$page" --ask "$task_dir/ask-1.md"
+request="$(sed -n 's/^send_message //p' "$log")"
+assert "the state-dir form sends the ask file under its thread name and project" '[ "$rc" -eq 0 ] && [ "$(jq -r .thread <<<"$request")" = "Retro 2026-W49" ] && [ "$(jq -r .project_path <<<"$request")" = "$work_dir/repo" ] && [[ "$(jq -r .body <<<"$request")" == *"Which path?"* ]]'
+assert "the state-dir form keeps the thread id in the state folder" '[ "$(cat "$retro_state/inbox-thread")" = msg_1 ]'
+run "$post" --state-dir "$retro_state" --thread "Retro 2026-W49" --project "$work_dir/repo" --page "$page" --ask spec
+assert "the state-dir form refuses the spec ask" '[ "$rc" -eq 2 ] && [[ "$out" == *"needs --task-dir"* ]]'
+run "$post" --task-dir "$task_dir" --thread x --page "$page" --ask spec
+assert "--task-dir with --thread exits 2" '[ "$rc" -eq 2 ]'
+run "$post" --state-dir "$retro_state" --thread "Retro 2026-W49" --project "$work_dir/nowhere" --page "$page" --ask "$task_dir/ask-1.md"
+assert "a missing project folder exits 2" '[ "$rc" -eq 2 ] && [[ "$out" == *"project folder not found"* ]]'
+
 # inbox-read.sh pick
 cat >"$work_dir/read_thread.json" <<EOF
 {"thread":{"messages":[
