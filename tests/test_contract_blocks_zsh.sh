@@ -6,4 +6,4 @@ if ! command -v zsh >/dev/null 2>&1; then
   echo "SKIP test_contract_blocks_zsh: zsh not installed"
   exit 0
 fi
-WSTACK_BLOCK_SHELL=zsh exec bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/test_contract_blocks.sh"
+WSTACK_BLOCK_SHELL=zsh exec "$BASH" "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/test_contract_blocks.sh"

@@ -360,6 +360,12 @@ check ask  $'cat x # it\'s\ncat y; gh pr merge 5; cat \'\ncat\''
 # Ruling RF2e: quiet_check.py makes the exemption copy. If that call fails, the exemption does not apply.
 assert "a failed exemption copy: no exemption" '[ "$(PATH="$work_dir/failing-python:$PATH" decide "grep -n \"gh pr merge\" notes.md")" = ask ]'
 # A read-only command without a quote or a backslash, or with a new line, starts no python3 and no git.
+# A large Write payload reads fast: the hook has a 10 s timeout, and bash read -d '' takes a pipe one byte at a time.
+big_payload="$work_dir/big-write.json"
+{ printf '{"tool_name":"Write","cwd":"%s","tool_input":{"file_path":"%s/notes.txt","content":"' "$feature_repo" "$feature_repo"
+  head -c 2000000 /dev/zero | tr '\0' 'a'; printf '"}}'; } > "$big_payload"
+big_start_ms="$(now_ms)"; big_output="$("$BASH" "$guard" < <(cat "$big_payload"))"; big_elapsed_ms=$(( $(now_ms) - big_start_ms ))
+assert "a 2 MB Write payload is judged in under 0.3 s (took $big_elapsed_ms ms)" '[ -z "$big_output" ] && [ "$big_elapsed_ms" -lt "$(time_limit_ms 300)" ]'
 counting="$work_dir/counting"; starts="$work_dir/starts.log"; mkdir -p "$counting"
 for tool in python3 git; do
   printf '#!/bin/sh\necho %s >> "%s"\nexec "%s" "$@"\n' "$tool" "$starts" "$(command -v "$tool")" > "$counting/$tool"; chmod +x "$counting/$tool"

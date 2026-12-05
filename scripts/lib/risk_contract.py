@@ -207,8 +207,9 @@ def _fast_args(argv: list[str]) -> SimpleNamespace | None:
     """The band asks held-count each turn, and the guard asks lookup for each judged step: both skip argparse."""
     if argv == ["held-count"]:
         return SimpleNamespace(action="held-count")
+    # A value that starts with "-" goes to argparse, which refuses it, as before.
     if len(argv) == 5 and argv[0] == "lookup" and argv[1] == "--cwd" and argv[3] == "--command" \
-            and os.path.isabs(argv[2]) and argv[4]:
+            and os.path.isabs(argv[2]) and argv[4] and not argv[4].startswith("-"):
         return SimpleNamespace(action="lookup", cwd=argv[2], command=argv[4])
     return None
 

@@ -50,7 +50,7 @@ scripts_dir="$(cd "$scripts_dir" && pwd)"
 source "$scripts_dir/lib/modes.sh"
 source "$scripts_dir/lib/error_log.sh"
 
-IFS= read -r -d '' input || true  # expected: read -d '' returns 1 at the end of its input. No cat start.
+input="$(cat)"  # not read -d '': it takes a pipe one byte at a time, so a large Write payload would take seconds
 # One jq start reads every field (each start costs about 6 ms). A field of another type reads as its JSON text, and
 # NUL and trailing new lines drop, as $( ) dropped them from one jq call per field. agent_type is set only inside a subagent.
 input_fields_filter='def field: (. // "" | tostring | gsub("\u0000"; "") | sub("\n+$"; ""));

@@ -32,28 +32,32 @@ else
   assert "svg holds the fixture label" 'grep -q ">wStack<" "$work_dir/out.svg"'
 fi
 
-# The bundle downloads once into the cache and must match its sha256. A wrong download is not kept.
-if command -v playwright-cli >/dev/null 2>&1; then
+# The bundle downloads once into the cache and must match its sha256. Without a usable cache, the CDN still works.
+if [ "${ok_exit:-1}" = 0 ]; then
+  cached_bundle="${WSTACK_CACHE_DIR:-$HOME/.wstack/cache}/excalidraw-utils-0.1.8.js"
+  assert "a render leaves the bundle in the cache" '[ -s "$cached_bundle" ]'
   mkdir -p "$work_dir/bad-curl"
   printf '#!/bin/sh\nwhile [ "$#" -gt 0 ]; do [ "$1" = -o ] && { echo not-the-bundle > "$2"; exit 0; }; shift; done\nexit 0\n' > "$work_dir/bad-curl/curl"
   chmod +x "$work_dir/bad-curl/curl"
+  offline_exit=0
+  PATH="$work_dir/bad-curl:$PATH" bash "$render" "$fixture" "$work_dir/cached.svg" >/dev/null 2>&1 || offline_exit=$?
+  assert "a cached bundle renders with no download, the same svg" '[ "$offline_exit" -eq 0 ] && cmp -s "$work_dir/out.svg" "$work_dir/cached.svg"'
   sha_exit=0
   sha_output="$(PATH="$work_dir/bad-curl:$PATH" WSTACK_CACHE_DIR="$work_dir/sha-cache" bash "$render" "$fixture" "$work_dir/sha.svg" 2>&1)" || sha_exit=$?
-  assert "a download that misses the sha256: exit 2, named, and not cached ($sha_output)" \
-    '[ "$sha_exit" -eq 2 ] && [[ "$sha_output" == *"does not match its sha256"* ]] && [ -z "$(ls -A "$work_dir/sha-cache")" ]'
-  if [ "${ok_exit:-1}" = 0 ]; then
-    cached_bundle="${WSTACK_CACHE_DIR:-$HOME/.wstack/cache}/excalidraw-utils-0.1.8.js"
-    assert "a render leaves the bundle in the cache" '[ -s "$cached_bundle" ]'
-    offline_exit=0
-    PATH="$work_dir/bad-curl:$PATH" bash "$render" "$fixture" "$work_dir/cached.svg" >/dev/null 2>&1 || offline_exit=$?
-    assert "a cached bundle renders with no download, the same svg" '[ "$offline_exit" -eq 0 ] && cmp -s "$work_dir/out.svg" "$work_dir/cached.svg"'
-    # A damaged cache file is not used: it is removed, and the download (a wrong one here) is refused.
-    mkdir -p "$work_dir/damaged-cache"; echo damaged > "$work_dir/damaged-cache/excalidraw-utils-0.1.8.js"
-    damaged_exit=0
-    damaged_output="$(PATH="$work_dir/bad-curl:$PATH" WSTACK_CACHE_DIR="$work_dir/damaged-cache" bash "$render" "$fixture" "$work_dir/damaged.svg" 2>&1)" || damaged_exit=$?
-    assert "a damaged cache file is removed and downloads again ($damaged_output)" \
-      '[ "$damaged_exit" -eq 2 ] && [[ "$damaged_output" == *"cached bundle does not match its sha256"* ]] && [ -z "$(ls -A "$work_dir/damaged-cache")" ]'
-  fi
+  assert "a download that misses the sha256 is not kept, and the CDN renders ($sha_output)" \
+    '[ "$sha_exit" -eq 0 ] && [[ "$sha_output" == *"does not match its sha256"* && "$sha_output" == *"from the CDN"* ]] && [ -z "$(ls -A "$work_dir/sha-cache")" ] && cmp -s "$work_dir/out.svg" "$work_dir/sha.svg"'
+  mkdir -p "$work_dir/damaged-cache"; echo damaged > "$work_dir/damaged-cache/excalidraw-utils-0.1.8.js"
+  damaged_exit=0
+  damaged_output="$(WSTACK_CACHE_DIR="$work_dir/damaged-cache" bash "$render" "$fixture" "$work_dir/damaged.svg" 2>&1)" || damaged_exit=$?
+  assert "a damaged cache file is replaced by a good download ($damaged_output)" \
+    '[ "$damaged_exit" -eq 0 ] && [[ "$damaged_output" == *"cached bundle does not match its sha256"* ]] && cmp -s "$cached_bundle" "$work_dir/damaged-cache/excalidraw-utils-0.1.8.js"'
+  readonly_exit=0
+  readonly_output="$(WSTACK_CACHE_DIR=/dev/null/cache bash "$render" "$fixture" "$work_dir/readonly.svg" 2>&1)" || readonly_exit=$?
+  assert "a cache folder that cannot exist: a warning, and the CDN renders ($readonly_output)" \
+    '[ "$readonly_exit" -eq 0 ] && [[ "$readonly_output" == *"cannot create /dev/null/cache"* ]] && [ -s "$work_dir/readonly.svg" ]'
+  mkdir -p "$work_dir/rel"; cp "$cached_bundle" "$work_dir/rel/"; relative_exit=0
+  (cd "$work_dir" && PATH="$work_dir/bad-curl:$PATH" WSTACK_CACHE_DIR=rel bash "$render" "$fixture" "$work_dir/relative.svg" >/dev/null 2>&1) || relative_exit=$?
+  assert "a relative cache folder works" '[ "$relative_exit" -eq 0 ] && cmp -s "$work_dir/out.svg" "$work_dir/relative.svg"'
 fi
 
 # unreachable bundle URL: exit 2 with a cause

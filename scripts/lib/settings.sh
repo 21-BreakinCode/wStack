@@ -28,7 +28,7 @@ main_worktree() {  # <dir>: the folder of the main worktree of the repository of
 
 # settings_cache_init <dir> finds the wStack.yaml of dir once. Later settings_file calls for the same dir, in this shell,
 # its subshells, and its child processes, start no git. Only short scripts that do not create wStack.yaml call it:
-# guard.sh and wstack-mode.sh status. settings_init clears it.
+# guard.sh and wstack-mode.sh status. settings_init clears it in the shell that runs settings_init.
 settings_cache_init() {
   local found
   [ "${WSTACK_SETTINGS_DIR-}" != "$1" ] || return 0  # expected: this dir is cached already

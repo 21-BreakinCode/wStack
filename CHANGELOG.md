@@ -2,9 +2,9 @@
 
 ## 0.24.6 - 2026-12-06
 
-- **change:** A diagram renders in about 2 seconds instead of up to 60. The 20 MB @excalidraw/utils bundle downloads once into `~/.wstack/cache` (or `$WSTACK_CACHE_DIR`), pinned by its sha256 and checked on each render, and the browser reads it from that file. Before, each render downloaded it, and parallel renders could time out. A damaged cache file downloads again.
+- **change:** A diagram renders in about 2 seconds instead of up to 60. The 20 MB @excalidraw/utils bundle downloads once into `~/.wstack/cache` (or `$WSTACK_CACHE_DIR`), pinned by its sha256 and checked on each render, and the browser reads it from that file. Before, each render downloaded it, and parallel renders could time out. A damaged cache file downloads again. Without a usable cache (no shasum, a folder it cannot write, a failed download), a warning names why and the browser downloads the bundle from the CDN, as before.
 - **change:** `wstack-mode.sh status`, which the band runs after each turn, takes about 75 ms instead of about 380 ms. It finds wStack.yaml once, reads its values in bash, and lists the open tasks with one awk for all task folders. The sleep check of an AskUserQuestion call takes about 80 ms instead of about 180 ms.
-- **change:** A guard call that the rules judge takes about 60 ms instead of about 100 ms. It finds wStack.yaml once per call, and on bash 4 or later it edits short command text in place instead of starting tr. It reads the hook input without cat.
+- **change:** A guard call that the rules judge takes about 60 ms instead of about 100 ms. It finds wStack.yaml once per call, and on bash 4 or later it edits short command text in place instead of starting tr.
 - **change:** `fm_get` reads front matter in bash, and `settings_raw_value` reads wStack.yaml in bash, with the same results as the awk versions.
 - **change:** `risk_contract.py` loads argparse, subprocess, and tempfile only when it needs them, so `held-count` and `lookup` start faster. `contract-validate.sh` checks the yq version only when yq cannot read the file. `evidence-delete.sh` starts one jq per listing instead of two.
 - **change:** 146 scripts and tests find their folder without starting `dirname`.
