@@ -34,7 +34,9 @@ assert "contract stays model-invocable, opens, and routes a draw" '! grep -q "di
 assert "reference files carry no skill frontmatter" '! grep -lx "disable-model-invocation: true" "$repo_root"/skills/*/references/*.md'
 assert "no skill, agent, or manifest needs diagram-design" '! grep -rq "diagram-design" "$repo_root/.claude-plugin" "$repo_root/skills" "$repo_root/agents"'
 assert "start-task holds the wait rule" 'grep -qF "never end a turn to wait" "$repo_root/skills/start-task/SKILL.md"'
-assert "run-retro names the -2 rule for a second retro in a week" 'grep -qF "write \`\$week-2\` instead, then \`\$week-3\`" "$repo_root/skills/run-retro/SKILL.md"'
+assert "run-retro names the -2 rule for a second retro in a week" 'grep -qF "write \`\$retro_base-2\` instead, then \`\$retro_base-3\`" "$repo_root/skills/run-retro/SKILL.md"'
+assert "run-retro: list prints the summary and stops, all reads every task, a repo scope filters" 'grep "^S1\." "$repo_root/skills/run-retro/SKILL.md" | grep_all -F -- "--summary" && grep "^S2\." "$repo_root/skills/run-retro/SKILL.md" | grep_all -F "gh repo view --json nameWithOwner" && grep "^2\. " "$repo_root/skills/run-retro/SKILL.md" | grep_all -F -- "--repo \"\$scope\"" && grep -qF "argument-hint: \"[list | all]\"" "$repo_root/skills/run-retro/SKILL.md"'
+assert "run-retro: drift skips the all scope, the file names what it did not check, apply follows the target" 'grep "^D1\." "$repo_root/skills/run-retro/SKILL.md" | grep_all -F "Contract: not checked, the scope is all projects" && grep -qF "Not checked: <what this retro did not read>." "$repo_root/skills/run-retro/SKILL.md" && grep -qF -- "- \`project\`: the change goes to the repository of the scope" "$repo_root/skills/run-retro/SKILL.md" && grep -qF -- "- \`facts\`: write it with \`facts-add.sh\`" "$repo_root/skills/run-retro/SKILL.md"'
 assert "run-retro uses retro_name in every retro file path" '! grep -qF "\$retro_dir/\$week" "$repo_root/skills/run-retro/SKILL.md"'
 # Contract drift in run-retro
 retro_skill="$repo_root/skills/run-retro/SKILL.md"

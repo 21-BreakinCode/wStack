@@ -42,6 +42,20 @@ assert "facts_file comes from contract-brief.md" 'jq -e ".[] | select(.task_id==
 assert "an old .md contract_file still gives its facts_file" 'jq -e ".[] | select(.task_id==\"2026-11-20-cancelled\") | .facts_file==\"$mark_vault/Services/old/old.facts.md\"" <<<"$mark_out" >/dev/null'
 assert "no contract-brief.md gives null" 'jq -e ".[] | select(.task_id==\"2026-11-25-open\") | .facts_file==null" <<<"$mark_out" >/dev/null'
 assert "--days is gone" '! bash "$script" --vault "$mark_vault" --tasks-dir Tasks --days 7 2>/dev/null'
+# --repo and --summary
+mk_repo_task() {  # <id> <status> <retro_read>
+  mkdir -p "$mark_vault/Tasks/$1"
+  printf -- '---\ntask_id: %s\nrepo: acme/app\nstatus: %s\nretro_read: %s\n---\n' "$1" "$2" "$3" > "$mark_vault/Tasks/$1/spec.md"
+}
+mk_repo_task 2026-11-26-app-a delivered ""
+mk_repo_task 2026-11-27-app-b executing ""
+mk_repo_task 2026-11-24-app-read delivered 2026-11-29
+repo_out="$(bash "$script" --vault "$mark_vault" --tasks-dir Tasks --today 2026-11-30 --repo acme/app)"
+assert "--repo keeps only the unread tasks of that repo" '[ "$(jq -c "[.[].task_id] | sort" <<<"$repo_out")" = "[\"2026-11-26-app-a\",\"2026-11-27-app-b\"]" ]'
+summary_out="$(bash "$script" --vault "$mark_vault" --tasks-dir Tasks --today 2026-11-30 --summary)"
+assert "--summary counts finished and open per repo, most finished first" '[ "$(jq -c ".[0]" <<<"$summary_out")" = "{\"repo\":\"none\",\"finished\":3,\"open\":1,\"oldest\":\"2026-11-10\"}" ] && [ "$(jq -c ".[1]" <<<"$summary_out")" = "{\"repo\":\"acme/app\",\"finished\":1,\"open\":1,\"oldest\":\"2026-11-26\"}" ]'
+assert "--summary with --repo gives one row" '[ "$(bash "$script" --vault "$mark_vault" --tasks-dir Tasks --today 2026-11-30 --summary --repo acme/app | jq length)" = 1 ]'
+assert "a bad --repo exits 1" '! bash "$script" --vault "$mark_vault" --tasks-dir Tasks --repo "a b" 2>/dev/null'
 
 # macOS date -j fills a missing time of day from the clock. This fake date makes each date-only parse one second later.
 clock_dir="$(dirname "$mark_vault")/clock"

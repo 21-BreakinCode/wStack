@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.25.0 - 2026-12-06
+
+- **feat:** `/wstack:run-retro list` prints the tasks that no retro read yet, one row per repository, with the finished count, the open count, and the oldest date. It marks the current repository and says where to run each retro. `collect-week.sh --summary` prints the rows.
+- **change:** Inside a GitHub repository, `/wstack:run-retro` reads only the tasks of that repository and checks its contract. The retro file is `<week>-<repo>.md`. Outside a repository, or with `all`, it reads every unread task and checks no contract. `collect-week.sh --repo <owner/repo>` filters the tasks.
+- **feat:** Each retro proposal names a target: `project` (a script, a check, or a CLAUDE.md line in the project repository), `facts` (a fact in the contract facts file), or `wstack`. The apply step commits a `project` change on `wstack/retro-<week>` in that repository and never pushes. It writes a `facts` change with `facts-add.sh`.
+- **feat:** The retro analyst looks for the same kind of fix and the same hand-found rule in two or more tasks of one project. It reads the CLAUDE.md and the scripts of the project first, so it does not propose what the project already has.
+- **feat:** Each proposal has a `Delete first` line: can the step go away before it gets a script. The idea comes from first-principles-skill by danyuchn. The retro file has a `Not checked:` line, so an empty result never reads as "nothing to find". The idea comes from history-find by danyuchn. wStack adds no dependency on either skill.
+
 ## 0.24.7 - 2026-12-06
 
 - **docs:** `guard.sh` names a known limit of the judge record check. The check reads the command text, so a risk script name that bash builds at run time is not checked: an empty expansion inside the name, a glob, a variable, or the output of printf or eval. A plain call, a call inside arithmetic, and a name split by quotes are still checked. No cooperative agent writes such a name by mistake, so the guard keeps this limit.

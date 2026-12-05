@@ -1,6 +1,7 @@
 ---
 name: run-retro
-description: Review the finished wStack tasks that no retro read yet, propose improvements, and apply the ones the user picks.
+description: Review the finished wStack tasks that no retro read yet. Find the project patterns of the user, and apply the fixes the user picks.
+argument-hint: "[list | all]"
 disable-model-invocation: true
 ---
 
@@ -20,12 +21,35 @@ If the vault path is relative, make it absolute with `cd <value> && pwd`.
 
 In this file `$vault` is the vault path, `$tasks_dir` is the tasks folder, `$today` is today, and `$scripts` is `${CLAUDE_PLUGIN_ROOT}/scripts`. The `folder` of a task in `$data` holds its task files: in `work/` for a new task, at the top level for an old one.
 
+## What the retro is for
+
+The retro finds how the user works on each project. It turns each repeated pattern into a lasting change. A pattern can be a repeated fix, a check run by hand, or a project rule that each task learns again. The retro proposes one change for each pattern, with a target:
+
+- `project`: a script, a check, or a CLAUDE.md line in the project repository.
+- `facts`: a fact in the facts file of the project contract, which every later task of the project reads.
+- `wstack`: a change to wStack itself, for a pattern that shows in all projects.
+
+Before it proposes a script, the retro asks whether the step can go away. A deleted step beats a scripted step (the "delete first" rule of first-principles-skill). The retro file also names what the retro did not check. Then an empty result never reads as "nothing to find" (the "no false zero" rule of history-find).
+
+## Where to run
+
+- Run `/wstack:run-retro list` anywhere. It prints the tasks that no retro read yet, grouped by repository, and stops. Use it to pick the next project.
+- Run `/wstack:run-retro` inside the project repository, on its base branch. The retro reads only the tasks of that repository and checks its contract for drift. Project patterns need the tasks of one project.
+- Run `/wstack:run-retro all` for patterns across projects. It reads every unread task and checks no contract.
+- If a project has three or more finished tasks in the list, run its retro. Otherwise run one retro a week.
+
+## Pick the scope
+
+S1. If the argument is `list`, run `bash "$scripts/collect-week.sh" --vault "$vault" --tasks-dir "$tasks_dir" --today "$today" --summary`. If it fails, print its stderr and stop. Show each row as `<repo>: <finished> finished, <open> open, oldest <oldest>`. Find the current repository as S2 does. Mark its row with `(here)`. Say which command to run where: `cd <the repository> && claude "/wstack:run-retro"` for a project, or `/wstack:run-retro all`. Stop.
+S2. If the argument is `all`, set `$scope` to `all` and `$repo_slug` to empty. Otherwise run `gh repo view --json nameWithOwner -q .nameWithOwner` in the current folder. If it prints `owner/repo`, set `$scope` to that value and `$repo_slug` to the part after `/`, in lowercase. If it fails, the folder is not a GitHub repository. Set `$scope` to `all`, `$repo_slug` to empty, and tell the user the first stderr line and that the retro reads all projects.
+S3. Tell the user the scope in one line: `Retro scope: <scope>`.
+
 ## Collect the week
 
-1. Set `$week` to `date -j -f %Y-%m-%d "$today" +%G-W%V`. Set `$retro_dir` to `$vault/$(dirname "$tasks_dir")/Retros`. Run `mkdir -p "$retro_dir"`. Set `$retro_name` to `$week`. If `$retro_dir/$retro_name.md` exists, write `$week-2` instead, then `$week-3`, and so on, until the file does not exist. A second retro in the same week must never replace the first.
-2. Set `$data` to `mktemp "${TMPDIR:-/tmp}/retro-data.XXXXXX"`. Run `bash "$scripts/collect-week.sh" --vault "$vault" --tasks-dir "$tasks_dir" --today "$today" > "$data"`. If it fails, print its stderr and stop.
+1. Set `$week` to `date -j -f %Y-%m-%d "$today" +%G-W%V`. Set `$retro_dir` to `$vault/$(dirname "$tasks_dir")/Retros`. Run `mkdir -p "$retro_dir"`. If `$repo_slug` is set, set `$retro_base` to `$week-$repo_slug`. Otherwise set it to `$week`. Set `$retro_name` to `$retro_base`. If `$retro_dir/$retro_name.md` exists, write `$retro_base-2` instead, then `$retro_base-3`, and so on, until the file does not exist. A second retro in the same week must never replace the first.
+2. Set `$data` to `mktemp "${TMPDIR:-/tmp}/retro-data.XXXXXX"`. Run `bash "$scripts/collect-week.sh" --vault "$vault" --tasks-dir "$tasks_dir" --today "$today" [--repo "$scope"] > "$data"`. If `$scope` is `all`, leave out `--repo "$scope"`. If it fails, print its stderr and stop.
 3. If `jq length "$data"` is `0`, tell the user that there is no task to read. Skip step 4. In step 5, write `Tasks read: 0 finished, 0 open, on <today>.` and use `No proposals.` as the analyst reply. Set `$proposals` to `No proposals.` The retro goes on, because the contract drift part needs no task folder.
-4. Dispatch the agent `wstack:retro-analyst`. In the prompt, give the path `$data` and the count of tasks. Its reply is a list of proposal blocks `P1`, `P2`, and so on, or `No proposals.` It can end with a `## Questions` block. Keep the proposal blocks as `$proposals`. Keep the `## Questions` block as `$questions`. Keep the `## Fact candidates` block as `$candidates`. If the reply has none, `$candidates` is empty. Then run "Ask the task sessions" below. If the reply has no `## Questions` block, it does nothing.
+4. Dispatch the agent `wstack:retro-analyst`. In the prompt, give the path `$data`, the count of tasks, and the scope. For a project scope, also give the repository folder (`git rev-parse --show-toplevel`), so the analyst reads its scripts and CLAUDE.md. Its reply is a list of proposal blocks `P1`, `P2`, and so on, or `No proposals.` It can end with a `## Questions` block. Keep the proposal blocks as `$proposals`. Keep the `## Questions` block as `$questions`. Keep the `## Fact candidates` block as `$candidates`. If the reply has none, `$candidates` is empty. Then run "Ask the task sessions" below. If the reply has no `## Questions` block, it does nothing.
 
 ## Ask the task sessions
 
@@ -56,6 +80,8 @@ Write one entry per `### Q<n> <task id>` to `$answers`, in the shape of `## Task
 # Retro <week>
 
 Tasks read: <finished count> finished, <open count> open, on <today>.
+Scope: <scope>.
+Not checked: <what this retro did not read>.
 
 ## Proposals
 
@@ -69,6 +95,13 @@ Tasks read: <finished count> finished, <open count> open, on <today>.
 
 None yet.
 ```
+
+The `Not checked` line lists each gap, joined by commas. A gap can be one of these:
+
+- the unread tasks of other repositories, for a project scope (count them with `collect-week.sh --summary`)
+- the finished tasks with `transcript_stats` null
+- the tasks with no `retro-note.md`
+- the Claude sessions outside wStack tasks, which the retro never reads With no gap, write `None`.
 
 Each entry under `## Task answers` has this shape.
 
@@ -95,7 +128,7 @@ Each entry under `## Task answers` has this shape.
 
 This part runs after step 7 and before step 8. It never stops the retro. Every outcome has a status line that starts with `Contract:`. A step below can say "skip". Then add the section `## Contract` with that status line to `$retro_dir/$retro_name.md`. Render the page again as in step 6. Go on to step 8 with no contract sections.
 
-D1. Run `git rev-parse --show-toplevel`. It is `$repo`. If it fails, say `Contract: not a git project` and skip.
+D1. If `$scope` is `all`, say `Contract: not checked, the scope is all projects` and skip. Run `git rev-parse --show-toplevel`. It is `$repo`. If it fails, say `Contract: not a git project` and skip.
 D2. Run `contract_file="$(bash "$scripts/contract-path.sh" --vault "$vault" "$repo")"`.
    - Exit 1: say `Contract: not mapped` and skip.
    - Exit 2: say `Contract: path check failed: <first stderr line>` and skip.
@@ -154,12 +187,16 @@ A3. If the user named tasks, use only ids from the list that step 8 showed. Befo
 
 Add the `## Facts` and `## Archived` headings to the retro file only now, after the answer, above `## Applied`. Render the page again as in step 6.
 
-Apply only the proposals the user named. Make the change that each one names in its `Change` line.
+Apply only the proposals the user named. Make the change that each one names in its `Change` line. The `Target` line of the proposal says where the change goes:
+
+- `facts`: write it with `facts-add.sh` as A2 does, with the answer `fact`. The `Facts file` must be a `facts_file` of `$data`. Make no commit.
+- `project`: the change goes to the repository of the scope, the current git checkout. If `$scope` is `all`, skip the proposal and tell the user to run a project retro in that repository. Use the branch steps below in that repository.
+- `wstack`: the change goes to the wStack source repository, as below.
 
 A change to wStack itself goes to the wStack source repository. Never edit `${CLAUDE_PLUGIN_ROOT}`, because an update replaces it. The source repository is a git checkout whose `.claude-plugin/plugin.json` has `"name": "wstack"`. If the current directory is not that checkout, ask the user for its path, end the reply, and wait.
 
-In the source repository, run `git status --porcelain` first. If it prints anything, the checkout has uncommitted changes. Tell the user and stop. Then run `git switch -c wstack/retro-$week`. If the branch exists, run `git switch wstack/retro-$week` instead. Commit each change there. Never push.
+In the target repository, run `git status --porcelain` first. If it prints anything, the checkout holds uncommitted changes. Tell the user and stop. Then run `git switch -c wstack/retro-$week`. If the branch exists, run `git switch wstack/retro-$week` instead. Commit each change there. Never push.
 
-After each applied proposal, add a line under `## Applied` in `$retro_dir/$retro_name.md`: the proposal number, the title, and the commit SHA when there is one. Replace `None yet.` on the first line. Render the page again as in step 6.
+After each applied proposal, add a line under `## Applied` in `$retro_dir/$retro_name.md`: the proposal number, the title, the target, and the commit SHA. A `facts` proposal has no commit, so write the facts file path. Replace `None yet.` on the first line. Render the page again as in step 6.
 
 Tell the user which proposals you applied and which you skipped.

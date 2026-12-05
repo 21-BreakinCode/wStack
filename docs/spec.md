@@ -24,7 +24,7 @@ wStack is a Claude Code plugin. It runs one fixed pipeline for most of the user'
                           │              └─ fail ───┤  (fix, max 3 tries)
                           └──── spec wrong ─────────┘
 
-/wstack:run-retro (weekly) ─► reads last week's task folders ─► proposals to improve wStack
+/wstack:run-retro (per project) ─► reads unread task folders ─► scripts, facts, wStack fixes
 ```
 
 ### 1.1 In scope (version 1)
@@ -725,18 +725,24 @@ If an upload fails, the agent keeps the R2 copy and writes the failure in `revie
 
 ## 13. /wstack:run-retro (confirmed)
 
-- The user runs it by hand, once a week.
-- The retro analyst agent reads every finished task that has no `retro_read` mark, and open tasks as context. The retro sets the mark after it reads a task.
+- Purpose: find how the user works on each project, and turn each repeated pattern into a lasting change. Each proposal has a target: `project` (a script, a check, or a CLAUDE.md line in the project repository), `facts` (a fact in the contract facts file), or `wstack` (the plugin).
+- The user runs it by hand. `/wstack:run-retro list` prints the unread tasks per repository (`collect-week.sh --summary`) and stops. If a project has three or more finished tasks in the list, the user runs its retro. Otherwise the user runs one retro a week.
+- Scope: inside a GitHub repository, the retro reads only the tasks of that repository (`collect-week.sh --repo`). The retro file is then `<YYYY-Www>-<repo>.md`. Outside a repository, or with `all`, it reads every unread task and checks no contract.
+- The retro analyst agent reads every finished task in the scope that has no `retro_read` mark, and open tasks as context. The retro sets the mark after it reads a task.
+- Two rules come from outside skills, with no dependency. "Delete first" (first-principles-skill): each proposal says whether the step can go away before it gets a script. "No false zero" (history-find): the retro file has a `Not checked:` line.
 - It looks for:
   - repeated agent steps that can become a tool or a script
   - tasks that the user started by hand several times and that can become a fixed workflow
   - tasks that used more tokens than needed
   - retries and blocking findings that point to weak spots in specs or checks
+  - the same kind of fix in two or more tasks of one project
+  - the same project rule found by hand in two or more tasks of one project
   - other improvements it finds
-- Output: a list of proposals. Each proposal has the evidence (task ids and numbers), the change, and the expected gain. The page follows the layout rules in 10.1. It ends with an ask that picks the proposals to apply. The vault note holds no ask block.
+- Output: a list of proposals. Each proposal has the target, the evidence (task ids and numbers), the delete-first answer, the change, and the expected gain. The page follows the layout rules in 10.1. It ends with an ask that picks the proposals to apply. The vault note holds no ask block.
 - The user chooses which proposals to apply. The agent applies only the chosen ones.
 - ASSUME: the agent saves the retro to `<vault_path>/<tasks_dir>/../Retros/<YYYY-Www>.md`.
-- Drift walk: the retro also checks the service contract of the current repository. It fetches `origin/<base_branch>`, resolves the pending items of the contract as the gate does, and runs `contract-check.sh`. A repository with no mapping or no contract gets a `Contract:` status line, and the retro goes on.
+- Apply: a `wstack` or `project` change is a commit on `wstack/retro-<week>` in its repository, never pushed. A `facts` change goes through `facts-add.sh`.
+- Drift walk: for a repository scope, the retro also checks the service contract of the current repository. It fetches `origin/<base_branch>`, resolves the pending items of the contract as the gate does, and runs `contract-check.sh`. A repository with no mapping or no contract gets a `Contract:` status line, and the retro goes on.
 - If sections are stale, the `contract-reader` agent writes a YAML patch to `<retro>.contract-patch.yaml` in the Retros folder. The user picks the sections to update in the same question as the proposals.
 - Contract write: the retro applies the chosen sections under the contract lock. It first copies the contract once to `<retro>.contract-before.yaml` for undo. If every stale section was applied, `verified_commit` moves to the checked commit. The retro file gets a `## Contract` section with the status, the applied and still stale sections, and the undo.
 - After the user answers, the retro runs three steps. It sets `retro_read` on each finished task it read. It writes the facts the user accepted (`facts-add.sh`). It archives the tasks the user named (`archive-tasks.py`). It records the last two under `## Facts` and `## Archived` in the retro file. All three run before the proposals apply.

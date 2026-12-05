@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Usage: collect-week.sh --vault <abs> --tasks-dir <rel> [--today YYYY-MM-DD]
+# Usage: collect-week.sh --vault <abs> --tasks-dir <rel> [--today YYYY-MM-DD] [--repo <owner/repo>] [--summary]
 # Prints a JSON array, one object per dated task folder whose spec has no retro_read mark. _archive/ is never read.
 # Each object holds frontmatter, state (finished or open), age_days, facts_file, retro-note flag, and transcript stats.
+# --repo keeps only the tasks whose spec repo is that owner/repo.
+# --summary prints one object per repo instead, {repo, finished, open, oldest}, most finished first. No repo counts as "none".
 set -euo pipefail
 
 script_dir="${BASH_SOURCE[0]:-$0}"; script_dir="${script_dir%/*}"; [ "$script_dir" != "${BASH_SOURCE[0]:-$0}" ] || script_dir=.; script_dir="$(cd "$script_dir" && pwd)"
@@ -10,10 +12,12 @@ source "$script_dir/lib/transcripts.sh"
 source "$script_dir/lib/task-dir.sh"
 fail() { echo "collect-week: $1" >&2; exit 1; }
 
-vault="" tasks_dir="" today="$(date +%Y-%m-%d)"
+vault="" tasks_dir="" today="$(date +%Y-%m-%d)" repo_filter="" summary=false
 while [ "$#" -gt 0 ]; do
+  if [ "$1" = --summary ]; then summary=true; shift; continue; fi
   [ "$#" -ge 2 ] || fail "missing value for $1"
   case "$1" in
+    --repo) repo_filter="$2" ;;
     --vault) vault="$2" ;;
     --tasks-dir) tasks_dir="$2" ;;
     --today) today="$2" ;;
@@ -24,6 +28,7 @@ done
 
 [[ "$vault" = /* ]] && [ -d "$vault/$tasks_dir" ] || fail "tasks folder not found: $vault/$tasks_dir"
 [[ "$today" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || fail "bad today: $today"
+[ -z "$repo_filter" ] || [[ "$repo_filter" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || fail "bad repo, expected owner/repo: $repo_filter"
 # Midnight is explicit: date -j fills a missing time of day from the clock, which can tick between two calls.
 day_epoch() { TZ=UTC date -j -f '%Y-%m-%d %H:%M:%S' "$1 00:00:00" +%s; }
 today_epoch="$(day_epoch "$today")"
@@ -41,6 +46,12 @@ for folder in "$vault/$tasks_dir"/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-*/;
   [ -z "$(fm_get "$work_dir/spec.md" retro_read 2>/dev/null)" ] || continue  # expected: a task with no spec.md has no retro_read
   state=open
   case "$(fm_get "$work_dir/spec.md" status 2>/dev/null)" in delivered|cancelled) state=finished ;; esac  # expected: no spec.md or status means open
+  task_repo="$(fm_get "$work_dir/spec.md" repo 2>/dev/null || true)"  # expected: a thinking task or no spec.md has no repo
+  [ -z "$repo_filter" ] || [ "$task_repo" = "$repo_filter" ] || continue
+  if [ "$summary" = true ]; then
+    jq -n --arg repo "${task_repo:-none}" --arg state "$state" --arg task_id "$task_id" '{repo: $repo, state: $state, task_id: $task_id}'
+    continue
+  fi
   age_days="$(( (today_epoch - $(day_epoch "$task_date")) / 86400 ))"
   facts_file=null
   contract_file="$(fm_get "$work_dir/contract-brief.md" contract_file 2>/dev/null || true)"  # expected: no brief means no contract
@@ -70,4 +81,9 @@ for folder in "$vault/$tasks_dir"/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-*/;
     '{task_id: $task_id, folder: $folder, spec: $spec, run_log: $run_log, review: $review, report: $report,
       state: $state, age_days: $age_days, facts_file: $facts_file,
       has_retro_note: $has_retro_note, transcript_stats: $transcript_stats}'
-done | jq -s '.'
+done | if [ "$summary" = true ]; then
+  jq -s 'group_by(.repo) | map({repo: .[0].repo, finished: (map(select(.state == "finished")) | length),
+    open: (map(select(.state == "open")) | length), oldest: (map(.task_id[0:10]) | min)}) | sort_by(-.finished, .repo)'
+else
+  jq -s '.'
+fi
