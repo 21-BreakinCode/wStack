@@ -56,7 +56,7 @@ The target says where the change goes:
 
 - `project`: a script, a check, a test, or a CLAUDE.md line in the project repository. Use it only for a project scope. Name the path in the repository.
 - `facts`: a line in the facts file of the project contract. Add a `- Facts file: <facts_file>` line, from a `facts_file` of the data that is not `null`.
-- `wstack`: a change to the wStack plugin. Use it for a pattern that shows in two or more repositories, or in wStack itself.
+- `wstack`: a change to the wStack plugin. Use it for a pattern in a wStack step, such as a stage, a script, or an ask. A project scope can find one too. Use `project` or `facts` for a pattern in the code or the rules of one project.
 
 Rules:
 

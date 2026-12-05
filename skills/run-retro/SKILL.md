@@ -27,7 +27,7 @@ The retro finds how the user works on each project. It turns each repeated patte
 
 - `project`: a script, a check, or a CLAUDE.md line in the project repository.
 - `facts`: a fact in the facts file of the project contract, which every later task of the project reads.
-- `wstack`: a change to wStack itself, for a pattern that shows in all projects.
+- `wstack`: a change to wStack itself, for a pattern in a wStack step, such as a stage, a script, or an ask.
 
 Before it proposes a script, the retro asks whether the step can go away. A deleted step beats a scripted step (the "delete first" rule of first-principles-skill). The retro file also names what the retro did not check. Then an empty result never reads as "nothing to find" (the "no false zero" rule of history-find).
 
@@ -101,7 +101,9 @@ The `Not checked` line lists each gap, joined by commas. A gap can be one of the
 - the unread tasks of other repositories, for a project scope (count them with `collect-week.sh --summary`)
 - the finished tasks with `transcript_stats` null
 - the tasks with no `retro-note.md`
-- the Claude sessions outside wStack tasks, which the retro never reads With no gap, write `None`.
+- the Claude sessions outside wStack tasks, which the retro never reads
+
+With no gap, write `None`.
 
 Each entry under `## Task answers` has this shape.
 
