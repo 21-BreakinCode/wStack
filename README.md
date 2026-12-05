@@ -31,7 +31,7 @@ The task runs in the session where you type it. A `code` task gets a git worktre
 | `/wstack:pause-work` | Write a job that any agent can continue, then stop the agents and shells of the session. Run it before you close the computer. |
 | `/wstack:stack` | Build a local Docker stack of the service and its contract neighbors, then run the cross-service scenarios. `--down` stops it. `--forget` removes its state. |
 | `/wstack:handover [<topic>]` | With a topic, write a handover document under `./handover/`. With none, wrap up all active handovers in the vault. |
-| `/wstack:run-retro [list \| all]` | Find the patterns of the user in the finished tasks that no retro read yet. Each proposal becomes a project script or note, a contract fact, or a wStack change. Run it inside a project repository for that project and its contract drift check. `list` shows the unread tasks per repository. `all` reads every project. |
+| `/wstack:run-retro [list \| all]` | Find the patterns of the user in the finished tasks that no retro read yet. Each proposal becomes a project script or note, a contract fact, or a wStack change. Run it inside a project repository for that project and a drift check of the service contract of that repository. `list` shows the unread tasks per repository. `all` reads every project. |
 | `/wstack:mode` | Show or change away mode and quiet mode. `/wstack:mode phone [page]` prints a phone link for a page. |
 
 The agent uses three helper skills: `build-task-page`, `capture-evidence`, and `deliver-task`. Each skill file in `skills/` has the full arguments.
