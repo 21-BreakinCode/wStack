@@ -11,18 +11,31 @@ vault="${WSTACK_VAULT_PATH:-${CLAUDE_PLUGIN_OPTION_VAULT_PATH:-}}"
 [ -n "$vault" ] || exit 0
 command -v jq >/dev/null 2>&1 || exit 0
 
+source "$script_dir/lib/error_log.sh"
+log_and_exit() {  # <message>: fail open, but the error lands in ~/.wstack/errors.log
+  wstack_log_error "contract-hook.sh: $1" || echo "contract-hook.sh: $1" >&2  # logging must not block
+  exit 0
+}
+
 # One jq call; fields are joined with the unit separator so empty fields stay empty.
-fields="$(jq -r '[.hook_event_name // "", .cwd // "", .tool_input.command // ""] | join("\u001f")' 2>/dev/null)" || exit 0
-IFS=$'\037' read -r -d '' event cwd command_text <<<"$fields" || true
+fields="$(jq -r '[.hook_event_name // "", .cwd // "", .tool_input.command // ""] | join("\u001f")' 2>&1)" \
+  || log_and_exit "hook input is not JSON: $fields"  # fail open: the session goes on without the contract check
+IFS=$'\037' read -r -d '' event cwd command_text <<<"$fields" || true  # expected: read -d '' returns 1 at the end of its input
 [ -n "$event" ] && [ -n "$cwd" ] || exit 0
 if [ "$event" = PostToolUse ] && ! [[ "$command_text" =~ $git_pattern ]]; then exit 0; fi
 
-contract="$(bash "$script_dir/contract-path.sh" --vault "$vault" "$cwd" 2>/dev/null)" || exit 0
+path_rc=0
+contract="$(bash "$script_dir/contract-path.sh" --vault "$vault" "$cwd" 2>&1)" || path_rc=$?
+[ "$path_rc" -ne 1 ] || exit 0  # expected: exit 1 means the folder maps to no service
+[ "$path_rc" -eq 0 ] || log_and_exit "contract-path.sh failed (exit $path_rc) in $cwd: $contract"  # fail open: never block
+check_error_file="$(mktemp "${TMPDIR:-/tmp}/wstack-contract-hook.XXXXXX")"
+trap 'rm -f "$check_error_file"' EXIT
 set +e
-report="$(bash "$script_dir/contract-check.sh" "$cwd" "$contract" 2>/dev/null)"
+report="$(bash "$script_dir/contract-check.sh" "$cwd" "$contract" 2>"$check_error_file")"
 check_rc=$?
 set -e
-[ "$check_rc" -eq 1 ] || exit 0
+[ "$check_rc" -ne 0 ] && [ "$check_rc" -ne 3 ] || exit 0  # expected: 0 is fresh, 3 is a contract file not written yet
+[ "$check_rc" -eq 1 ] || log_and_exit "contract-check.sh failed (exit $check_rc) in $cwd: $(tail -n 1 "$check_error_file")"  # fail open: never block
 
 field() { printf '%s\n' "$report" | sed -n "s/^$1: //p"; }
 app_name="$(basename "$contract" .contract.yaml)"

@@ -101,6 +101,9 @@ assert "a refused apply leaves no temp file" "no_stray_temp"
 printf 'nothing: here\n' >"$work/empty-patch.yaml"
 run_edit apply "$CONTRACT" "$work/empty-patch.yaml"
 assert "a patch with nothing to apply exits 2" "[ $rc -eq 2 ] && [ \"\$(cksum <'$CONTRACT')\" = '$before' ]"
+printf 'sections: [\n' >"$work/broken-patch.yaml"
+run_edit apply "$CONTRACT" "$work/broken-patch.yaml"
+assert "a patch that is not YAML exits 2 and shows the yq reason before the named file" '[ "$rc" = 2 ] && [[ "$err" == *"cannot read the patch YAML: $work/broken-patch.yaml"* ]] && [ "$(printf "%s\n" "$err" | wc -l)" -ge 2 ]'
 run_edit apply "$CONTRACT" "$work/patch.yaml" --sections "consumers"
 assert "--sections naming a key the patch lacks exits 2" "[ $rc -eq 2 ] && [ \"\$(cksum <'$CONTRACT')\" = '$before' ]"
 

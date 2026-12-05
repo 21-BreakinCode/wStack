@@ -107,7 +107,7 @@ if [ "$mode" = down ]; then
 fi
 
 if [ "$mode" = forget ]; then
-  if grep -qF "\"$stack_id\"" "$(dirname "$state_dir")/hooks.json" 2>/dev/null; then
+  if grep -qF "\"$stack_id\"" "$(dirname "$state_dir")/hooks.json" 2>/dev/null; then # expected: no hooks.json is normal
     echo "stack-up: run stack-hooks.sh uninstall $stack_id first"
     exit 4
   fi
@@ -124,7 +124,7 @@ fi
 # The hard checks (ruling R59). Checks 1 and 2 here, checks 3 to 8 in stack_up.py check.
 [ -f "$plan_file" ] || bad_call "no plan.json for stack $stack_id: run stack-plan.sh first"
 plan_status="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("status") or "")' \
-  "$plan_file" 2>/dev/null)" || bad_call "cannot read $plan_file"
+  "$plan_file" 2>/dev/null)" || bad_call "cannot read $plan_file" # expected: bad_call names it
 [ "$plan_status" != up ] || bad_call "stack $stack_id is up: run stack-up.sh $stack_id --down first"
 status=0
 missing_trees="$(python3 "$stack_dir/stack_records.py" missing-trees "$stack_id" \
@@ -151,7 +151,7 @@ pubsub_host="$(env_value WSTACK_PUBSUB_HOST)"
 local_project="$(env_value WSTACK_PROJECT)"
 # The recorder image drops from root to its own user, so that user must own /render/recorder (Task 17 concern 2).
 recorder_uid="$(docker run --rm --network none --entrypoint id "$recorder_image" -u mitmproxy 2>/dev/null)" \
-  || docker_error "recorder user"
+  || docker_error "recorder user" # expected: stderr dropped on purpose (it can quote a value), the handler names the step
 [[ "$recorder_uid" =~ ^[0-9]+$ ]] || docker_error "recorder user"
 docker run --rm --label "wstack.stack=$stack_id" --network none -v "$volume:/render" "$tools_image" \
   sh -c 'mkdir -p /render/recorder /render/taps && chown "$1" /render/recorder' sh "$recorder_uid" >/dev/null 2>&1 \
@@ -174,9 +174,9 @@ remove_on_exit=yes
 
 compose "${infra[@]}" up -d --wait >/dev/null 2>&1 || docker_error "infra up"
 echo "stack-up: infra up"
-resolver_id="$(compose "${infra[@]}" ps -q resolver 2>/dev/null)" || docker_error "resolver ip"
+resolver_id="$(compose "${infra[@]}" ps -q resolver 2>/dev/null)" || docker_error "resolver ip" # expected: stderr dropped on purpose (it can quote a value), the handler names the step
 resolver_ip="$(docker inspect -f "{{(index .NetworkSettings.Networks \"$network\").IPAddress}}" "$resolver_id" \
-  2>/dev/null)" || docker_error "resolver ip"
+  2>/dev/null)" || docker_error "resolver ip" # expected: stderr dropped on purpose (it can quote a value), the handler names the step
 [ -n "$resolver_ip" ] || docker_error "resolver ip"
 echo "stack-up: resolver at $resolver_ip"
 compose_env+=("WSTACK_RESOLVER_IP=$resolver_ip")
@@ -185,26 +185,26 @@ collect_compose_files
 # (stack-logs.sh pipes them through the redact step), before on_exit removes the stack. Then exit 1.
 services_up_failed() {
   printf '%s\n' "$1" | grep -iE 'error|failed|unhealthy|exited|denied' | cut -c1-300 | tail -n 15 \
-    | sed 's/^/stack-up: compose: /' || true
+    | sed 's/^/stack-up: compose: /' || true # expected: no matching line is normal
   local app_file app
   for app_file in "$compose_dir"/*.json; do
     app="$(basename "$app_file" .json)"
     [ "$app" != infra ] || continue
     echo "stack-up: the last log lines of $app, redacted:"
-    "$BASH" "$script_dir/stack-logs.sh" "$stack_id" "$app" 2>/dev/null | tail -n 30 | sed 's/^/  /' || true
+    "$BASH" "$script_dir/stack-logs.sh" "$stack_id" "$app" 2>/dev/null | tail -n 30 | sed 's/^/  /' || true # expected: logs of a failed app are best effort
   done
   docker_error "services up"
 }
 compose_out="$(compose "${compose_files[@]}" up -d --build --wait --wait-timeout 300 2>&1)" \
   || services_up_failed "$compose_out"
 echo "stack-up: services up"
-python3 "$up_py" lint "$stack_id" || true # a warning only: it never changes the exit code
-tools_id="$(compose "${infra[@]}" ps -q tools 2>/dev/null)" || docker_error "tap"
+python3 "$up_py" lint "$stack_id" || true # expected: a warning only: it never changes the exit code
+tools_id="$(compose "${infra[@]}" ps -q tools 2>/dev/null)" || docker_error "tap" # expected: stderr dropped on purpose (it can quote a value), the handler names the step
 # Task 22 adds stack_tap.py. One tap reads every topic of the local project.
 docker exec -d "$tools_id" python3 /scripts/stack_tap.py --emulator "$pubsub_host" --project "$local_project" \
   --out /render/taps/messages.jsonl --interval 5 >/dev/null 2>&1 || docker_error "tap"
 echo "stack-up: tap started"
-ps_json="$(compose "${compose_files[@]}" ps --format json 2>/dev/null)" || docker_error "ports"
+ps_json="$(compose "${compose_files[@]}" ps --format json 2>/dev/null)" || docker_error "ports" # expected: stderr dropped on purpose (it can quote a value), the handler names the step
 printf '%s\n' "$ps_json" | python3 "$up_py" ports "$stack_id"
 python3 "$up_py" mark "$stack_id" up
 remove_on_exit=no

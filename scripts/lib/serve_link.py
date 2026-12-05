@@ -42,7 +42,7 @@ def pid_alive(pid):
         return False
     try:
         os.kill(pid, 0)
-    except OSError:
+    except OSError:  # expected: the server process is gone
         return False
     return True
 

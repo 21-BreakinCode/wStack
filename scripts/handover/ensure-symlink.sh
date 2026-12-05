@@ -43,7 +43,7 @@ if [ -L "$link_path" ]; then
 fi
 
 if [ -d "$link_path" ]; then
-    if [ -z "$(ls -A "$link_path" 2>/dev/null)" ]; then
+    if [ -z "$(ls -A "$link_path" 2>/dev/null)" ]; then  # expected: an unreadable folder reads as non-empty, rmdir below fails loud
         rmdir "$link_path"
         ln -s "$target" "$link_path"
         echo "ensure-symlink.sh: replaced empty dir $link_path -> $target" >&2

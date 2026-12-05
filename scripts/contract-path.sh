@@ -14,8 +14,8 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 export LIFEOS_ROOT="$vault"
 # Ruling 6: resolver exits 2 and 3 map to 1 on purpose. A vault without 01Project reads as "not mapped", not as an error.
-org="$(cd "$cwd" && bash "$script_dir/handover/resolve-org.sh" 2>/dev/null)" || exit 1
-mapping="$(bash "$script_dir/handover/resolve-service.sh" "$cwd" "$org" 2>/dev/null)" || exit 1
+org="$(cd "$cwd" && bash "$script_dir/handover/resolve-org.sh" 2>/dev/null)" || exit 1  # expected: ruling 6, not mapped
+mapping="$(bash "$script_dir/handover/resolve-service.sh" "$cwd" "$org" 2>/dev/null)" || exit 1  # expected: ruling 6, not mapped
 app_name="${mapping%%|*}"
 lifeos_subpath="${mapping#*|}"
 echo "$vault/01Project/$org/$lifeos_subpath/$app_name.contract.yaml"

@@ -112,7 +112,7 @@ def main(argv: list) -> int:
             sink.flush()
             return 0
         hits = scan_hits(argv[1], secrets)
-    except Exception:  # an error message can quote a form, so only a fixed line leaves
+    except Exception:  # expected: an error message can quote a form, so only a fixed line leaves
         print(f"stack-redact: {argv[0]} failed", file=sys.stderr)
         return 2
     for path, line_number, ref in hits:

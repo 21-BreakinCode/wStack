@@ -47,7 +47,7 @@ case "${1:-}" in
     settings_path="$(settings_file "$PWD")" || settings_path="none"
     echo "settings: $settings_path"
     for key in device dev_mode decision; do
-      read -r value value_source <<<"$(project_setting_with_source "$key" "$PWD")" || true
+      read -r value value_source <<<"$(project_setting_with_source "$key" "$PWD")" || true  # expected: an unset key reads an empty line, and the next line prints "not set"
       if [ -n "${value:-}" ]; then echo "$key: $value ($value_source)"; else echo "$key: not set"; fi
     done
     # The open task of this session: its id in session_ids, in any folder, else the worktree that wStack made for a task_branch.
@@ -61,7 +61,7 @@ case "${1:-}" in
         task_spec="$(work_dir_of "${open_task_line##*$'\t'}")/spec.md"
         case "$(fm_get "$task_spec" session_ids)" in *"\"${CLAUDE_CODE_SESSION_ID:-no session}\""*) session_task="$open_task_id" ;; esac
         workspace_cwd="$(fm_get "$task_spec" workspace_cwd)"  # cd "" succeeds in place, so an empty value must not reach it
-        [ -n "$workspace_cwd" ] && [ -n "$(fm_get "$task_spec" task_branch)" ] && task_worktree="$(cd "$workspace_cwd" 2>/dev/null && pwd -P)" || continue
+        [ -n "$workspace_cwd" ] && [ -n "$(fm_get "$task_spec" task_branch)" ] && task_worktree="$(cd "$workspace_cwd" 2>/dev/null && pwd -P)" || continue  # expected: a task with no worktree folder, or one removed, matches no folder
         case "$session_folder/" in "$task_worktree"/*) worktree_task="$open_task_id" ;; esac
       done < <(bash "$script_dir/list-open-tasks.sh" --vault "$vault" --tasks-dir "$tasks_dir")
     fi
@@ -88,7 +88,7 @@ case "${1:-}" in
     repo_path="$(cd "$3" && pwd)"
     personal_list="$wstack_dir/personal-repos.txt"
     mkdir -p "$wstack_dir"
-    grep -qxF "$repo_path" "$personal_list" 2>/dev/null || echo "$repo_path" >>"$personal_list"
+    grep -qxF "$repo_path" "$personal_list" 2>/dev/null || echo "$repo_path" >>"$personal_list"  # expected: no list yet or no match, so add the line
     echo "personal: $repo_path" ;;
   *) usage ;;
 esac

@@ -35,7 +35,7 @@ clone_for() {  # <owner/repo>: print the local clone path, or nothing
   while IFS='|' read -r _ mapped_repo_path _; do
     [ -n "$mapped_repo_path" ] || continue
     mapped_repo_path="$(expand_home "$mapped_repo_path")"
-    remote_url="$(git -C "$mapped_repo_path" remote get-url origin 2>/dev/null)" || continue
+    remote_url="$(git -C "$mapped_repo_path" remote get-url origin 2>/dev/null)" || continue  # expected: a mapped path that is not a clone with an origin is no match
     case "$remote_url" in *[/:]"$slug" | *[/:]"$slug.git") echo "$mapped_repo_path"; return ;; esac
   done <<<"$mapping_rows"
   [ -n "$workspace_root" ] || return 0

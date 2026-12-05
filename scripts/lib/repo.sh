@@ -7,6 +7,6 @@ set -euo pipefail
 # shortcut: compares physical git paths with logical $HOME paths; breaks if $HOME or ~/Projects is a symlink, then resolve both with cd -P.
 main_checkout() {
   local dir="$1" common_dir
-  common_dir="$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
+  common_dir="$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1  # expected: documented return 1 outside a git work tree
   dirname "$common_dir"
 }

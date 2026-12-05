@@ -31,12 +31,12 @@ command -v yq >/dev/null || fail "yq not found"
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export LIFEOS_ROOT="$vault"
-tree_top="$(git -C "$tree" rev-parse --show-toplevel 2>/dev/null)" || fail "$tree is not in a mapped repository"
-org="$(cd "$tree_top" && bash "$script_dir/handover/resolve-org.sh" 2>/dev/null)" || fail "$tree is not in a mapped repository"
+tree_top="$(git -C "$tree" rev-parse --show-toplevel 2>/dev/null)" || fail "$tree is not in a mapped repository" # expected: not in a mapped repository is a normal outcome, fail names it
+org="$(cd "$tree_top" && bash "$script_dir/handover/resolve-org.sh" 2>/dev/null)" || fail "$tree is not in a mapped repository" # expected: not in a mapped repository is a normal outcome, fail names it
 org_dir="$vault/01Project/$org"
 mapping="$(bash "$script_dir/handover/parse-mapping.sh" "$org_dir/handover_handler__initiation.md")"
 [ -n "$mapping" ] || fail "no Service Mapping in $org_dir/handover_handler__initiation.md"
-root="$(bash "$script_dir/handover/resolve-service.sh" "$tree_top" "$org" 2>/dev/null)" || fail "$tree is not in a mapped repository"
+root="$(bash "$script_dir/handover/resolve-service.sh" "$tree_top" "$org" 2>/dev/null)" || fail "$tree is not in a mapped repository" # expected: not in a mapped repository is a normal outcome, fail names it
 
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
@@ -49,11 +49,11 @@ while IFS='|' read -r app repo_path lifeos_subpath; do
   printf '%s\t%s\t%s\n' "$app" "$repo_path" "$org_dir/$lifeos_subpath/stack" >> "$work_dir/mapping.tsv"
   contract="$org_dir/$lifeos_subpath/$app.contract.yaml"
   [ -f "$contract" ] || continue
-  yq -o=json "$contract" > "$work_dir/contracts/$app.json" 2>/dev/null && continue
+  yq_error="$(yq -o=json "$contract" 2>&1 > "$work_dir/contracts/$app.json")" && continue
   rm -f "$work_dir/contracts/$app.json"
   # R13: the root needs its own contract. Any other unreadable contract only leaves the walk.
-  [ "$app" != "${root%%|*}" ] || { echo "stack-plan: cannot read contract $contract"; exit 1; }
-  echo "stack-plan: cannot read contract $contract" >&2
+  [ "$app" != "${root%%|*}" ] || { echo "stack-plan: cannot read contract $contract: ${yq_error//$'\n'/ }"; exit 1; }
+  echo "stack-plan: cannot read contract $contract: ${yq_error//$'\n'/ }" >&2
   echo "$contract" >> "$work_dir/unreadable_contracts.txt"
 done <<< "$mapping"
 

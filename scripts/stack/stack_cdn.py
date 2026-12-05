@@ -96,7 +96,7 @@ def handler_class(upstream: str, bucket: str):
                 # GET also for HEAD, so the Content-Length is the object's
                 connection.request("GET", prefix + urllib.parse.quote(object_name, safe="") + "?alt=media")
                 response = connection.getresponse()
-            except OSError:
+            except OSError:  # expected: answers 502 to the client
                 connection.close()
                 self.send_error(502)
                 return

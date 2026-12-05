@@ -5,7 +5,7 @@ set -euo pipefail
 
 fm_replace() {  # <tmp> <file>: move <tmp> over <file>, giving it the mode <file> had
   local mode
-  mode="$(stat -c %a "$2" 2>/dev/null || stat -f %Lp "$2")" || mode=""
+  mode="$(stat -c %a "$2" 2>/dev/null || stat -f %Lp "$2")" || mode=""  # expected: GNU stat first, then BSD stat; a file with no mode to copy keeps the default
   if [ -n "$mode" ]; then chmod "$mode" "$1"; fi
   mv -f "$1" "$2"
 }

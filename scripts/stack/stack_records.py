@@ -57,7 +57,7 @@ def _task_status(task_dir: str):
     try:
         with open(os.path.join(task_dir, "spec.md"), encoding="utf-8", errors="replace") as handle:
             lines = handle.read().splitlines()
-    except OSError:
+    except FileNotFoundError:  # expected: no spec.md means no status, as documented above
         return None
     if not lines or lines[0].rstrip("\r") != "---":
         return ""

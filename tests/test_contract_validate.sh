@@ -269,4 +269,7 @@ assert "31 flow nodes only warn" '[ "$rc" = "0" ] && printf "%s\n" "$err" | grep
 mutate_diagrams longlabel '.diagrams.flow.parts[0].label = "01234567890123456789012345678901234567890"'
 assert "a 41-character label only warns" '[ "$rc" = "0" ] && printf "%s\n" "$err" | grep -qF "label has 41 characters"'
 
+printf 'sections: [\n' > "$work_dir/broken.yaml"; run_case "$work_dir/broken.yaml"
+assert "unreadable YAML exits 2, shows the yq reason, and names the file" '[ "$rc" = "2" ] && [[ "$err" == *"cannot read YAML: $work_dir/broken.yaml"* ]] && [ "$(printf "%s\n" "$err" | wc -l)" -ge 2 ]'
+
 finish

@@ -10,7 +10,7 @@ scene_file="${1:-}" svg_file="${2:-}"
 [ -f "$scene_file" ] && [ -n "$svg_file" ] || { echo "render-excalidraw: usage: render-excalidraw.sh <scene.excalidraw> <out.svg>" >&2; exit 1; }
 
 svg_file="$(cd "$(dirname "$svg_file")" && pwd)/$(basename "$svg_file")"
-scene_json="$(jq -c . "$scene_file" 2>/dev/null)" || { echo "render-excalidraw: not valid JSON: $scene_file" >&2; exit 1; }
+scene_json="$(jq -c . "$scene_file")" || { echo "render-excalidraw: not valid JSON: $scene_file" >&2; exit 1; }
 [ "$(jq -r '.elements | type' <<<"$scene_json")" = "array" ] || { echo "render-excalidraw: no elements array: $scene_file" >&2; exit 1; }
 command -v playwright-cli >/dev/null 2>&1 || { echo "render-excalidraw: playwright-cli not found. install: npm i -g @playwright/cli@0.1.24" >&2; exit 2; }
 
@@ -19,7 +19,7 @@ session="wstack-excalidraw-$$"
 # playwright-cli writes .playwright-cli/page-*.yml into its working folder. Run it in a throwaway folder.
 scratch_dir="$(mktemp -d)"
 cd "$scratch_dir"
-trap 'playwright-cli -s "$session" close >/dev/null 2>&1 || true; rm -rf "$scratch_dir"' EXIT
+trap 'playwright-cli -s "$session" close >/dev/null 2>&1 || true; rm -rf "$scratch_dir"' EXIT  # expected: the session may be closed already
 
 code="async (page) => {
   await page.addScriptTag({ type: 'module', content: \"import('$bundle_url').then((U) => { window.__U = U; window.__ready = 'ok'; }).catch((e) => { window.__ready = 'failed: ' + e; });\" });
@@ -33,7 +33,7 @@ code="async (page) => {
 
 browser_output="$(playwright-cli -s "$session" open about:blank 2>&1)" || { echo "render-excalidraw: could not open the browser: $browser_output" >&2; exit 2; }
 raw_output="$(playwright-cli -s "$session" --raw run-code "$code" 2>&1)" || { echo "render-excalidraw: render failed: $raw_output" >&2; exit 2; }
-svg="$(jq -r 'if type == "string" then . else empty end' <<<"$raw_output" 2>/dev/null)" || svg=""
+svg="$(jq -r 'if type == "string" then . else empty end' <<<"$raw_output" 2>/dev/null)" || svg=""  # expected: the case below prints the raw output
 case "$svg" in
   "<svg"*) printf '%s\n' "$svg" > "$svg_file" ;;
   *) echo "render-excalidraw: render failed: $raw_output" >&2; exit 2 ;;

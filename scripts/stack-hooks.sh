@@ -56,7 +56,12 @@ sys.exit(0 if is_recorded else 1)
 # Outputs: "install <path>" to write, "have <path>" when already installed.
 decide_target() {
   local common_dir="$1" hooks_dir="$1/hooks" hooks_path
-  hooks_path="$(git --git-dir="$common_dir" config --get core.hooksPath || true)"
+  local config_status=0
+  hooks_path="$(git --git-dir="$common_dir" config --get core.hooksPath)" || config_status=$?
+  if [ "$config_status" -gt 1 ]; then  # exit 1 means unset, which is normal; any other code is a real git error
+    echo "refused: git config cannot read core.hooksPath in $common_dir (exit $config_status)" >&2
+    return 4
+  fi
   if [ -n "$hooks_path" ]; then
     echo "refused: core.hooksPath is set to $hooks_path in $common_dir, so git ignores $hooks_dir" >&2
     return 4
@@ -153,7 +158,7 @@ install_hooks() {
 # Optional arg: stack id. Without it every entry goes. A file whose sha256 changed stays, and exit is 4.
 uninstall_hooks() {
   local stack_id="${1:-}"
-  if [ -n "$stack_id" ] && [ ! -d "$stacks_root/$stack_id" ] && ! grep -qF "\"$stack_id\"" "$stacks_root/hooks.json" 2>/dev/null; then
+  if [ -n "$stack_id" ] && [ ! -d "$stacks_root/$stack_id" ] && ! grep -qF "\"$stack_id\"" "$stacks_root/hooks.json" 2>/dev/null; then # expected: no hooks.json is normal
     echo "unknown stack id: $stack_id" >&2
     exit 2
   fi

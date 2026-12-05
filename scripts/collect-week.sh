@@ -38,12 +38,12 @@ for folder in "$vault/$tasks_dir"/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-*/;
   task_id="$(basename "$folder")"
   work_dir="$(work_dir_of "$folder")"
   task_date="${task_id:0:10}"
-  [ -z "$(fm_get "$work_dir/spec.md" retro_read 2>/dev/null)" ] || continue
+  [ -z "$(fm_get "$work_dir/spec.md" retro_read 2>/dev/null)" ] || continue  # expected: a task with no spec.md has no retro_read
   state=open
-  case "$(fm_get "$work_dir/spec.md" status 2>/dev/null)" in delivered|cancelled) state=finished ;; esac
+  case "$(fm_get "$work_dir/spec.md" status 2>/dev/null)" in delivered|cancelled) state=finished ;; esac  # expected: no spec.md or status means open
   age_days="$(( (today_epoch - $(day_epoch "$task_date")) / 86400 ))"
   facts_file=null
-  contract_file="$(fm_get "$work_dir/contract-brief.md" contract_file 2>/dev/null || true)"
+  contract_file="$(fm_get "$work_dir/contract-brief.md" contract_file 2>/dev/null || true)"  # expected: no brief means no contract
   contract_stem="${contract_file%.contract.yaml}"
   contract_stem="${contract_stem%.md}"  # task folders from before the YAML contract name <app>.md
   [ -z "$contract_file" ] || facts_file="$(jq -n --arg file "$contract_stem.facts.md" '$file')"

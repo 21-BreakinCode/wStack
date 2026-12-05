@@ -110,6 +110,10 @@ printf -- '---\ntask_id: %s\nheld: []\n---\n' "$task_id" > "$task_dir/report.md"
 out="$(bash "$script" gate "$task_dir")"
 assert "held: an empty list prints no held line" '[[ "$out" != *held* ]]'
 
+printf -- '---\ntask_id: %s\nheld: [oops\n---\n' "$task_id" > "$task_dir/report.md"
+status=0; err="$(bash "$script" gate "$task_dir" 2>&1 >/dev/null)" || status=$?
+assert "held: bad JSON fails the gate and names report.md" '[ "$status" = 1 ] && [[ "$err" == *"held in "*"report.md is not a JSON array"* ]]'
+
 # usage
 status=0; bash "$script" >/dev/null 2>&1 || status=$?
 assert "no arguments exits 2" '[ "$status" = 2 ]'

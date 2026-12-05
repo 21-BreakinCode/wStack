@@ -97,7 +97,7 @@ def _words(fragment: str) -> list:
     """The words of a command fragment without VAR=value words. A fragment that shlex cannot read gives no words."""
     try:
         return [word for word in shlex.split(fragment) if not ASSIGNMENT.match(word)]
-    except ValueError:
+    except ValueError:  # expected: a fragment that shlex cannot read gives no words (see docstring)
         return []
 
 
@@ -147,8 +147,8 @@ class _Scan:
         substitution, and a file word after each redirection. Else the bodies are read as commands."""
         try:
             tokens = list(_tokens("".join(self.out[self.line_start:])))
-        except ValueError:
-            tokens = ["|"]  # a line that shlex cannot read is not plain
+        except ValueError:  # expected: a line that shlex cannot read is not plain
+            tokens = ["|"]
         operators = [(token, after) for token, after in zip(tokens, tokens[1:] + [""]) if set(token) <= SEPARATOR_CHARS]
         plain = not any("|" in token or "<(" in token or ">(" in token
                         or (set(token) & set("<>") and set(after) <= SEPARATOR_CHARS) for token, after in operators)
@@ -257,7 +257,7 @@ def records_judgment(text: str, depth: int = 0) -> bool:
     names a risk script and shlex cannot read it."""
     try:
         found = commands(clean(text))
-    except ValueError:
+    except ValueError:  # expected: unreadable text that names a risk script counts as a record call
         return any(name in re.sub(r"[\"'\\$]", "", text) for name in READ_ONLY_ACTIONS)
     for words in found:
         for index, word in enumerate(words):
@@ -413,7 +413,7 @@ def classify(text: str, deploys: list, depth: int = 0, runs_code: bool = True) -
 def nested_category(text: str, deploys: list, depth: int, runs_code: bool) -> str | None:
     try:
         return classify(text, deploys, depth, runs_code)
-    except ValueError:  # quoted text that the shell does not read as a command as it is: read its plain words
+    except ValueError:  # expected: quoted text that the shell does not read as a command as it is: read its plain words
         plain = re.sub(r"[\"'\\]", "", text)
         for part in re.split(r"[;&|()<>\n`]", plain):
             words = part.split()
@@ -435,7 +435,7 @@ def main(argv: list) -> int:
         return 0
     try:
         hit = classify(text, argv)
-    except ValueError:
+    except ValueError:  # expected: the guard asks on "unreadable"
         hit = "unreadable"
     if hit:
         print(hit)

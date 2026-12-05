@@ -45,7 +45,7 @@ def decoded_text(data: bytes) -> str:
     """The text of data when it is UTF-8, else "<binary, N bytes>" (ruling R88)."""
     try:
         return data.decode("utf-8")
-    except UnicodeDecodeError:
+    except UnicodeDecodeError:  # expected: binary data gets the documented placeholder
         return f"<binary, {len(data)} bytes>"
 
 
@@ -157,7 +157,7 @@ def _redact_text(text: str, secrets: list, names) -> str:
     if text.lstrip()[:1] in ("{", "["):
         try:
             return json.dumps(_redact_json(json.loads(text), secrets, names))
-        except ValueError:
+        except ValueError:  # expected: not JSON falls back to the text redaction
             pass
     return _string_name_rules(redact_line(text, secrets), names)
 
@@ -295,7 +295,7 @@ def main(argv: list) -> int:
         return 2
     try:
         command()
-    except Exception:  # an error message can quote raw evidence, so only a fixed line leaves
+    except Exception:  # expected: an error message can quote raw evidence, so only a fixed line leaves
         print(f"stack-collect: {argv[0]} failed", file=sys.stderr)
         return 1
     return 0

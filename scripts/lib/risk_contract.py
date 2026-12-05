@@ -67,7 +67,7 @@ def load() -> list:
     try:
         with open(contract_path(), encoding="utf-8") as handle:
             entries = json.load(handle)
-    except FileNotFoundError:
+    except FileNotFoundError:  # expected: no contract yet means no entries
         return []
     except ValueError as error:
         raise ContractError(f"corrupt risk contract {contract_path()}: {error}") from error
@@ -87,7 +87,7 @@ def _contract_lock():
             try:
                 lock_dir.mkdir()
                 break
-            except FileExistsError:
+            except FileExistsError:  # expected: another writer holds the lock, wait below
                 pass
             # shortcut: two writers that break one stale lock at the same moment can both get in; a stale lock needs a killed writer, so add an owner pid check if this shows up.
             with suppress(OSError):  # another writer moved or removed the stale lock first
@@ -116,7 +116,7 @@ def append(entry: dict) -> dict:
     with _contract_lock():
         try:
             entries = load() + [stored]
-        except ContractError as error:  # keep the bad file for the user, and keep recording
+        except ContractError as error:  # expected: keep the bad file for the user, and keep recording
             aside = f"{contract_path()}.corrupt-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}"
             os.replace(contract_path(), aside)
             print(f"risk-record: {error}. Moved it to {aside} and started a new contract.", file=sys.stderr)
@@ -128,7 +128,7 @@ def append(entry: dict) -> dict:
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(temp_name, contract_path())
-        except BaseException:
+        except BaseException:  # expected: removes the temp file, then re-raises
             if os.path.exists(temp_name):
                 os.unlink(temp_name)
             raise
@@ -214,7 +214,7 @@ def main(argv: list[str]) -> int:
     if args.action == "lookup":
         try:
             judgment = lookup(args.cwd, args.command)
-        except ValueError as error:  # a corrupt contract counts as no judgment
+        except ValueError as error:  # expected: a corrupt contract counts as no judgment; stderr names it and the guard logs it
             print(f"risk-record: {error}", file=sys.stderr)
             judgment = None
         print(judgment["decision"] if judgment else "none")

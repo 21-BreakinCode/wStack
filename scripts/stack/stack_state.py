@@ -51,7 +51,7 @@ def load_json(path, default):
     try:
         with open(path, encoding="utf-8") as handle:
             return json.load(handle)
-    except FileNotFoundError:
+    except FileNotFoundError:  # expected: a missing file gives the documented default
         return default
 
 
@@ -63,7 +63,7 @@ def write_json_atomic(path, data) -> None:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(data, handle, indent=2, sort_keys=True)
         os.replace(temp_name, path)
-    except BaseException:
+    except BaseException:  # expected: cleanup, then it re-raises
         if os.path.exists(temp_name):
             os.unlink(temp_name)
         raise
@@ -119,7 +119,7 @@ def main(argv: list[str]) -> int:
         return 2
     try:
         commands[command][1](args)
-    except ValueError as error:
+    except ValueError as error:  # expected: printed to stderr, exit 2
         print(f"stack_state: {error}", file=sys.stderr)
         return 2
     return 0

@@ -52,14 +52,14 @@ case "$command" in
     mkdir -p "$(dirname "$target")"
 
     if [ -f "$target" ] && [ -n "$backup_dir" ] && [ ! -e "$backup_dir/$(basename "$target")" ] \
-        && ! grep -qF "$target$tab" "$record" 2>/dev/null; then
+        && ! grep -qF "$target$tab" "$record" 2>/dev/null; then  # expected: no record file yet is normal
       mkdir -p "$backup_dir"
       cp "$target" "$backup_dir/$(basename "$target")"
       backup="$backup_dir/$(basename "$target")"
     else
       backup=""
     fi
-    if [ -n "$record" ] && ! grep -qF "$target$tab" "$record" 2>/dev/null; then
+    if [ -n "$record" ] && ! grep -qF "$target$tab" "$record" 2>/dev/null; then  # expected: no record file yet is normal
       printf '%s\t%s\n' "$target" "$backup" >>"$record"
     fi
 
@@ -100,7 +100,7 @@ for dive in read_deep_dives(sys.argv[2], (json.load(sys.stdin) or {}).get("diagr
       [ -n "$installed" ] || continue
       if [ -n "$backup" ]; then mv "$backup" "$installed"; echo "restored: $installed"
       else rm -f "$installed"; echo "removed: $installed"; fi
-      rmdir "$(dirname "$installed")" 2>/dev/null || true
+      rmdir "$(dirname "$installed")" 2>/dev/null || true  # expected: a folder with other files stays
     done <"$list"
     rm -f "$list" ;;
 

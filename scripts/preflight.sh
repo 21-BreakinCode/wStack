@@ -19,7 +19,7 @@ version_ge() {
   return 0
 }
 
-first_version() { grep -oE '[0-9]+\.[0-9]+\.[0-9]+[-.0-9a-z]*' | head -1 || true; }
+first_version() { grep -oE '[0-9]+\.[0-9]+\.[0-9]+[-.0-9a-z]*' | head -1 || true; }  # expected: no version found is normal
 
 missing() { echo "MISSING $1: $2"; failed=1; }
 
@@ -53,7 +53,7 @@ check_playwright_cli() { check playwright-cli 'playwright-cli --version' '' 'npm
 check_yq() {
   local yq_version
   command -v yq >/dev/null 2>&1 || { missing yq 'brew install yq'; return; }
-  yq_version="$(yq --version 2>&1 || true)"
+  yq_version="$(yq --version 2>&1 || true)"  # expected: the case below reports a bad yq
   case "$yq_version" in
     # yq before 4.30.3 prints "version 4.x" with no "v". 4.30.8 is the oldest yq the full test suite passed on.
     *mikefarah*" version v4."* | *mikefarah*" version 4."*) check yq 'yq --version' 4.30.8 'brew upgrade yq' ;;
@@ -75,7 +75,7 @@ check_video() {
   check ffmpeg 'ffmpeg -version' '' 'brew install ffmpeg'
   command -v ffmpeg >/dev/null 2>&1 || return 0
   local encoders encoder
-  encoders="$(ffmpeg -encoders 2>/dev/null || true)"
+  encoders="$(ffmpeg -encoders 2>/dev/null || true)"  # expected: no encoder list is reported as MISSING below
   for encoder in libx264 libx265; do
     case "$encoders" in
       *"$encoder"*) ;;
@@ -90,7 +90,7 @@ check_playwright() {
   printf '%s\n' "$check_output"
   case "$check_output" in OK*) ;; *) failed=1; return 0 ;; esac
   # S2: video needs Playwright's own ffmpeg, which the dry run locates without downloading
-  ffmpeg_dry_run="$(playwright-cli install-browser ffmpeg --dry-run 2>/dev/null || true)"
+  ffmpeg_dry_run="$(playwright-cli install-browser ffmpeg --dry-run 2>/dev/null || true)"  # expected: no location is reported as MISSING below
   ffmpeg_dir="$(printf '%s\n' "$ffmpeg_dry_run" | sed -n 's/^ *Install location: *//p' | head -1)"
   if [ -n "$ffmpeg_dir" ] && [ -d "$ffmpeg_dir" ]; then echo "OK playwright ffmpeg"
   else missing 'playwright ffmpeg' 'playwright-cli install-browser ffmpeg'
@@ -100,15 +100,15 @@ check_playwright() {
 check_r2() {
   local node_found cf_install='npm i -g cf@1.0.0-rc.1, then cf auth login'
   check cf 'cf --version' '' "$cf_install"
-  node_found="$(node --version 2>/dev/null || true)"
+  node_found="$(node --version 2>/dev/null || true)"  # expected: no node is reported as OLD below
   if [ -z "$node_found" ] || ! node_accepted_by_cf "$node_found"; then
     echo "OLD node ${node_found:-unknown} (need $CF_NODE_RANGE): mise use -g node@26"; failed=1
   fi
   if command -v cf >/dev/null 2>&1; then
     # S4: logged-out `cf auth whoami` exits 0 and prints {"authenticated": false, ...}
     local whoami_json authenticated
-    whoami_json="$(cf auth whoami 2>/dev/null || true)"
-    authenticated="$(printf '%s' "$whoami_json" | jq -r '.authenticated' 2>/dev/null || true)"
+    whoami_json="$(cf auth whoami 2>/dev/null || true)"  # expected: a failed whoami is reported as MISSING cf auth
+    authenticated="$(printf '%s' "$whoami_json" | jq -r '.authenticated' 2>/dev/null || true)"  # expected: bad JSON is reported as MISSING cf auth
     [ "$authenticated" = "true" ] || missing 'cf auth' 'cf auth login'
   fi
 }

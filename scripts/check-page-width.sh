@@ -18,8 +18,8 @@ server_pid=""
 scratch_dir="$(mktemp -d)"
 cd "$scratch_dir"
 cleanup() {
-  playwright-cli -s "$session" close >/dev/null 2>&1 || true  # close first: it fails from a deleted folder
-  [ -z "$server_pid" ] || kill "$server_pid" 2>/dev/null || true
+  playwright-cli -s "$session" close >/dev/null 2>&1 || true  # expected: no open session is normal; close first, it fails from a deleted folder
+  [ -z "$server_pid" ] || kill "$server_pid" 2>/dev/null || true  # expected: the server may be gone
   rm -rf "$scratch_dir"
 }
 trap cleanup EXIT

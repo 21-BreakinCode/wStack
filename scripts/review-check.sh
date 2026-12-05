@@ -97,8 +97,9 @@ case "$command_name" in
       fail "task.html has no Develop details section, build it with --active develop: $task_page"
     fi
 
-    held="$(fm_get "$task_dir/report.md" held 2>/dev/null || true)"
-    held_names="$(jq -r 'if type == "array" then join(", ") else empty end' <<<"${held:-[]}" 2>/dev/null || true)"
+    held="$(fm_get "$task_dir/report.md" held 2>/dev/null || true)"  # expected: no report.md means nothing held
+    held_names="$(jq -r 'if type == "array" then join(", ") else empty end' <<<"${held:-[]}")" \
+      || fail "held in $task_dir/report.md is not a JSON array: $held"
     [ -z "$held_names" ] || echo "held: $held_names"
 
     [ "$failures" -eq 0 ] || exit 1

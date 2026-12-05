@@ -13,6 +13,6 @@ session_id_ok "$session_id" || { echo "not a session id: $session_id" >&2; exit 
 
 ! fm_has_block_list "$spec" session_ids || { echo "session_ids in $spec must be a one-line JSON list, like session_ids: []" >&2; exit 4; }
 current="$(fm_get "$spec" session_ids)"
-updated="$(jq -c --arg id "$session_id" '. + [$id] | reduce .[] as $x ([]; if index($x) then . else . + [$x] end)' <<<"${current:-[]}" 2>/dev/null)" \
-  || { echo "session_ids in $spec is not a valid JSON list: $current" >&2; exit 4; }
+updated="$(jq -c --arg id "$session_id" '. + [$id] | reduce .[] as $x ([]; if index($x) then . else . + [$x] end)' <<<"${current:-[]}" 2>&1)" \
+  || { echo "session_ids in $spec is not a valid JSON list: $current ($updated)" >&2; exit 4; }
 fm_set "$spec" session_ids "$updated"

@@ -74,7 +74,7 @@ fi
 
 command -v python3 >/dev/null 2>&1 || fail "python3 is missing, so the stack check cannot run. Bypass with WSTACK_STACK_CHECK=skip"
 common_dir="$(git rev-parse --path-format=absolute --git-common-dir)" || fail "git rev-parse failed for the common dir"
-default_branch="$(git symbolic-ref -q --short refs/remotes/origin/HEAD || true)"
+default_branch="$(git symbolic-ref -q --short refs/remotes/origin/HEAD || true)" # expected: no origin/HEAD is normal
 default_branch="${default_branch#origin/}"
 
 miss_found=0
@@ -98,7 +98,7 @@ done
 if [ "$miss_found" -eq 0 ]; then
   exit 0
 fi
-if ( : </dev/tty ) 2>/dev/null; then
+if ( : </dev/tty ) 2>/dev/null; then # expected: no terminal is normal
   printf 'push anyway? [y/N] ' >/dev/tty
   read -r answer </dev/tty || answer=""
   case "$answer" in y|Y) exit 0 ;; esac

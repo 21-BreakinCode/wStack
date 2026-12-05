@@ -21,9 +21,9 @@ done
 shift
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/stack-evidence.sh"
 evidence_init "$stack_id"
-resolver_id="$(evidence_compose ps -q resolver 2>/dev/null)" || fail "resolver ip"
+resolver_id="$(evidence_compose ps -q resolver 2>/dev/null)" || fail "resolver ip" # expected: stderr dropped on purpose (it can quote a value), the handler names the step
 resolver_ip="$(docker inspect -f "{{(index .NetworkSettings.Networks \"$network\").IPAddress}}" "$resolver_id" \
-  2>/dev/null)" || fail "resolver ip"
+  2>/dev/null)" || fail "resolver ip" # expected: stderr dropped on purpose (it can quote a value), the handler names the step
 [ -n "$resolver_ip" ] || fail "resolver ip"
 kept_env=()
 for name in PATH HOME USER LOGNAME TMPDIR DOCKER_CONFIG DOCKER_HOST DOCKER_CONTEXT DOCKER_CERT_PATH DOCKER_TLS_VERIFY; do

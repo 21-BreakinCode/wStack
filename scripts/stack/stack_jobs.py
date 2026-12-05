@@ -89,7 +89,7 @@ def _read_request(path: str):
         raise ValueError(f"the request is larger than {MAX_REQUEST_BYTES} bytes")
     try:
         return json.loads(data.decode("utf-8"))
-    except ValueError:
+    except ValueError:  # expected: re-raised with a fixed message
         raise ValueError("the request is not JSON") from None
 
 
@@ -97,7 +97,7 @@ def _tail(path: str) -> str:
     try:
         with open(path, encoding="utf-8", errors="replace") as handle:
             lines = handle.read().splitlines(keepends=True)
-    except FileNotFoundError:
+    except FileNotFoundError:  # expected: no log file gives empty output
         return ""
     return "".join(lines[-OUTPUT_LINES:])
 
@@ -117,7 +117,7 @@ def run_job(stack_id: str, request_id: str, log_dir: str, service: str, command:
             is_timed_out = True
             subprocess.run(["docker", "rm", "-f", container], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             status_text, _ = process.communicate()
-    except BaseException:  # SIGTERM from stack-run.sh: no job container stays
+    except BaseException:  # expected: SIGTERM from stack-run.sh: no job container stays
         subprocess.run(["docker", "rm", "-f", container], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         process.kill()
         raise
@@ -158,7 +158,7 @@ def handle_request(stack_id: str, run_id: str, jobs_dir: str, log_dir: str, name
         result = run_job(stack_id, request_id, log_dir, service, command, timeout_s, env_args)
     except (ValueError, OSError) as error:
         result = {"exit_code": None, "output": f"stack.run refused: {error}"}
-    except Exception as error:  # a bad request never stops the loop
+    except Exception as error:  # expected: a bad request never stops the loop
         result = {"exit_code": None, "output": f"stack.run refused: {type(error).__name__}"}
     _write_result(os.path.join(jobs_dir, request_id + RESULT_SUFFIX), result)
     if os.path.lexists(request_path):

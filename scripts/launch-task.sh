@@ -67,15 +67,15 @@ if [ "$work_type" = code ] && [ -n "$repo_path" ]; then
   # shortcut: a ticket key is 2+ capitals, a dash, and 2+ digits, so UTF-8 is no key but ISO-8601 is; add a key list when one hits.
   ticket_key="$(awk '/^## /{in_goal=($0=="## Goal")} in_goal' "$task_dir/spec.md" \
     | grep -oE '(^|[^A-Za-z0-9])[A-Z]{2,}[A-Z0-9]*-[0-9]{2,}' | head -1 | sed 's/^[^A-Z]*//')" || ticket_key=""
-  email_user="$(git -C "$repo_path" config user.email 2>/dev/null | sed 's/@.*//')" || email_user=""
+  email_user="$(git -C "$repo_path" config user.email 2>/dev/null | sed 's/@.*//')" || email_user=""  # expected: no git email means the wstack/ branch name
   if [ -n "$ticket_key" ] && [ -n "$email_user" ]; then
     task_branch="$email_user/$ticket_key/$(slug_of "$task_id")"
   else
     task_branch="wstack/$(slug_of "$task_id")"
   fi
-  default_ref="$(git -C "$repo_path" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)" || default_ref=""
+  default_ref="$(git -C "$repo_path" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)" || default_ref=""  # expected: no origin/HEAD means no fetch and no base ref
   if [ -n "$default_ref" ]; then  # a failed fetch still leaves the last fetched origin/<default>
-    git -C "$repo_path" fetch -q origin "${default_ref#origin/}" 2>/dev/null || echo "launch-task: fetch failed, using the local $default_ref" >&2
+    git -C "$repo_path" fetch -q origin "${default_ref#origin/}" || echo "launch-task: fetch failed, using the local $default_ref" >&2
     base_ref="$default_ref"
   fi
   fm_set "$task_dir/spec.md" task_branch "$task_branch"
@@ -85,7 +85,7 @@ fi
 session_cwd="$PWD"
 if [ -n "$repo_path" ] && { [ "$work_type" = code ] || [ "$work_type" = contract ]; }; then session_cwd="$repo_path"; fi
 if [ -n "$repo_path" ] && [ "$work_type" = code ]; then  # a worktree keeps two tasks in one repository apart
-  repo_name="$(basename "$(git -C "$repo_path" rev-parse --show-toplevel 2>/dev/null || echo "$repo_path")")"
+  repo_name="$(basename "$(git -C "$repo_path" rev-parse --show-toplevel 2>/dev/null || echo "$repo_path")")"  # expected: a non-git path uses its own name
   session_cwd="$(herdr_worktree_root)/$repo_name/${task_branch//\//-}"  # herdr turns the branch slash into a dash
   if [ ! -e "$session_cwd/.git" ]; then
     mkdir -p "$(dirname "$session_cwd")"

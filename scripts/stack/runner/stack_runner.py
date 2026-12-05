@@ -115,7 +115,7 @@ def run(feature_dirs: list, stack_services: set, out_path: str, only_scenario=No
                 begin = time.monotonic()
                 try:
                     getattr(module, scenario["name"])()
-                except AssertionError as error:
+                except AssertionError as error:  # expected: a failed assertion is the fail result
                     row["result"], failure = "fail", error
                 except (Exception, SystemExit) as error:  # any other exception is an error result
                     row["result"], failure = "error", error

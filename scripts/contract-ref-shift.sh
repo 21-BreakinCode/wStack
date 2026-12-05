@@ -23,7 +23,7 @@ command -v yq >/dev/null 2>&1 || fail "yq is required but not installed"
 [ -f "$contract_file" ] || fail "no contract file: $contract_file"
 git -C "$repo_dir" rev-parse --git-dir >/dev/null 2>&1 || fail "not a git repository: $repo_dir"
 for commit in "$old_commit" "$new_commit"; do
-  git -C "$repo_dir" cat-file -e "$commit^{commit}" 2>/dev/null || fail "unknown commit: $commit"
+  git -C "$repo_dir" cat-file -e "$commit^{commit}" 2>/dev/null || fail "unknown commit: $commit"  # expected: an unknown commit is the handled outcome
 done
 contract_json="$(yq -o=json '.' "$contract_file")" || fail "contract is not valid YAML: $contract_file"
 

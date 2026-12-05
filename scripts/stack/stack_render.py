@@ -288,7 +288,7 @@ def _env_sources(plan: dict) -> dict:
         slice_dir = str((service or {}).get("slice_dir") or "")
         try:
             stack_yaml = _yaml_json(os.path.join(slice_dir, "stack.yaml")) if slice_dir else {}
-        except ValueError as error:
+        except ValueError as error:  # expected: raised as BadCall with the reason
             raise BadCall(f"{app}: {error}") from None
         if isinstance(stack_yaml, dict) and stack_yaml.get("env_source"):
             sources[app] = stack_yaml
@@ -343,7 +343,7 @@ def _json_texts(value) -> list:
     if isinstance(value, str):
         try:
             parsed = json.loads(value)
-        except ValueError:
+        except ValueError:  # expected: a string that is not JSON is a plain value
             return []
     if not isinstance(parsed, (dict, list)):
         return []
@@ -370,7 +370,7 @@ def _gcp_public_texts(value) -> set:
     if isinstance(value, str):
         try:
             value = json.loads(value)
-        except ValueError:
+        except ValueError:  # expected: a string that is not JSON is a plain value
             return set()
     children = value.values() if isinstance(value, dict) else value if isinstance(value, list) else []
     own = {value[field] for field in GCP_PUBLIC_FIELDS if isinstance(value.get(field), str)} \
@@ -557,14 +557,14 @@ def main(argv: list) -> int:
     if len(argv) == 3 and argv[0] == "prepare":
         try:
             print(prepare(argv[1], argv[2]))
-        except BadCall as error:
+        except BadCall as error:  # expected: printed to stderr, exit 2
             print(f"stack-render: {error}", file=sys.stderr)
             return 2
         return 0
     if len(argv) in (4, 5) and argv[0] == "write":
         try:
             print(write(*argv[1:]))
-        except Exception:  # an error message can quote a rendered value, so only a fixed line leaves
+        except Exception:  # expected: an error message can quote a rendered value, so only a fixed line leaves
             print("stack-render: write failed", file=sys.stderr)
             return 1
         return 0

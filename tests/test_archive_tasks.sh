@@ -53,6 +53,7 @@ vault_back="$(make_vault v4 true)"
 make_task "$vault_back" 2026-11-20-d delivered 2026-W48 zz-second.md
 rc_back=0; out_back="$(FAKE_VAULT="$vault_back" FAKE_FAIL_MATCH=zz-second FAKE_FAIL_ARCHIVE_SOURCE=1 python3 "$archive" --vault "$vault_back" --tasks-dir Tasks --week 2026-W48 2026-11-20-d 2>&1)" || rc_back=$?
 assert "failed move back exits 4 and lists the files" '[ "$rc_back" = 4 ] && grep -q "left in old folder:" <<<"$out_back" && grep -q "left in archive:" <<<"$out_back"'
+assert "failed move back names the file and the reason" 'grep -q "move back failed (spec.md: .*fake failure" <<<"$out_back"'
 assert "failed move back lists each file once on the right side" 'grep -q "Tasks/2026-11-20-d/zz-second.md" <<<"$out_back" && grep -q "_archive/2026-W48/2026-11-20-d/spec.md" <<<"$out_back"'
 
 vault_raw="$(make_vault v5 true)"

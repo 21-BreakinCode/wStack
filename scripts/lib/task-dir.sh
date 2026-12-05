@@ -20,7 +20,7 @@ task_dir_of() {  # <vault> <tasks_dir> <task_id>: print the folder (top level fi
   ( for folder in "$1/$2"/_archive/*/"$3"; do
       [ -d "$folder" ] && { printf '%s\n' "$folder"; exit 0; }
     done
-    exit 1 ) 2>/dev/null
+    exit 1 ) 2>/dev/null  # expected: zsh reports a glob with no match, which only means no archived folder
 }
 
 work_dir_of() {  # <task_folder>: print <task_folder>/work, or the folder itself for an old task with no work/

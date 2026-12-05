@@ -66,7 +66,7 @@ if [ -n "$task_id" ] || [ -n "$task_dir" ]; then
   task_args=(--task "$task_id" --task-dir "$task_dir")
   task_text=" --task $task_id --task-dir \"$task_dir\""
 fi
-tree_top="$(git -C "$tree" rev-parse --show-toplevel 2>/dev/null)" || bad_call "$tree is not in a git tree"
+tree_top="$(git -C "$tree" rev-parse --show-toplevel 2>/dev/null)" || bad_call "$tree is not in a git tree" # expected: bad_call names it
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 stack_dir="$script_dir/stack"
@@ -131,9 +131,12 @@ if [ -n "$stack_id" ]; then
   [ -n "$depth" ] || depth="$(plan_value depth)"
   if [ "$(plan_value status)" = up ]; then
     holder="$(python3 "$stack_dir/stack_compose.py" names "$stack_id" | sed -n 's/^holder=//p')"
-    holder_state="$(docker inspect -f '{{.State.Running}}' "$holder" 2>/dev/null || true)"
+    holder_state="$(docker inspect -f '{{.State.Running}}' "$holder" 2>/dev/null || true)" # expected: no holder container means not running
     # the full table from the live slices and keys.json: a slice edit changes it, as a commit changes a tree id
-    live_table_sha="$(python3 "$stack_dir/stack_table.py" sha "$stack_id" 2>/dev/null || true)"
+    live_table_sha="$(python3 "$stack_dir/stack_table.py" sha "$stack_id")" || {
+      echo "stack-build: cannot compute the table sha of stack $stack_id (see the error above), so it counts as not up to date" >&2
+      live_table_sha=""
+    }
     if [ "$holder_state" = true ] && python3 "$stack_dir/stack_report.py" stale "$stack_id" >/dev/null 2>&1 \
       && python3 "$stack_dir/stack_records.py" subs-approved "$stack_id" "$live_table_sha"; then
       add_tree_lines

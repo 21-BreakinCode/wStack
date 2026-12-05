@@ -35,7 +35,7 @@ if [ -n "$spec" ] && [ -n "$skip_lines" ]; then
     in_plan && /^- allowed skip: /{ text = substr($0, 17); if (match(text, /: +[^ ]/)) print substr(text, 1, RSTART - 1) }' "$spec")"
   while IFS= read -r allowed_text; do
     [ -n "$allowed_text" ] || continue
-    skip_lines="$(printf '%s\n' "$skip_lines" | { grep -v -F -e "$allowed_text" || true; })"
+    skip_lines="$(printf '%s\n' "$skip_lines" | { grep -v -F -e "$allowed_text" || true; })"  # expected: all lines allowed leaves no output
   done <<<"$allowed_texts"
 fi
 [ -n "$skip_lines" ] || exit 0

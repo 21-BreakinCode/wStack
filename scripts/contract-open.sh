@@ -38,11 +38,11 @@ no_contract() {
 }
 
 if [ -z "$service" ]; then
-  contract="$(bash "$script_dir/contract-path.sh" --vault "$vault" "$PWD" 2>/dev/null)" \
-    || no_contract "the current folder is not a mapped repository"
+  contract="$(bash "$script_dir/contract-path.sh" --vault "$vault" "$PWD" 2>/dev/null)" ||  # expected: not mapped is the handled outcome
+    no_contract "the current folder is not a mapped repository"
 else
   [[ "$service" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "contract-open: bad service name $service" >&2; exit 2; }
-  contract="$(find "$vault/01Project" -name "$service.contract.yaml" -not -path '*/_archive/*' 2>/dev/null | head -n 1)"
+  contract="$(find "$vault/01Project" -name "$service.contract.yaml" -not -path '*/_archive/*' 2>/dev/null | head -n 1)"  # expected: no vault folder is reported by no_contract below
 fi
 [ -n "$contract" ] && [ -f "$contract" ] || no_contract "no contract for ${service:-the current repository}"
 

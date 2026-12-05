@@ -98,7 +98,7 @@ case "$action" in
         mkdir -p "$(dirname "$archive_dir/$1")"
         mv "$contract_folder/$1" "$archive_dir/$1"
         local emptied; emptied="$(dirname "$contract_folder/$1")"
-        while [ "$emptied" != "$contract_folder" ] && rmdir "$emptied" 2>/dev/null; do emptied="$(dirname "$emptied")"; done
+        while [ "$emptied" != "$contract_folder" ] && rmdir "$emptied" 2>/dev/null; do emptied="$(dirname "$emptied")"; done  # expected: the walk ends at a folder with files
       }
       for old_name in "$contract_name" "$note_name" plan.md; do move_to_archive "$old_name"; done
       while IFS= read -r listed_rel; do move_to_archive "$listed_rel"; done < <(each_listed_doc)
@@ -165,7 +165,7 @@ case "$action" in
     rm -f "$archive_dir/.archived"
     find "$archive_dir" -depth -type d -empty -exec rmdir {} \;
     [ ! -e "$archive_dir" ] || fail "files are left in $archive_dir"
-    for empty_folder in "$contract_folder/_archive" "$contract_folder/decisions"; do rmdir "$empty_folder" 2>/dev/null || true; done
+    for empty_folder in "$contract_folder/_archive" "$contract_folder/decisions"; do rmdir "$empty_folder" 2>/dev/null || true; done  # expected: a missing or non-empty folder stays
     # No render here: a page under the real HOME would make the rehearsal diff differ.
     [ ! -f "$contract_file" ] || echo "rebuild the page: bash '$scripts/contract-render.sh' '$contract_file'" ;;
 

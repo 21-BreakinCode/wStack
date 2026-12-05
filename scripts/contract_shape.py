@@ -88,7 +88,7 @@ def shape_errors(contract) -> list:
 def main() -> int:
     try:
         contract = json.load(sys.stdin)
-    except ValueError as error:
+    except ValueError as error:  # expected: bad input is printed, exit 2
         print(f"contract_shape.py: the input is not JSON: {error}", file=sys.stderr)
         return 2
     errors = shape_errors(contract)

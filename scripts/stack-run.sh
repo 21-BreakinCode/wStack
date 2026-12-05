@@ -68,8 +68,11 @@ state_dir="$(python3 "$stack_dir/stack_state.py" state-dir "$stack_id")"
   || bad_call "the bundle folder is not empty: $bundle_dir"
 
 # Check 1 (ruling R99 for the records)
-plan_status="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("status") or "")' \
-  "$state_dir/plan.json" 2>/dev/null)" || plan_status=""
+plan_status=""
+if [ -f "$state_dir/plan.json" ]; then  # no plan.json means not up, and the rebuild line below says so
+  plan_status="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("status") or "")' \
+    "$state_dir/plan.json")" || rebuild "stack-run: plan.json of stack $stack_id cannot be read (see the error above)"
+fi
 [ "$plan_status" = up ] || rebuild "stack-run: stack $stack_id is not up"
 status=0
 lines="$(python3 "$stack_dir/stack_records.py" missing-trees "$stack_id" ${task_args[@]+"${task_args[@]}"})" \
@@ -92,8 +95,8 @@ work_dir="$(cd "$(mktemp -d)" && pwd -P)"
 jobs_dir="$work_dir/jobs" job_log_dir="$work_dir/job-logs" jobs_pid=""
 stop_jobs() {
   [ -n "$jobs_pid" ] || return 0
-  kill "$jobs_pid" 2>/dev/null || true
-  wait "$jobs_pid" 2>/dev/null || true
+  kill "$jobs_pid" 2>/dev/null || true # expected: the jobs process may be gone
+  wait "$jobs_pid" 2>/dev/null || true # expected: the jobs process may be gone
   jobs_pid=""
 }
 is_clean=no is_pass=no is_full_run=yes
@@ -105,7 +108,7 @@ remove_stamp() {
   echo "stamp removed: the last full run did not pass"
 }
 # The bundle folder stays only when both scans passed. R98 made sure it was new or empty.
-trap 'docker rm -f "$runner_name" >/dev/null 2>&1 || true; stop_jobs; rm -rf "$work_dir"
+trap 'docker rm -f "$runner_name" >/dev/null 2>&1 || true; stop_jobs; rm -rf "$work_dir" # expected: cleanup of a runner that may not exist
   [ "$is_clean" = yes ] || rm -rf "$bundle_dir"; remove_stamp' EXIT
 trap 'exit 130' INT TERM
 # Ruling R157: no fault, call line, tap line, or stack.stub entry of an earlier run carries over. Each file keeps its owner.
@@ -180,7 +183,7 @@ status=0
 evidence_run none python -I /scripts/stack/stack_redact.py scan /bundle </dev/null || status=$?
 if [ "$status" != 0 ]; then
   # the summary lines hold counts only, from the redacted report.md, so the outcome stays visible
-  grep -E '^- (Result|Scenarios|Coverage gaps):' "$bundle_dir/report.md" 2>/dev/null | sed 's/^- /stack-run: /' || true
+  grep -E '^- (Result|Scenarios|Coverage gaps):' "$bundle_dir/report.md" 2>/dev/null | sed 's/^- /stack-run: /' || true # expected: no report.md or no matching line is normal
   echo "stack-run: the scan exited $status: the bundle is deleted"
   exit 1
 fi

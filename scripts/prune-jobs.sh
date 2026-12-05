@@ -12,8 +12,9 @@ elif [ "$#" -ne 0 ]; then echo "usage: prune-jobs.sh [--now <YYYYMMDD-HHMMSS>]" 
 [[ "$now_stamp" =~ ^$time_pattern$ ]] || { echo "bad --now: $now_stamp" >&2; exit 2; }
 
 to_epoch() {  # BSD date first, GNU date as fallback
-  date -j -f %Y%m%d-%H%M%S "$1" +%s 2>/dev/null \
-    || date -d "${1:0:8} ${1:9:2}:${1:11:2}:${1:13:2}" +%s
+  date -j -f %Y%m%d-%H%M%S "$1" +%s 2>/dev/null || {  # expected: GNU date has no -j, so the fallback runs
+    date -d "${1:0:8} ${1:9:2}:${1:11:2}:${1:13:2}" +%s
+  }
 }
 now_epoch="$(to_epoch "$now_stamp")"
 day_seconds=86400
@@ -25,7 +26,7 @@ pause_link="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/handover/pause_link.py
 
 links_live_note() {  # <job folder>
   local note
-  note="$(sed -n 's/^- handover: //p' "$1/job.md" 2>/dev/null | head -n 1)"
+  note="$(sed -n 's/^- handover: //p' "$1/job.md" 2>/dev/null | head -n 1)"  # expected: no job.md means no note
   [ -n "$note" ] && python3 "$pause_link" live "$note"
 }
 

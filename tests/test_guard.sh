@@ -233,6 +233,13 @@ cmd="bash scripts/stack-confirm-tree.sh no-such-stack \"$stack_tree\""
 assert "tree approval: an unknown stack: unknown tree" '[ "$(guard_reason "$cmd")" = "unknown tree" ]'
 cmd="bash scripts/stack-confirm-tree.sh ../$stack_id/../$stack_id \"$stack_tree\""
 assert "tree approval: a stack id with a path part: unknown tree" '[ "$(guard_reason "$cmd")" = "unknown tree" ]'
+mkdir -p "$HOME/.wstack/stacks/corrupt-plan-1"; printf 'not json' > "$HOME/.wstack/stacks/corrupt-plan-1/plan.json"
+rm -f "$HOME/.wstack/errors.log"
+cmd="bash scripts/stack-confirm-tree.sh corrupt-plan-1 \"$stack_tree\""
+assert "tree approval: a corrupt plan.json: unknown tree, and errors.log names it" '[ "$(guard_reason "$cmd")" = "unknown tree" ] && grep -q "guard.sh: cannot read .*corrupt-plan-1/plan.json for a tree approval: .*" "$HOME/.wstack/errors.log"'
+rm -rf "$HOME/.wstack/stacks/corrupt-plan-1" "$HOME/.wstack/errors.log"
+assert "hook input that is not a JSON object: pass, and errors.log names it" '[ -z "$(printf "{not json" | "$BASH" "$guard")" ] && grep -q "guard.sh: hook input is not a JSON object" "$HOME/.wstack/errors.log"'
+rm -f "$HOME/.wstack/errors.log"
 cmd="bash scripts/stack-confirm-tree.sh $stack_id \"$stack_tree\""
 assert "tree approval: ask" '[ "$(decide "$cmd")" = "ask" ]'
 assert "tree approval: reason names app, branch, sha, ahead, behind, clean" '[ "$(guard_reason "$cmd")" = "$tree_reason" ]'
@@ -304,6 +311,10 @@ subs_call="bash scripts/stack-confirm-subs.sh $stack_id $subs_sha"
 assert "rule 2: ask" '[ "$(decide "$subs_call")" = "ask" ]'
 assert "rule 2: the approve line, the first 9 data rows, and the more line" '[ "$(guard_reason "$subs_call")" = "$subs_reason" ]'
 assert "rule 2: 12 data rows give 11 reason lines" '[ "$(guard_reason "$subs_call" | wc -l | tr -d " ")" = 11 ]'
+mkdir -p "$work_dir/failing-shasum"; printf '#!/bin/sh\necho "shasum broke" >&2\nexit 1\n' > "$work_dir/failing-shasum/shasum"
+chmod +x "$work_dir/failing-shasum/shasum"; rm -f "$HOME/.wstack/errors.log"
+assert "rule 2: a failed shasum: the mismatch reason, and errors.log names it" '[ "$(PATH="$work_dir/failing-shasum:$PATH" guard_reason "$subs_call")" = "$mismatch_reason" ] && grep -q "guard.sh: shasum failed on .*: shasum broke" "$HOME/.wstack/errors.log"'
+rm -f "$HOME/.wstack/errors.log"
 # R32: each spelling that rule 5 exempts asks with rule 2: one per command_prefix word, and quoted paths.
 for spelling in "X=1 stack-confirm-subs.sh" "env stack-confirm-subs.sh" "command stack-confirm-subs.sh" \
   "sudo stack-confirm-subs.sh" "nice stack-confirm-subs.sh" "time stack-confirm-subs.sh" "exec stack-confirm-subs.sh" \
@@ -669,17 +680,17 @@ done <<EOF
 bash scripts/stack-hooks.sh install $hooks_stack|wStack stack $hooks_stack: install the pre-push hook in these repositories: /w/worker-a/.git
 bash scripts/stack-hooks.sh uninstall $hooks_stack|wStack stack $hooks_stack: uninstall the pre-push hook in these repositories: /w/worker-a/.git
 /p/stack-hooks.sh uninstall|wStack every stack: uninstall the pre-push hook in these repositories: /w/client-c/.git, /w/worker-a/.git
-bash scripts/stack-hooks.sh install no-such-stack|wStack stack no-such-stack: install the pre-push hook: $cannot_list
+bash scripts/stack-hooks.sh install no-such-stack|wStack stack no-such-stack: install the pre-push hook: $cannot_list (exit 2: unknown stack id: no-such-stack)
 bash -c "stack-hooks.sh install $hooks_stack"|wStack: a stack-hooks.sh call that the guard cannot read: $cannot_list
 EOF
 check pass "bash scripts/stack-hooks.sh list install $hooks_stack"
 check pass 'bash -n scripts/stack-hooks.sh'
 PATH="$work_dir/failing-python:$PATH" run_guard Bash "bash scripts/stack-hooks.sh install $hooks_stack"
-assert "rule 3: a failed list still asks (R128)" '[ "$decision" = ask ] && [ "$reason" = "wStack stack $hooks_stack: install the pre-push hook: $cannot_list" ]'
+assert "rule 3: a failed list still asks and names the exit (R128)" '[ "$decision" = ask ] && [[ "$reason" == "wStack stack $hooks_stack: install the pre-push hook: $cannot_list (exit "* ]]'
 mkdir -p "$work_dir/slow-python"; printf '#!/bin/sh\nsleep 20\n' > "$work_dir/slow-python/python3"; chmod +x "$work_dir/slow-python/python3"
 start_ms="$(now_ms)"; PATH="$work_dir/slow-python:$PATH" run_guard Bash "bash scripts/stack-hooks.sh install $hooks_stack"
 elapsed_ms=$(( $(now_ms) - start_ms ))
-assert "rule 3: a list that hangs stops after 3 s and still asks (R128, took $elapsed_ms ms)" '[ "$decision" = ask ] && [[ "$reason" == *"$cannot_list" ]] && [ "$elapsed_ms" -lt 5000 ]'
+assert "rule 3: a list that hangs stops after 3 s and still asks (R128, took $elapsed_ms ms)" '[ "$decision" = ask ] && [[ "$reason" == *"$cannot_list (exit 124)" ]] && [ "$elapsed_ms" -lt 5000 ]'
 # Rule 4 (spec sections 14 and 15, ruling R129): a push that skips the stack check, in a stack repository, asks.
 feature_common="$(git -C "$feature_repo" rev-parse --path-format=absolute --git-common-dir)"
 jq -n --arg dir "$feature_common" '{($dir): {"worker-a-5e6f7a8b": "wstack/feature"}}' > "$HOME/.wstack/stacks/index.json"
@@ -751,6 +762,8 @@ away Bash 'gh pr merge 3'; assert "away: a judgment 61 minutes old: deny with th
 away Bash 'gh pr merge 1' "" "$feature_repo/."; assert "away: the judgment of a folder spelled another way: allow" '[ "$decision" = allow ]'
 cp "$risk_contract" "$work_dir/contract-kept"; printf 'not json' > "$risk_contract"
 away Bash 'gh pr merge 1'; assert "away: a corrupt contract: deny with the run-the-judge text, and the file stays (Review Focus 5)" '[ "$decision" = deny ] && [ "$reason" = "$no_judgment" ] && [ "$(cat "$risk_contract")" = "not json" ]'
+assert "away: a corrupt contract: errors.log names the lookup error" 'grep -q "guard.sh: risk-record.sh lookup in .*corrupt risk contract" "$HOME/.wstack/errors.log"'
+rm -f "$HOME/.wstack/errors.log"
 cp "$work_dir/contract-kept" "$risk_contract"
 away Bash 'npm test'; assert "away: a step with no risk passes" '[ "$decision" = pass ]'
 # Rules 1, 2, and 5 are the user's own yes: deny, and one consent entry in the held list.

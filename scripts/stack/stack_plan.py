@@ -25,7 +25,7 @@ def _unreadable_contracts(work_dir: str) -> list:
     try:
         with open(os.path.join(work_dir, "unreadable_contracts.txt"), encoding="utf-8") as lines:
             return sorted(line.rstrip("\n") for line in lines if line.strip())
-    except FileNotFoundError:
+    except FileNotFoundError:  # expected: no file means no unreadable contract
         return []
 
 
@@ -52,7 +52,7 @@ def _yaml_json(path: str):
     try:
         if result.returncode == 0:
             return json.loads(result.stdout or "null") or {}
-    except ValueError:
+    except ValueError:  # expected: bad JSON falls to the raise below
         pass
     raise ValueError("%s: yaml error: yq cannot parse it" % os.path.basename(path))
 
@@ -62,7 +62,7 @@ def _outside_apps(root: str, mapping: dict):
     cannot be read or an `outside:` that is not a list gives no apps here: the slice lint reports it."""
     try:
         stack_yaml = _yaml_json(os.path.join(mapping[root]["slice_dir"], "stack.yaml"))
-    except ValueError:
+    except ValueError:  # expected: the slice lint reports it
         return set(), []
     outside = stack_yaml.get("outside") if isinstance(stack_yaml, dict) else None
     if not isinstance(outside, list) or not all(isinstance(app, str) for app in outside):
@@ -87,7 +87,7 @@ def _lint_slices(services: list, mapping: dict):
         try:
             compose = _yaml_json(os.path.join(slice_dir, "compose.yml"))
             stack_yaml = _yaml_json(os.path.join(slice_dir, "stack.yaml"))
-        except ValueError as error:
+        except ValueError as error:  # expected: the error goes into the lint lines
             errors.append("%s: %s" % (app, error))
             continue
         errors += ["%s: %s" % (app, line) for line in lint(slice_dir, compose, stack_yaml, set(mapping))]
@@ -258,7 +258,8 @@ def plan_stack(org: str, root: str, root_tree: str, depth: int, work_dir: str, c
     sid = stack_id(root, entries[root]["chosen_tree"])
     try:
         old_plan = load_json(state_dir(sid) / "plan.json", {})
-    except ValueError:  # an unreadable plan is not up, so the new plan replaces it
+    except ValueError as error:  # expected: an unreadable plan is not up, so the new plan replaces it, and stderr says so
+        print("stack_plan: replaced the unreadable plan.json of stack %s: %s" % (sid, error), file=sys.stderr)
         old_plan = {}
     if isinstance(old_plan, dict) and old_plan.get("status") == "up":  # ruling R149
         raise BadCall("stack %s is up: run stack-up.sh %s --down first" % (sid, sid))
@@ -276,7 +277,7 @@ def main(argv: list) -> int:
     org, root, root_tree, depth, work_dir = argv[:5]
     try:
         code, lines = plan_stack(org, root, root_tree, int(depth), work_dir, argv[5:])
-    except BadCall as error:
+    except BadCall as error:  # expected: printed to stderr, exit 2
         print("stack-plan: %s" % error, file=sys.stderr)
         return 2
     for line in lines:

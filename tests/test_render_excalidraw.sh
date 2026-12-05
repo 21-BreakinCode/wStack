@@ -16,6 +16,8 @@ echo 'not json' > "$work_dir/bad.excalidraw"
 bad_exit=0
 bash "$render" "$work_dir/bad.excalidraw" "$work_dir/bad.svg" >/dev/null 2>&1 || bad_exit=$?
 assert "invalid JSON exits 1" '[ "$bad_exit" -eq 1 ]'
+bad_err="$(bash "$render" "$work_dir/bad.excalidraw" "$work_dir/bad.svg" 2>&1 >/dev/null || true)"
+assert "invalid JSON shows the jq reason and names the file" '[[ "$bad_err" == *"jq: parse error"* && "$bad_err" == *"not valid JSON: $work_dir/bad.excalidraw"* ]]'
 assert "no svg written on input error" '[ ! -e "$work_dir/empty.svg" ] && [ ! -e "$work_dir/bad.svg" ]'
 
 if ! command -v playwright-cli >/dev/null 2>&1; then

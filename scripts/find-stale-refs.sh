@@ -30,7 +30,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 [ -n "$repo" ] && [ -n "$base" ] || usage_error "usage: --repo <dir> --base <ref> [--old <text>]..."
-[ "$(git -C "$repo" rev-parse --is-inside-work-tree 2>/dev/null)" = "true" ] || usage_error "not a git work tree: $repo"
+[ "$(git -C "$repo" rev-parse --is-inside-work-tree 2>/dev/null)" = "true" ] || usage_error "not a git work tree: $repo"  # expected: git's message adds nothing to the one above
 git -C "$repo" rev-parse --verify --quiet "${base}^{commit}" >/dev/null || usage_error "unknown base: $base"
 
 if [ -n "$spec" ]; then
@@ -44,7 +44,7 @@ git -C "$repo" -c core.quotepath=off diff --name-status -M "$base"...HEAD |
 
 while IFS= read -r old_form; do
   [ -n "$old_form" ] || continue
-  { git -C "$repo" -c core.quotepath=off grep -n -F -e "$old_form" -- . ':(exclude)CHANGELOG.md' ':(exclude)docs/decisions.md' ':(exclude)docs/superpowers' || true; } |
+  { git -C "$repo" -c core.quotepath=off grep -n -F -e "$old_form" -- . ':(exclude)CHANGELOG.md' ':(exclude)docs/decisions.md' ':(exclude)docs/superpowers' || true; } |  # expected: no hit is normal
     OLD_FORM="$old_form" awk '{ i = index($0, ":"); j = index(substr($0, i + 1), ":"); print substr($0, 1, i + j - 1) ": " ENVIRON["OLD_FORM"] }' >>"$hits_file"
 done <"$old_forms_file"
 

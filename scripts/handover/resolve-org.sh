@@ -18,7 +18,7 @@ source "$SCRIPT_DIR/../lib/repo.sh"
 # A worktree resolves to its main checkout.
 cwd="$(main_checkout "$PWD" || echo "$PWD")"
 remote_url=""
-if remote_url_try=$(git -C "$cwd" remote get-url origin 2>/dev/null); then
+if remote_url_try=$(git -C "$cwd" remote get-url origin 2>/dev/null); then  # expected: no origin remote falls to the next phase
     remote_url="$remote_url_try"
 fi
 

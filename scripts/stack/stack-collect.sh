@@ -38,7 +38,7 @@ if [ "${WSTACK_TEST:-}" = 1 ] && [ "${WSTACK_TEST_SKIP_REDACT:-}" = 1 ]; then st
 evidence_compose stop recorder >/dev/null 2>&1 || step_failed "recorder stop"
 evidence_compose start recorder >/dev/null 2>&1 || step_failed "recorder start"
 # Docker gives a restarted container new host ports, so ports.json is written again.
-ps_json="$(evidence_compose ps --format json 2>/dev/null)" || step_failed "recorder ports"
+ps_json="$(evidence_compose ps --format json 2>/dev/null)" || step_failed "recorder ports" # expected: stderr dropped on purpose (it can quote a value), the handler names the step
 printf '%s\n' "$ps_json" | python3 "$script_dir/stack_up.py" ports "$stack_id" >/dev/null || step_failed "ports.json"
 echo "stack-collect: restarted the recorder, so it wrote the HAR"
 
@@ -69,8 +69,8 @@ evidence_compose logs --no-color resolver </dev/null 2>&1 | redact_step resolver
   || step_failed resolver.log
 python3 "$collect_py" commits "$state_dir/plan.json" | redact_step commits.json none text cat \
   || step_failed commits.json
-docker_version="$(docker version --format '{{.Server.Version}}' 2>/dev/null)" || step_failed "docker version"
-compose_version="$(docker compose version --short 2>/dev/null)" || step_failed "compose version"
+docker_version="$(docker version --format '{{.Server.Version}}' 2>/dev/null)" || step_failed "docker version" # expected: stderr dropped on purpose (it can quote a value), the handler names the step
+compose_version="$(docker compose version --short 2>/dev/null)" || step_failed "compose version" # expected: stderr dropped on purpose (it can quote a value), the handler names the step
 python3 "$collect_py" versions "$script_dir/images.json" "$docker_version" "$compose_version" \
   | redact_step versions.json none text cat || step_failed versions.json
 echo "stack-collect: wrote http.har, pubsub.jsonl, storage.json, resolver.log, commits.json, and versions.json"

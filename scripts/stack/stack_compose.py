@@ -282,7 +282,7 @@ def main(argv: list) -> int:
         return 2
     try:
         names = compose_names(argv[1])
-    except ValueError as error:
+    except ValueError as error:  # expected: printed to stderr, exit 2
         print(f"stack_compose: {error}", file=sys.stderr)
         return 2
     print("\n".join(f"{key}={value}" for key, value in names.items()))

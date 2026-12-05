@@ -41,6 +41,7 @@ bad_spec="$work_dir/bad.md"
 sed 's/^session_ids:.*/session_ids: [oops/' "$spec" >"$bad_spec"
 rc=0; bash "$script" "$bad_spec" "$first_id" 2>"$work_dir/err" || rc=$?
 assert "invalid stored JSON exits 4 and names the field" '[ "$rc" = 4 ] && grep -q "session_ids" "$work_dir/err"'
+assert "invalid stored JSON: the message carries the jq reason" 'grep -q "(jq: .*error" "$work_dir/err"'
 block_spec="$work_dir/block.md"
 sed 's/^session_ids:.*/session_ids:\n  - 0f8fad5b-d9cb-469f-a165-70867728950e/' "$spec" >"$block_spec"
 block_before="$(cat "$block_spec")"

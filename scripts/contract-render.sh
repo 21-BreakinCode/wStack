@@ -10,7 +10,7 @@ command -v yq >/dev/null 2>&1 || { echo "contract-render: yq not found" >&2; exi
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 contract_dir="$(cd "$(dirname "$contract")" && pwd)"
-app_name="$(yq -r '.app_name // ""' "$contract" 2>/dev/null)" || { echo "contract-render: cannot parse $contract" >&2; exit 2; }
+app_name="$(yq -r '.app_name // ""' "$contract")" || { echo "contract-render: cannot parse $contract" >&2; exit 2; }
 [[ "$app_name" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "contract-render: bad or missing app_name in $contract" >&2; exit 2; }
 
 note_path="$contract_dir/$app_name.md"

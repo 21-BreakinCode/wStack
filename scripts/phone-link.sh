@@ -16,7 +16,7 @@ secret_file="$HOME/.wstack/am-serve-secret"
 page="${1:-}"
 if [ -z "$page" ]; then
   # shortcut: ls -t breaks on file names with a newline; wStack page names have none.
-  page="$(ls -t "$HOME"/.wstack/pages/*/*.html 2>/dev/null | head -n 1 || true)"
+  page="$(ls -t "$HOME"/.wstack/pages/*/*.html 2>/dev/null | head -n 1 || true)"  # expected: no page is reported on the next line
   [ -n "$page" ] || fail "no page found under $HOME/.wstack/pages/*/"
 fi
 case "$page" in *.html) ;; *) fail "not an HTML page: $page" ;; esac

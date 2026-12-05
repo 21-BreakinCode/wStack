@@ -283,7 +283,7 @@ def _deny_list(plan: dict, slices: dict) -> list:
     try:
         with open(path, encoding="utf-8") as lines:
             return [line.strip() for line in lines if line.strip() and not line.strip().startswith("#")]
-    except FileNotFoundError:
+    except FileNotFoundError:  # expected: no deny file means no denied hosts
         return []
 
 
@@ -356,7 +356,7 @@ def main(argv: list) -> int:
         with os.fdopen(descriptor, "wb") as handle:
             handle.write(text.encode("utf-8"))
         os.replace(temp_path, path)
-    except BaseException:
+    except BaseException:  # expected: cleanup, then it re-raises
         os.unlink(temp_path)
         raise
     print(f"{digest} {path}")

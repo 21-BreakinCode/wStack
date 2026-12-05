@@ -15,7 +15,7 @@ first_source="$(head -1 "$error_log" | awk '{print $2}')"
 error_count="$(wc -l < "$error_log" | tr -d ' ')"
 home_pattern="$(printf '%s' "$HOME" | sed 's/[][\.*^$/]/\\&/g')"
 dashed_home_pattern="$(printf '%s' "${HOME//\//-}" | sed 's/[][\.*^$/]/\\&/g')"  # a Claude scratchpad path holds the home folder with - for /
-os_version="$(sw_vers -productVersion 2>/dev/null || uname -r)"  # sw_vers exists only on macOS: uname is the fallback
+os_version="$(sw_vers -productVersion 2>/dev/null || uname -r)"  # expected: sw_vers exists only on macOS, uname is the fallback
 
 printf 'title: harness error: %s (%s lines in errors.log)\n\n' "${first_source%:}" "$error_count"
 cat <<EOF

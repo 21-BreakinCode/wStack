@@ -46,7 +46,7 @@ gh_dir="${WSTACK_EVIDENCE_ROOT:-/tmp/wstack-evidence}/$task_id/gh"
 if [ -d "$gh_dir" ]; then  # each run deletes gh/, so an input inside it would be lost
   gh_dir_real="$(cd "$gh_dir" && pwd -P)"
   for evidence_file in "$@"; do
-    case "$(cd "$(dirname "$evidence_file")" 2>/dev/null && pwd -P)/" in
+    case "$(cd "$(dirname "$evidence_file")" 2>/dev/null && pwd -P)/" in  # expected: a missing input folder is reported by the copy step
       "$gh_dir_real"/*) echo "pr-attach: input is inside the gh/ folder, which each run deletes: $evidence_file. Pass the top-level evidence files." >&2; exit 1 ;;
     esac
   done
@@ -55,7 +55,7 @@ fi
 source "$script_dir/lib/modes.sh"
 if quiet_on; then
   bash "$script_dir/risk-record.sh" --source quiet --cwd "$PWD" --command "pr-attach.sh --task-id $task_id --title $title" \
-    --category "pull request" --reason "quiet mode holds the pull request" --task "$task_id" >/dev/null || true
+    --category "pull request" --reason "quiet mode holds the pull request" --task "$task_id" >/dev/null || true  # expected: risk-record prints its own error, and the hold still applies
   echo "held: quiet mode"
   exit 4
 fi
@@ -108,7 +108,7 @@ trap 'rm -f "$error_file"' EXIT
 status=0
 output="$(gh pr create "${create_args[@]}" 2>"$error_file")" || status=$?
 echo "$output"
-pr_url="$(printf '%s\n' "$output" | grep -Eo 'https?://[^ ]+' | tail -n 1 || true)"
+pr_url="$(printf '%s\n' "$output" | grep -Eo 'https?://[^ ]+' | tail -n 1 || true)"  # expected: no URL is handled on the next line
 if [ "$status" -ne 0 ] && [ -z "$pr_url" ]; then
   echo "pull request not created: $(cat "$error_file")" >&2
   exit 3

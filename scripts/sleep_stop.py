@@ -72,7 +72,7 @@ def log_error(message: str) -> None:
         log_dir.mkdir(parents=True, exist_ok=True)
         with open(log_dir / "errors.log", "a", encoding="utf-8") as log:
             log.write(f"{stamp} {' '.join(message.splitlines())}\n")
-    except OSError as error:  # the hook fails open: the stderr lines carry the error when the log cannot
+    except OSError as error:  # fail open: logging must not block; the stderr lines carry the error when the log cannot
         print(f"sleep_stop.py: cannot write {log_dir / 'errors.log'}: {error}", file=sys.stderr)
 
 

@@ -98,7 +98,7 @@ def remove_empty_folders(root):
     for folder, _, _ in os.walk(root, topdown=False):
         try:
             os.rmdir(folder)
-        except OSError:
+        except OSError:  # expected: a folder with files stays
             pass
 
 
@@ -150,7 +150,7 @@ def archive_task(vault, tasks_dir, week, task_id):
                 failure = "%s: %s" % (name, move_error)
                 break
             moved.append((kind, name))
-    except BaseException as abort:  # a kill, an interrupt, or an unexpected error: move back, report, stop the run
+    except BaseException as abort:  # expected: a kill, an interrupt, or an unexpected error: move back, report, stop the run
         inside_moves = False
         what = str(abort) if isinstance(abort, Stopped) else "an unexpected error, %s: %s" % (type(abort).__name__, abort)
         failure = stop_reason = "stopped by %s during the moves" % what
@@ -165,13 +165,13 @@ def archive_task(vault, tasks_dir, week, task_id):
     for kind, name in reversed(moved):
         try:
             move_entry(kind, vault, "/".join([dest_rel, name]), "/".join([tasks_dir, task_id, name]))
-        except Exception:
-            return split_report(vault, task_id, "move back failed", task_folder, dest_folder), True
+        except Exception as move_back_error:
+            return split_report(vault, task_id, "move back failed (%s: %s)" % (name, move_back_error), task_folder, dest_folder), True
     remove_empty_folders(dest_folder)
     for empty_parent in (os.path.dirname(dest_folder), os.path.join(vault, tasks_dir, "_archive")):  # the week folder, then _archive
         try:
             os.rmdir(empty_parent)
-        except OSError:
+        except OSError:  # expected: a folder with files stays
             pass
     if os.path.exists(dest_folder):
         return split_report(vault, task_id, "archive folder not empty after the move back", task_folder, dest_folder), True

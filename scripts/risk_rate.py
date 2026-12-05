@@ -81,7 +81,7 @@ def main(argv: list) -> int:
         paths = [path for path in sys.stdin.buffer.read().decode("utf-8", "replace").split("\0") if path]
     try:
         items = risk_items(argv[0], patch_file)
-    except ValueError as error:
+    except ValueError as error:  # expected: bad input is printed, exit 2
         print(f"risk_rate.py: {error}", file=sys.stderr)
         return 2
     print("\n".join(rate(items, paths)))

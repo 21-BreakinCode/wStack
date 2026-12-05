@@ -20,13 +20,13 @@ settings_clock() {
 
 main_worktree() {  # <dir>: the folder of the main worktree of the repository of dir. Fails outside a repository.
   local main_top
-  main_top="$(git -c core.fsmonitor=false -C "$1" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')"
+  main_top="$(git -c core.fsmonitor=false -C "$1" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')"  # expected: outside a repository the next line fails, as documented
   [ -n "$main_top" ] && printf '%s\n' "$main_top"
 }
 
 settings_file() {  # [dir]: the wStack.yaml of the worktree of dir, else of its main worktree. Fails when none.
   local dir="${1:-$PWD}" top main_top
-  top="$(git -c core.fsmonitor=false -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || top="$dir"
+  top="$(git -c core.fsmonitor=false -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || top="$dir"  # expected: outside a repository, look in dir itself
   if [ -f "$top/wStack.yaml" ]; then printf '%s\n' "$top/wStack.yaml"; return 0; fi
   main_top="$(main_worktree "$dir")" || return 1
   [ -f "$main_top/wStack.yaml" ] || return 1

@@ -52,15 +52,15 @@ while IFS= read -r ref; do
     clone="$(clone_for "$slug")"
     if [ -z "$clone" ]; then echo "unchecked: $ref: no local clone of $slug"; unchecked=$((unchecked + 1)); continue; fi
   fi
-  if ! git -C "$clone" cat-file -e "$commit^{commit}" 2>/dev/null; then
+  if ! git -C "$clone" cat-file -e "$commit^{commit}" 2>/dev/null; then  # expected: a missing commit is reported below
     if [ -n "$slug" ]; then echo "unchecked: $ref: commit $commit is not in $clone"; unchecked=$((unchecked + 1))
     else echo "bad: $ref: commit $commit is not in $clone"; bad=$((bad + 1)); fi
     continue
   fi
-  if ! git -C "$clone" cat-file -e "$commit:$path" 2>/dev/null; then
+  if ! git -C "$clone" cat-file -e "$commit:$path" 2>/dev/null; then  # expected: a missing file is reported below
     echo "bad: $ref: no file $path at $commit"; bad=$((bad + 1)); continue
   fi
-  line_count="$(git -C "$clone" show "$commit:$path" 2>/dev/null | awk 'END { print NR }')"
+  line_count="$(git -C "$clone" show "$commit:$path" | awk 'END { print NR }')"
   past_end=""
   for part in ${lines//,/ }; do
     first="${part%-*}"; last="${part#*-}"

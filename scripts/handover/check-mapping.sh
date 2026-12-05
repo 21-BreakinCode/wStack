@@ -62,7 +62,7 @@ while IFS='|' read -r app_name repo_path lifeos_subpath <&3; do
 
     if [ ! -d "$repo" ]; then
         repo_state=missing
-    elif ! repo_root="$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null)"; then
+    elif ! repo_root="$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null)"; then  # expected: not a git folder is the state "not git"
         repo_state="not git"
     else
         repo_state=ok

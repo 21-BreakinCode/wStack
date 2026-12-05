@@ -92,7 +92,7 @@ def _swap_file(file_path: str, data_key: str, path: str, value):
         content = handle.read()
     try:
         parsed = (json.loads(content), True)
-    except ValueError:
+    except ValueError:  # expected: not JSON, so yq reads it as YAML
         read = subprocess.run(["yq", "-o=json", file_path], capture_output=True)
         parsed = (json.loads(read.stdout or b"null"), False) if read.returncode == 0 else None
     matches = [segments for segments in _leaf_segments(parsed[0]) if _joined(segments) == path] if parsed else []
@@ -187,7 +187,7 @@ def _apply(render_dir: str, swaps_path: str) -> int:
     try:
         swaps = load_json(swaps_path, None)
         errors = apply_swaps(render_dir, swaps)
-    except Exception:  # a traceback can quote a rendered value, so only a fixed line leaves
+    except Exception:  # expected: a traceback can quote a rendered value, so only a fixed line leaves
         print("stack-swap: apply failed")
         return 1
     if errors:

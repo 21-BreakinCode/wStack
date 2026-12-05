@@ -80,7 +80,8 @@ cp "$legacy_contract" "$work_dir/legacy-d.contract.good"
 printf 'app_name: [unclosed\n' > "$legacy_contract"
 run_plan --vault "$vault" --tree "$root_tree"
 assert "broken contract outside the stack still exits 0" '[ "$status" = 0 ] && [ "$out" = "$expected_id" ]'
-assert "broken contract outside the stack goes to stderr" '[ "$err" = "stack-plan: cannot read contract $legacy_contract" ]'
+assert "broken contract outside the stack goes to stderr" '[[ "$err" == "stack-plan: cannot read contract $legacy_contract: "?* ]]'
+assert "broken contract outside the stack stderr names the yq reason" '[[ "$err" == *yaml* ]]'
 assert "plan.json lists the unreadable contract" '[ "$(pj "p[\"unreadable_contracts\"]")" = "[\"$legacy_contract\"]" ]'
 cp "$work_dir/legacy-d.contract.good" "$legacy_contract"
 root_contract="$slices/example-service/example-service.contract.yaml"
@@ -88,7 +89,8 @@ cp "$root_contract" "$work_dir/root.contract.good"
 printf 'app_name: [unclosed\n' > "$root_contract"
 run_plan --vault "$vault" --tree "$root_tree"
 assert "broken root contract exits 1" '[ "$status" = 1 ]'
-assert "broken root contract prints the line on stdout" '[ "$out" = "stack-plan: cannot read contract $root_contract" ]'
+assert "broken root contract prints the line on stdout" '[[ "$out" == "stack-plan: cannot read contract $root_contract: "?* ]]'
+assert "broken root contract stdout names the yq reason" '[[ "$out" == *yaml* ]]'
 cp "$work_dir/root.contract.good" "$root_contract"
 
 run_plan --tree "$root_tree"

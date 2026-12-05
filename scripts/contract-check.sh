@@ -101,7 +101,7 @@ mark_section_index_stale() {  # <index>
 }
 
 diff_from="$verified_commit"
-if ! git -C "$repo_dir" merge-base --is-ancestor "$verified_commit" "$base_ref" 2>/dev/null; then
+if ! git -C "$repo_dir" merge-base --is-ancestor "$verified_commit" "$base_ref" 2>/dev/null; then  # expected: not an ancestor is the stale outcome
   behind="$(git -C "$repo_dir" rev-list --count "$base_ref")"
   if [ "$coverage_mode" = 0 ]; then
     is_stale=1
@@ -157,8 +157,8 @@ while IFS=$'\t' read -r app_name mapped_commit; do
   [ -n "$subpath" ] || continue
   dependency_stem="$org_dir/$subpath/$app_name"
   if [ -f "$dependency_stem.contract.yaml" ]; then
-    # An unreadable dependency contract leaves current_commit empty, so the dependency reads stale.
-    current_commit="$(yq '.verified_commit // ""' "$dependency_stem.contract.yaml" 2>/dev/null)" || current_commit=""
+    # An unreadable dependency contract prints the yq error and leaves current_commit empty, so the dependency reads stale.
+    current_commit="$(yq '.verified_commit // ""' "$dependency_stem.contract.yaml")" || current_commit=""
   elif [ -f "$dependency_stem.md" ]; then
     current_commit="$(fm_get "$dependency_stem.md" verified_commit)"
   else

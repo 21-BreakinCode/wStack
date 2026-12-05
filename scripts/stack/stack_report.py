@@ -332,7 +332,7 @@ def write_report(stack_id: str, bundle_dir: str, results_path: str, out_dir: str
     try:  # stack-build.sh writes it (ruling R155)
         with open(os.path.join(str(state_dir(stack_id)), "no-hook.txt"), encoding="utf-8") as handle:
             no_hooks = [line.rstrip("\n") for line in handle if line.strip()]
-    except FileNotFoundError:
+    except FileNotFoundError:  # expected: no no-hook.txt means no repository without a hook
         no_hooks = []
     real_edges = sum(1 for edge in edges if edge.get("class") == "real")
     text = report_md(results, gaps, render_md(rows), drift_of(plan), commits, LIMITS, stub_edges, outside_edges,

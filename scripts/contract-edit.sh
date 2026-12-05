@@ -47,7 +47,7 @@ commit_staged() {  # <contract_file>
   render_error="$(bash "$plugin_root/scripts/contract-render.sh" "$1" 2>&1 >/dev/null)" \
     || echo "contract-edit.sh: warning: render failed: $render_error" >&2
 }
-split_names() { tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$' || true; }
+split_names() { tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$' || true; }  # expected: no names is normal
 
 subcommand="${1:-}"; [ -n "$subcommand" ] || usage
 shift
@@ -57,11 +57,11 @@ case "$subcommand" in
     lock_dir="${1:?usage: contract-edit.sh lock <contract_file>}.lock"
     [ -d "$(dirname "$lock_dir")" ] || fail "folder missing: $(dirname "$lock_dir")"
     for ((try = 1; try <= lock_tries; try++)); do
-      mkdir "$lock_dir" 2>/dev/null && exit 0
+      mkdir "$lock_dir" 2>/dev/null && exit 0  # expected: a held lock is retried
       # Same rule as risk_contract.py: a lock older than 30 s is stale. Rename first so two breakers cannot remove a fresh lock.
-      lock_mtime="$(stat -f %m "$lock_dir" 2>/dev/null || stat -c %Y "$lock_dir" 2>/dev/null || date +%s)"
-      if [ $(($(date +%s) - lock_mtime)) -gt 30 ] && mv "$lock_dir" "$lock_dir.stale-$$" 2>/dev/null; then
-        rmdir "$lock_dir.stale-$$" 2>/dev/null || true
+      lock_mtime="$(stat -f %m "$lock_dir" 2>/dev/null || stat -c %Y "$lock_dir" 2>/dev/null || date +%s)"  # expected: BSD stat, then GNU stat, then now
+      if [ $(($(date +%s) - lock_mtime)) -gt 30 ] && mv "$lock_dir" "$lock_dir.stale-$$" 2>/dev/null; then  # expected: another breaker won the rename
+        rmdir "$lock_dir.stale-$$" 2>/dev/null || true  # expected: the folder may be gone
         continue
       fi
       [ "$try" -eq "$lock_tries" ] || sleep 1
@@ -94,20 +94,20 @@ case "$subcommand" in
     done
     require_file "$target_file"
     [ -s "$patch_file" ] || fail "patch is empty or missing: $patch_file"
-    patch_json="$(yq -p yaml -o json '.' "$patch_file" 2>/dev/null)" || fail "cannot read the patch YAML: $patch_file"
+    patch_json="$(yq -p yaml -o json '.' "$patch_file")" || fail "cannot read the patch YAML: $patch_file"
     jq -e 'type == "object" and ((.sections // {}) | type == "object")
       and ((.remove_planned // []) | type == "array" and all(type == "string"))' >/dev/null <<<"$patch_json" \
       || fail "a patch holds a sections: map and/or a diagrams: map, plus an optional remove_planned: list of ids: $patch_file"
     jq -e '(has("diagrams") | not) or (.diagrams | type == "object" or type == "null")' >/dev/null <<<"$patch_json" \
       || fail "diagrams in the patch must be a map: $patch_file"
-    contract_keys="$(yq -p yaml -o json '.sections | keys' "$target_file" 2>/dev/null)" || fail "cannot read the sections of $target_file"
+    contract_keys="$(yq -p yaml -o json '.sections | keys' "$target_file")" || fail "cannot read the sections of $target_file"
     unknown_keys="$(jq -r --argjson contract_keys "$contract_keys" \
       '(.sections // {}) | keys_unsorted[] | select(. as $key | ($contract_keys + $optional_keys) | index($key) | not)' \
       --argjson optional_keys "$optional_section_keys" <<<"$patch_json")"
     [ -z "$unknown_keys" ] || fail "the contract has no section named: $(printf '%s' "$unknown_keys" | paste -sd, -)"
     patch_keys="$(jq -r '(.sections // {}) | keys_unsorted[]' <<<"$patch_json")"
     if [ -n "$wanted_sections" ]; then
-      apply_keys="$(printf '%s' "$wanted_sections" | grep -v '^$' || true)"
+      apply_keys="$(printf '%s' "$wanted_sections" | grep -v '^$' || true)"  # expected: no section is normal
       while IFS= read -r section_key; do
         # An optional section that the snapshot lacks is undone by its removal.
         printf '%s\n' "$patch_keys" | grep -qxF "$section_key" || jq -e --arg key "$section_key" 'index($key)' \
@@ -123,7 +123,7 @@ case "$subcommand" in
     elif [ -n "$wanted_sections$restore_ids" ]; then apply_diagrams=0
     elif [ "$patch_has_diagrams" = true ]; then apply_diagrams=1
     else apply_diagrams=0; fi
-    restore_ids="$(printf '%s' "$restore_ids" | grep -v '^$' || true)"
+    restore_ids="$(printf '%s' "$restore_ids" | grep -v '^$' || true)"  # expected: no id is normal
     while IFS= read -r plan_id; do
       [ -z "$plan_id" ] || [ "$(plan_item_count "$patch_file" "$plan_id")" -gt 0 ] || fail "the patch has no plan item: $plan_id"
     done <<<"$restore_ids"

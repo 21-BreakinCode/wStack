@@ -37,13 +37,19 @@ if ! command -v jq >/dev/null 2>&1; then
 fi
 scripts_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$scripts_dir/lib/modes.sh"
+source "$scripts_dir/lib/error_log.sh"
 
 input="$(cat)"
-tool_name="$(printf '%s' "$input" | jq -r '.tool_name // ""' 2>/dev/null || true)"
-command_text="$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null || true)"
-cwd="$(printf '%s' "$input" | jq -r '.cwd // "."' 2>/dev/null || echo .)"
+if ! input_error="$(printf '%s' "$input" | jq -e 'type == "object"' 2>&1 >/dev/null)"; then  # fail open: no tool to judge
+  input_error="guard.sh: hook input is not a JSON object, so the step went through unchecked: ${input_error:-$(printf '%s' "$input" | head -c 200)}"
+  wstack_log_error "$input_error" || echo "$input_error (cannot write ~/.wstack/errors.log)" >&2  # logging must not block
+  exit 0
+fi
+tool_name="$(printf '%s' "$input" | jq -r '.tool_name // ""' 2>/dev/null || true)"  # expected: the object check above passed; an odd field shape reads as empty
+command_text="$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null || true)"  # expected: as above
+cwd="$(printf '%s' "$input" | jq -r '.cwd // "."' 2>/dev/null || echo .)"  # expected: as above
 settings_dir="$cwd"  # away_on and quiet_on read the wStack.yaml of the step's project
-agent_type="$(printf '%s' "$input" | jq -r '.agent_type // ""' 2>/dev/null || true)"  # set only inside a subagent
+agent_type="$(printf '%s' "$input" | jq -r '.agent_type // ""' 2>/dev/null || true)"  # expected: as above; set only inside a subagent
 set -f  # word splitting below must not glob
 records_reason="wStack: approval records change only through the approval scripts"
 mode_files_reason="wStack: mode files change only through wstack-mode.sh and risk-record.sh"
@@ -62,11 +68,10 @@ hold_for_consent() {  # <command> <category> <reason>
 # Sleep enforcement: in a session with an open wStack task and away or sleep on, Claude does not ask the user.
 # status decides it ("enforce: on"), so the band shows the same state. It is off with the kill switch.
 if [ "$tool_name" = "AskUserQuestion" ]; then
-  session_id="$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null || true)"
+  session_id="$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null || true)"  # expected: the input is a JSON object (checked above)
   # Fail open: a sleep check that cannot run lets the ask through, but it logs why, so the band shows it.
   if ! mode_status="$({ cd "$cwd" && CLAUDE_CODE_SESSION_ID="${session_id:-${CLAUDE_CODE_SESSION_ID:-}}" \
       bash "$scripts_dir/wstack-mode.sh" status; } 2>&1)"; then
-    source "$scripts_dir/lib/error_log.sh"
     reason="guard.sh: sleep check failed in $cwd: $(printf '%s' "$mode_status" | tail -1)"
     wstack_log_error "$reason" || echo "$reason (cannot write ~/.wstack/errors.log)" >&2  # logging must not block the ask
     exit 0
@@ -83,7 +88,7 @@ fi
 
 # Rule 7: a Write or Edit of a mode file. Rule 5 (spec sections 5 and 15): a Write or Edit into an approval record folder.
 if [ "$tool_name" = "Write" ] || [ "$tool_name" = "Edit" ]; then
-  file_path="$(printf '%s' "$input" | jq -r '.tool_input.file_path // ""' 2>/dev/null || true)"
+  file_path="$(printf '%s' "$input" | jq -r '.tool_input.file_path // ""' 2>/dev/null || true)"  # expected: the input is a JSON object (checked above)
   case "$file_path" in
     "~"|"~/"*) file_path="$HOME${file_path#\~}" ;;
     /*) ;;
@@ -127,7 +132,7 @@ deploy_commands=("npm publish" "gh release create" "docker push" "terraform appl
   "helm upgrade" "vercel --prod" "vercel deploy --prod" "pnpm publish" "yarn publish" "yarn npm publish" "cargo publish" \
   "fly deploy" "firebase deploy" "wrangler deploy" "cf workers deploy")
 
-default_branch="$(safe_git -C "$cwd" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
+default_branch="$(safe_git -C "$cwd" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"  # expected: no origin/HEAD falls back to main and master below
 default_branch="${default_branch#origin/}"
 if [ -n "$default_branch" ]; then default_branches=("$default_branch"); else default_branches=(main master); fi
 
@@ -164,7 +169,7 @@ push_is_risky() {  # <words...>, starting at the word "git"
   [ "$seen_push" = 1 ] || return 1
   if [ "$positional" -le 1 ] || [ "$refspec_is_current" = 1 ]; then  # no refspec, HEAD, or @: pushes the current branch
     case "$repo_dir" in /*) ;; *) repo_dir="$cwd/$repo_dir" ;; esac
-    current="$(safe_git -C "$repo_dir" symbolic-ref --short HEAD 2>/dev/null || true)"
+    current="$(safe_git -C "$repo_dir" symbolic-ref --short HEAD 2>/dev/null || true)"  # expected: a detached HEAD or no repository is no default branch
     for bare in "${default_branches[@]}"; do
       [ "$current" = "$bare" ] && return 0
       [ "$switches_to_default" = 1 ] && return 0  # an earlier segment switched to the default branch
@@ -266,7 +271,7 @@ tree_approval_reason() {  # <segment>
   local word stack_id="" tree="" task_id="" seen_script=0 next="" plan app branch sha default counts status_lines state reason_text
   local -a words=()
   # xargs splits the words with their shell quotes, without running them.
-  while IFS= read -r word; do words+=("$word"); done < <(printf '%s\n' "$1" | xargs printf '%s\n' 2>/dev/null || true)
+  while IFS= read -r word; do words+=("$word"); done < <(printf '%s\n' "$1" | xargs printf '%s\n' 2>/dev/null || true)  # expected: quotes xargs cannot read give no words, and the reason below says it cannot read the call
   for word in ${words[@]+"${words[@]}"}; do
     if [ "$seen_script" = 0 ]; then [ "${word##*/}" = "stack-confirm-tree.sh" ] && seen_script=1; continue; fi
     case "$next" in task) task_id="$word"; next=""; continue ;; skip) next=""; continue ;; esac
@@ -279,17 +284,20 @@ tree_approval_reason() {  # <segment>
   plan="$HOME/.wstack/stacks/$stack_id/plan.json"
   # The stack id pattern below is stack_state.STACK_ID.
   [[ "$stack_id" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] && [ -n "$tree" ] && [ -f "$plan" ] || { echo "unknown tree"; return 0; }
-  app="$(jq -r --arg tree "$tree" '[(.services // {} | to_entries[] | select(.value.chosen_tree == $tree) | .key),
-    (.env_repo // {} | select(.chosen_tree == $tree) | .app)] | .[0] // empty' "$plan" 2>/dev/null || true)"
+  if ! app="$(jq -r --arg tree "$tree" '[(.services // {} | to_entries[] | select(.value.chosen_tree == $tree) | .key),
+    (.env_repo // {} | select(.chosen_tree == $tree) | .app)] | .[0] // empty' "$plan" 2>&1)"; then  # fail open: the ask still shows "unknown tree"
+    wstack_log_error "guard.sh: cannot read $plan for a tree approval: $app" || echo "guard.sh: cannot read $plan: $app" >&2  # logging must not block
+    app=""
+  fi
   [ -n "$app" ] || { echo "unknown tree"; return 0; }  # git runs only on a tree that plan.json names
-  sha="$(safe_git -C "$tree" rev-parse --short HEAD 2>/dev/null || true)"
+  sha="$(safe_git -C "$tree" rev-parse --short HEAD 2>/dev/null || true)"  # expected: a tree that is not a repository shows as "unknown tree" next
   [ -n "$sha" ] || { echo "unknown tree"; return 0; }
-  branch="$(safe_git -C "$tree" symbolic-ref --short -q HEAD 2>/dev/null || echo "(detached)")"
-  default="$(safe_git -C "$tree" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
+  branch="$(safe_git -C "$tree" symbolic-ref --short -q HEAD 2>/dev/null || echo "(detached)")"  # expected: a detached HEAD
+  default="$(safe_git -C "$tree" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"  # expected: no origin/HEAD shows as "origin/?"
   default="${default#origin/}"
-  counts="$(safe_git -C "$tree" rev-list --left-right --count "origin/$default...HEAD" 2>/dev/null || echo "? ?")"
+  counts="$(safe_git -C "$tree" rev-list --left-right --count "origin/$default...HEAD" 2>/dev/null || echo "? ?")"  # expected: no origin branch shows as "? ahead / ? behind"
   state=dirty  # also when git status fails
-  if status_lines="$(safe_git --no-optional-locks -C "$tree" status --porcelain 2>/dev/null)" && [ -z "$status_lines" ]; then state=clean; fi
+  if status_lines="$(safe_git --no-optional-locks -C "$tree" status --porcelain 2>/dev/null)" && [ -z "$status_lines" ]; then state=clean; fi  # expected: a failed status shows as dirty
   reason_text="wStack stack $stack_id: approve tree $tree of $app: branch $branch, sha $sha, ${counts##*[[:space:]]} ahead / ${counts%%[[:space:]]*} behind origin/${default:-?}, $state"
   [ -z "$task_id" ] || reason_text+=$'\n'"task-scoped for task $task_id: covers later fast-forward commits on $branch until the task ends"
   printf '%s\n' "$reason_text"
@@ -300,7 +308,7 @@ subs_approval_reason() {  # <segment>
   local word stack_id sha table_file table_text digest line rows=0 seen_script=0
   local -a words=() args=()
   local mismatch="wStack: table file does not match the hash"
-  while IFS= read -r word; do words+=("$word"); done < <(printf '%s\n' "$1" | xargs printf '%s\n' 2>/dev/null || true)
+  while IFS= read -r word; do words+=("$word"); done < <(printf '%s\n' "$1" | xargs printf '%s\n' 2>/dev/null || true)  # expected: quotes xargs cannot read give no words, and the reason below says it cannot read the call
   for word in ${words[@]+"${words[@]}"}; do
     if [ "$seen_script" = 1 ]; then args+=("$word"); elif [ "${word##*/}" = "stack-confirm-subs.sh" ]; then seen_script=1; fi
   done
@@ -318,7 +326,10 @@ subs_approval_reason() {  # <segment>
   # One read for the hash and the rows. The x keeps the trailing new lines that $( ) drops.
   table_text="$(cat "$table_file" && printf x)" || { echo "$mismatch"; return 0; }
   table_text="${table_text%x}"
-  digest="$(printf '%s' "$table_text" | shasum -a 256 2>/dev/null || true)"
+  if ! digest="$(printf '%s' "$table_text" | shasum -a 256 2>&1)"; then  # fail open: the ask still shows the mismatch
+    wstack_log_error "guard.sh: shasum failed on $table_file: $digest" || echo "guard.sh: shasum failed: $digest" >&2  # logging must not block
+    digest=""
+  fi
   [ "$digest" = "$sha  -" ] || { echo "$mismatch"; return 0; }
   printf '%s\n' "wStack stack $stack_id: approve these substitutions ($sha), full table: $table_file"
   # The prompt shows 9 lines (spike S-h). Rows 1 and 2 are the header and the separator.
@@ -334,7 +345,7 @@ subs_approval_reason() {  # <segment>
 stack_hooks_reason() {  # <segment>: prints the reason, or nothing for a call that changes no hook
   local word action="" stack_id="" seen_script=0 scope listed
   local -a words=()
-  while IFS= read -r word; do words+=("$word"); done < <(printf '%s\n' "$1" | xargs printf '%s\n' 2>/dev/null || true)
+  while IFS= read -r word; do words+=("$word"); done < <(printf '%s\n' "$1" | xargs printf '%s\n' 2>/dev/null || true)  # expected: quotes xargs cannot read give no words, and the reason below says it cannot read the call
   for word in ${words[@]+"${words[@]}"}; do
     if [ "$seen_script" = 0 ]; then [ "${word##*/}" = "stack-hooks.sh" ] && seen_script=1; continue; fi
     if [ -z "$action" ]; then action="$word"; else stack_id="$word"; break; fi
@@ -347,14 +358,20 @@ stack_hooks_reason() {  # <segment>: prints the reason, or nothing for a call th
   esac
   scope="stack $stack_id"; [ -n "$stack_id" ] || scope="every stack"
   # The guard's own copy of the script, in its own process group, stopped after 3 s with everything it started.
-  if listed="$(perl -e 'my $pid = fork; defined $pid or exit 1; if (!$pid) { setpgrp(0, 0); exec @ARGV or exit 127 }
+  local list_error_file list_status=0
+  list_error_file="$(mktemp "${TMPDIR:-/tmp}/wstack-guard.XXXXXX")"
+  listed="$(perl -e 'my $pid = fork; defined $pid or exit 1; if (!$pid) { setpgrp(0, 0); exec @ARGV or exit 127 }
       $SIG{ALRM} = sub { kill "KILL", -$pid; exit 124 }; alarm 3; waitpid($pid, 0); exit($? & 127 ? 1 : $? >> 8)' \
-      -- bash "$scripts_dir/stack-hooks.sh" list "$action" ${stack_id:+"$stack_id"} 2>/dev/null)"; then
+      -- bash "$scripts_dir/stack-hooks.sh" list "$action" ${stack_id:+"$stack_id"} 2>"$list_error_file")" || list_status=$?
+  if [ "$list_status" = 0 ]; then
     listed="${listed//$'\n'/, }"
     echo "wStack $scope: $action the pre-push hook in these repositories: ${listed:-none}"
   else
-    echo "wStack $scope: $action the pre-push hook: the repositories could not be listed"
+    local list_error
+    list_error="$(tail -n 1 "$list_error_file")"
+    echo "wStack $scope: $action the pre-push hook: the repositories could not be listed (exit $list_status${list_error:+: $list_error})"
   fi
+  rm -f "$list_error_file"
 }
 
 # Rule 4 folders (ruling R153): adds the target of a cd or pushd segment to $push_dirs. A target that is not a literal
@@ -362,7 +379,7 @@ stack_hooks_reason() {  # <segment>: prints the reason, or nothing for a call th
 # A relative target counts from the hook cwd and from the target of the cd before it.
 add_cd_folder() {  # <segment>
   local words_text word dir="" seen_cd=0
-  words_text="$(printf '%s\n' "$1" | xargs printf '%s\n' 2>/dev/null)" || { unknown_folder=1; return 0; }
+  words_text="$(printf '%s\n' "$1" | xargs printf '%s\n' 2>/dev/null)" || { unknown_folder=1; return 0; }  # expected: quotes xargs cannot read count as an unknown folder
   while IFS= read -r word; do
     if [ "$seen_cd" = 0 ]; then case "$word" in cd|pushd) seen_cd=1 ;; esac; continue; fi
     case "$word" in -L|-P|-e|-@|-n|--) ;; *) dir="$word"; break ;; esac
@@ -385,7 +402,7 @@ bypass_push_reason() {  # <segment>: prints the reason, or nothing
   local index="$HOME/.wstack/stacks/index.json" unknown="a folder the guard cannot read"
   [ -f "$index" ] || return 0
   # Shell-quote-aware words, as rule 1 reads them. A segment that xargs cannot read asks, with an unknown folder.
-  words_text="$(printf '%s\n' "$1" | xargs printf '%s\n' 2>/dev/null)" || unknown_folder=1
+  words_text="$(printf '%s\n' "$1" | xargs printf '%s\n' 2>/dev/null)" || unknown_folder=1  # expected: quotes xargs cannot read count as an unknown folder
   while IFS= read -r word; do
     if [ -n "$next" ]; then [ "$next" = C ] && repo_dir="$word"; next=""; continue; fi
     if [ "$seen_git" = 0 ]; then [ "${word##*/}" = git ] && seen_git=1 && repo_dir=""; continue; fi
@@ -400,7 +417,7 @@ bypass_push_reason() {  # <segment>: prints the reason, or nothing
   esac
   [ "$unknown_folder" = 0 ] || { echo "wStack: a push that skips the stack pre-push check in $unknown, a stack repository"; return 0; }
   while IFS= read -r folder; do  # only "not a key" passes, so an index that jq cannot read asks
-    common_dir="$(safe_git -C "${folder:-/nonexistent}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || continue
+    common_dir="$(safe_git -C "${folder:-/nonexistent}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || continue  # expected: a folder outside a repository is no stack repository
     status=0; jq -e --arg dir "$common_dir" 'has($dir)' "$index" >/dev/null 2>&1 || status=$?
     [ "$status" = 1 ] || { echo "wStack: a push that skips the stack pre-push check in $common_dir, a stack repository"; return 0; }
   done <<< "$folders"
@@ -587,7 +604,7 @@ if [ "$runs_raw_docker" = 1 ]; then
     docker_reason="wStack: a stack is up; use scripts/stack-logs.sh for redacted logs"$'\n'
     stack_reasons+="$docker_reason"
     break
-  done < <(find "$HOME/.wstack/stacks" -mindepth 2 -maxdepth 2 -name plan.json 2>/dev/null)
+  done < <(find "$HOME/.wstack/stacks" -mindepth 2 -maxdepth 2 -name plan.json 2>/dev/null)  # expected: no stacks folder means no stack is up
 fi
 reason=""
 while IFS= read -r segment; do
@@ -613,7 +630,13 @@ away_decision() {
   [ -n "$reason" ] || exit 0
   # A judgment is bound to the exact command text and folder. A failed or corrupt lookup counts as none.
   # lookup prints the decision only: a judge entry holds only at level 2 (in quiet mode) and stops only at level 3.
-  judgment="$(bash "$scripts_dir/risk-record.sh" lookup --cwd "$cwd" --command "$command_text" 2>/dev/null)" || judgment=none
+  # lookup prints the decision as its last line, after any stderr line that names a corrupt contract.
+  local lookup_output
+  lookup_output="$(bash "$scripts_dir/risk-record.sh" lookup --cwd "$cwd" --command "$command_text" 2>&1)" \
+    && judgment="${lookup_output##*$'\n'}" || judgment=none  # fail open: deny below, and log the reason
+  if [ "$lookup_output" != "$judgment" ]; then
+    wstack_log_error "guard.sh: risk-record.sh lookup in $cwd: $lookup_output" || echo "guard.sh: risk-record.sh lookup: $lookup_output" >&2  # logging must not block
+  fi
   case "$judgment" in
     proceed) emit_json allow "wStack away mode: a proceed judgment covers $reason" ;;
     hold) emit_json deny "wStack away mode: hold (level 2): $reason" ;;

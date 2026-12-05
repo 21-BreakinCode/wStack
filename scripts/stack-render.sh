@@ -33,7 +33,7 @@ if [ "$mode" = real ]; then
   # The table hashes the live slices, trees, and keys-static.json, so an edit after stack-build wrote it fails here.
   if ! static_sha="$(python3 "$stack_dir/stack_table.py" sha "$stack_id" --static)" \
     || ! python3 "$stack_dir/stack_records.py" subs-approved "$stack_id" "$static_sha"; then
-    written_sha="$(shasum -a 256 "$state_dir/substitutions.md" 2>/dev/null || true)"
+    written_sha="$(shasum -a 256 "$state_dir/substitutions.md" 2>/dev/null || true)" # expected: a missing file leaves it empty, the check below says not approved
     if python3 "$stack_dir/stack_records.py" subs-approved "$stack_id" "${written_sha%% *}"; then
       echo "stack-render: the static table of stack $stack_id changed after its approval: a slice, a tree, or" \
         "keys-static.json changed. Run stack-build.sh again"
@@ -64,13 +64,13 @@ volume_created=no keep_volume=no network_created=no step_output=""
 
 cleanup() {
   local container_ids
-  container_ids="$(docker ps -aq --filter "label=$run_label" 2>/dev/null || true)"
-  [ -z "$container_ids" ] || docker rm -f $container_ids >/dev/null 2>&1 || true
+  container_ids="$(docker ps -aq --filter "label=$run_label" 2>/dev/null || true)" # expected: cleanup of something that may not exist
+  [ -z "$container_ids" ] || docker rm -f $container_ids >/dev/null 2>&1 || true # expected: cleanup of something that may not exist
   if [ "$volume_created" = yes ] && [ "$keep_volume" = no ]; then
-    docker rm -f "$holder" >/dev/null 2>&1 || true
-    docker volume rm "$volume" >/dev/null 2>&1 || true
+    docker rm -f "$holder" >/dev/null 2>&1 || true # expected: cleanup of something that may not exist
+    docker volume rm "$volume" >/dev/null 2>&1 || true # expected: cleanup of something that may not exist
   fi
-  [ "$network_created" = no ] || docker network rm "$network" >/dev/null 2>&1 || true
+  [ "$network_created" = no ] || docker network rm "$network" >/dev/null 2>&1 || true # expected: cleanup of something that may not exist
   rm -rf "$work_dir"
 }
 work_dir="$(mktemp -d)"
@@ -86,14 +86,14 @@ render_failed() {
   echo "stack-render: render failed: exit $1, $label"
   # static only: the throwaway dev Vault holds placeholders, so a tool error line holds no real value
   if [ "$mode" = static ]; then
-    printf '%s\n' "$2" | grep -E '^[A-Za-z0-9._-]+: (detail|hint): ' | cut -c1-400 | sed 's/^/stack-render: /' || true
+    printf '%s\n' "$2" | grep -E '^[A-Za-z0-9._-]+: (detail|hint): ' | cut -c1-400 | sed 's/^/stack-render: /' || true # expected: no detail line is normal
   fi
   exit 1
 }
 # in_container <docker run arguments>: one throwaway step container. Its stderr is dropped.
 in_container() {
   local status=0
-  step_output="$(docker run --rm --label "$stack_label" --label "$run_label" "$@" 2>/dev/null)" || status=$?
+  step_output="$(docker run --rm --label "$stack_label" --label "$run_label" "$@" 2>/dev/null)" || status=$? # expected: stderr dropped on purpose, render_failed names the failure
   [ "$status" -eq 0 ] || render_failed "$status" "$step_output"
 }
 # local_image <name> [tag]: builds scripts/stack/images/<name>.Dockerfile once per content, prints the tag
@@ -144,9 +144,9 @@ vault_image="$(pinned_image vault)"
 
 if [ "$mode" = real ]; then
   # check before the holder goes, so a refused call leaves a running stack as it was
-  volume_users="$(docker ps -a --filter "volume=$volume" --format '{{.Names}}' | grep -vx "$holder" || true)"
+  volume_users="$(docker ps -a --filter "volume=$volume" --format '{{.Names}}' | grep -vx "$holder" || true)" # expected: no other volume user is normal
   [ -z "$volume_users" ] || bad_call "volume $volume is in use: stop the stack first"
-  docker rm -f "$holder" >/dev/null 2>&1 || true
+  docker rm -f "$holder" >/dev/null 2>&1 || true # expected: cleanup of something that may not exist
   if docker volume inspect "$volume" >/dev/null 2>&1; then
     docker volume rm "$volume" >/dev/null 2>&1 || bad_call "volume $volume is in use: stop the stack first"
   fi

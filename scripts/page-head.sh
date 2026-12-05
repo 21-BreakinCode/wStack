@@ -64,8 +64,8 @@ version_tag() {  # spec|ship: "v" and the first 6 hex characters of the SHA-256 
       body_of "$spec_file"
       workspace=""  # only a code task owns its worktree, so a commit there means new work
       [ "$(fm_get "$spec_file" work_type)" != code ] || workspace="$(fm_get "$spec_file" workspace_cwd)"
-      [ -z "$workspace" ] || git -C "$workspace" rev-parse HEAD 2>/dev/null || true
-    fi | { sha256sum 2>/dev/null || shasum -a 256; }
+      [ -z "$workspace" ] || git -C "$workspace" rev-parse HEAD 2>/dev/null || true  # expected: a removed worktree adds no commit to the hash
+    fi | { sha256sum 2>/dev/null || shasum -a 256; }  # expected: macOS has no sha256sum
   )" || fail "cannot hash the $1 files: sha256sum or shasum is needed"
   echo "v${digest:0:6}"
 }
@@ -157,7 +157,7 @@ review_head() {
   blocking="$(fm_get "$review_file" blocking_findings)"
   other="$(fm_get "$review_file" non_blocking_findings)"
   [ ! -f "$spec_file" ] || branch="$(fm_get "$spec_file" task_branch)"
-  checks_all="$(section_lines "$review_file" Evidence | grep -c ' → ' || true)"
+  checks_all="$(section_lines "$review_file" Evidence | grep -c ' → ' || true)"  # expected: no match is zero checks
   checks_pass="$(section_lines "$review_file" Evidence | awk -F' → ' '$3 == "pass"' | wc -l | tr -d ' ')"
   if [ -z "$result" ]; then
     callout=$'callout warn Review gate not run yet\nThe review gate has no result for this task.'
@@ -258,7 +258,7 @@ retro_panel() {
   local proposals count group_count group_size base extra group start end
   # One line per proposal: "P<n> <title>". A " | " in a title would split the option label.
   proposals="$(sed -n 's/^### \(P[0-9][0-9]*\) /\1 /p' "$retro_file" | sed 's/ | / - /g')"
-  count="$(grep -c . <<<"$proposals" || true)"
+  count="$(grep -c . <<<"$proposals" || true)"  # expected: no proposal is zero
   [ "$count" -gt 0 ] || return 0
   echo "## Apply proposals"
   if [ "$count" -eq 1 ]; then

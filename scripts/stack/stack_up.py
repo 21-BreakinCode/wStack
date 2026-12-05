@@ -254,7 +254,7 @@ def _shell_tokens(words: list) -> list:
     A word that shlex cannot split (an open quote) gives no tokens, so the text comparison above decides."""
     try:
         return [token for word in words for token in shlex.split(word)]
-    except ValueError:
+    except ValueError:  # expected: an unsplittable word gives no tokens, the text comparison decides
         return []
 
 
@@ -274,7 +274,7 @@ def command_lint(stack_id: str) -> int:
     inspected = subprocess.run(["docker", "image", "inspect", *candidates], capture_output=True, text=True)
     try:
         images = json.loads(inspected.stdout)
-    except ValueError:
+    except ValueError:  # expected: no image inspect output means nothing to lint (a warning only)
         return 0
     for image in images:
         for tag in image.get("RepoTags") or []:
@@ -312,10 +312,10 @@ def main(argv: list) -> int:
         return 2
     try:
         return command()
-    except BadCall as error:
+    except BadCall as error:  # expected: printed to stderr, exit 2
         print(f"stack-up: {error}", file=sys.stderr)
         return 2
-    except ValueError as error:  # a yq error in a slice, an infra service name in a slice, a bad deny list host
+    except ValueError as error:  # expected: a yq error in a slice, an infra service name in a slice, a bad deny list host
         print(f"stack-up: {error}")
         return 3
 

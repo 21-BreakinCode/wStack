@@ -75,7 +75,7 @@ evidence_run() {
 redact_step() {
   local dest="$1" run_network="$2" passes="$3"
   shift 3
-  evidence_run "$run_network" bash -c "$redact_step_script" redact-step "$dest" "$passes" "$@" 2>/dev/null
+  evidence_run "$run_network" bash -c "$redact_step_script" redact-step "$dest" "$passes" "$@" 2>/dev/null  # expected: stderr can quote raw unredacted text; the exit status still reports a failure
 }
 
 # app_logs <app> <dest> [compose logs options]...: the logs of every compose service of one app through the redact

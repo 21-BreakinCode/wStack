@@ -7,13 +7,13 @@ contract_file="${1:-}"
 [ -n "$contract_file" ] || { echo "usage: contract-validate.sh <contract.yaml>" >&2; exit 2; }
 [ -f "$contract_file" ] || { echo "contract-validate.sh: no such file: $contract_file" >&2; exit 2; }
 
-yq_version="$(yq --version 2>&1 || true)"
+yq_version="$(yq --version 2>&1 || true)"  # expected: the case below rejects a missing or wrong yq
 case "$yq_version" in
   *mikefarah*" version v4."* | *mikefarah*" version 4."*) ;;
   *) echo "contract-validate.sh: needs mikefarah yq v4: brew install yq" >&2; exit 2 ;;
 esac
 
-contract_json="$(yq -o=json '.' "$contract_file" 2>/dev/null)" || {
+contract_json="$(yq -o=json '.' "$contract_file")" || {
   echo "contract-validate.sh: cannot read YAML: $contract_file" >&2; exit 2; }
 
 # one line per finding: "E <rule>: <where>" or "W <warning>"

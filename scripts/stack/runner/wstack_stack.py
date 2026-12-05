@@ -68,7 +68,7 @@ def _jsonl(path: str, offset: int = 0) -> list:
         with open(path, "rb") as handle:
             handle.seek(offset)
             text = handle.read().decode("utf-8")
-    except FileNotFoundError:
+    except FileNotFoundError:  # expected: no file yet means no lines
         return []
     return [jsonlib.loads(line) for line in text.split("\n")[:-1] if line]  # the last piece can be a partial line
 
@@ -76,7 +76,7 @@ def _jsonl(path: str, offset: int = 0) -> list:
 def _size(path: str) -> int:
     try:
         return os.path.getsize(path)
-    except FileNotFoundError:
+    except FileNotFoundError:  # expected: no file yet means size 0
         return 0
 
 
@@ -88,7 +88,7 @@ def _write_json_file(path: str, data) -> None:
             os.fchmod(handle.fileno(), FAULT_FILE_MODE)
             jsonlib.dump(data, handle)
         os.replace(temp_path, path)
-    except BaseException:
+    except BaseException:  # expected: cleanup, then it re-raises
         if os.path.exists(temp_path):
             os.unlink(temp_path)
         raise
@@ -220,7 +220,7 @@ class _Stack:
         try:
             with open(fault_file, encoding="utf-8") as handle:
                 control = jsonlib.load(handle)
-        except FileNotFoundError:
+        except FileNotFoundError:  # expected: no fault file yet means no faults
             control = {}
         _write_json_file(fault_file, {**control, str(port): {**fault, "count": count}})
 
@@ -282,7 +282,7 @@ class _Stack:
             try:
                 if check():
                     return
-            except Exception as error:  # the check can fail until the condition holds
+            except Exception as error:  # expected: the check can fail until the condition holds
                 last_error = error
             if time.monotonic() >= deadline:
                 detail = f"; last error: {type(last_error).__name__}: {last_error}" if last_error else ""

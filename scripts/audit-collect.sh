@@ -60,7 +60,7 @@ base="$(jq -r '.baseRefName // ""' "$tmp/pr.json")"
 { "$gh_bin" api "repos/{owner}/{repo}/compare/$head...$base" | jq '.ahead_by' >"$tmp/ahead"; } \
   || fail "gh api compare failed" 2
 
-if git cat-file -e "$since^{commit}" 2>/dev/null && git cat-file -e "$head^{commit}" 2>/dev/null; then
+if git cat-file -e "$since^{commit}" 2>/dev/null && git cat-file -e "$head^{commit}" 2>/dev/null; then  # expected: an unknown commit takes the else branch
   since_known=true
   since_time="$(git show -s --format=%ct "$since")"
   git log --format='%H%x09%an%x09%s' "$since..$head" \

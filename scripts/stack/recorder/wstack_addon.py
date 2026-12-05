@@ -61,7 +61,7 @@ def runtime_stub_response(path: str, runtime_file: str) -> tuple[int, bytes, str
     try:
         with open(runtime_file, encoding="utf-8") as handle:
             stubs = json.load(handle)
-    except FileNotFoundError:
+    except FileNotFoundError:  # expected: no stub file means no runtime stub
         return None
     except (OSError, ValueError) as error:
         logger.warning("wstack: runtime stub file %s is unreadable, so no runtime stub: %s", runtime_file, error)
@@ -111,7 +111,7 @@ def take_fault(fault_file: str, edge_port: int) -> dict | None:
     try:
         with open(fault_file, encoding="utf-8") as handle:
             control = json.load(handle)
-    except FileNotFoundError:
+    except FileNotFoundError:  # expected: no fault file means no fault
         return None
     except (OSError, ValueError) as error:
         logger.warning("wstack: fault file %s is unreadable, so no fault: %s", fault_file, error)
@@ -124,7 +124,7 @@ def take_fault(fault_file: str, edge_port: int) -> dict | None:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(new_control, handle)
         os.replace(temp_path, fault_file)
-    except BaseException:
+    except BaseException:  # expected: cleanup, then it re-raises
         if os.path.exists(temp_path):
             os.unlink(temp_path)
         raise
@@ -173,7 +173,7 @@ def append_call(calls_file: str, line: str) -> None:
             os.write(fd, line.encode("utf-8"))
         finally:
             os.close(fd)
-    except OSError as error:
+    except OSError as error:  # expected: logged as a warning, the call still goes through
         logger.warning("wstack: cannot write the call log %s: %s", calls_file, error)
 
 

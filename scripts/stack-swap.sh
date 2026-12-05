@@ -47,6 +47,6 @@ docker image inspect "$tools_image" >/dev/null 2>&1 \
 status=0
 apply_output="$(docker run --rm --label "wstack.stack=$stack_id" --network none --read-only --tmpfs /tmp \
   -v "$volume:/render" -v "$state_dir:/state:ro" -v "$stack_dir:/scripts:ro" \
-  "$tools_image" python -I /scripts/stack_swap.py apply /render /state/swaps.json 2>/dev/null)" || status=$?
+  "$tools_image" python -I /scripts/stack_swap.py apply /render /state/swaps.json 2>/dev/null)" || status=$? # expected: stderr dropped on purpose (a tool message can quote a rendered value), the status is reported below
 [ -z "$apply_output" ] || printf '%s\n' "$apply_output"
 [ "$status" -eq 0 ] || { echo "stack-swap: apply failed: exit $status"; exit 1; }

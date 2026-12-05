@@ -43,9 +43,9 @@ mkdir -p "$tasks_root"
 candidate_slug="$slug"
 attempt=1
 # A slug is taken by a folder of any date, archived or not: the slug is also the branch name.
-until [ -z "$(find "$tasks_root" -maxdepth 1 -name "????-??-??-$candidate_slug" -print -quit)" ] \
-  && [ -z "$(find "$tasks_root/_archive" -mindepth 2 -maxdepth 2 -name "????-??-??-$candidate_slug" -print -quit 2>/dev/null)" ] \
-  && mkdir "$tasks_root/$date_stamp-$candidate_slug" 2>/dev/null; do
+until [ -z "$(find "$tasks_root" -maxdepth 1 -name "????-??-??-$candidate_slug" -print -quit)" ] &&
+  [ -z "$(find "$tasks_root/_archive" -mindepth 2 -maxdepth 2 -name "????-??-??-$candidate_slug" -print -quit 2>/dev/null)" ] &&  # expected: no _archive folder yet is normal
+  mkdir "$tasks_root/$date_stamp-$candidate_slug" 2>/dev/null; do  # expected: a taken folder name retries with a suffix
   attempt=$((attempt + 1))
   [ "$attempt" -le 999 ] || fail "too many folders for slug: $slug"
   suffix="-$attempt"

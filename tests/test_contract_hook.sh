@@ -8,6 +8,7 @@ trap 'rm -rf "$work_dir"' EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 unset WSTACK_VAULT_PATH CLAUDE_PLUGIN_OPTION_VAULT_PATH
 source "$(bash "$repo_root/tests/fixtures/contract/setup.sh" "$work_dir/world")"
+export HOME="$work_dir/home"; mkdir -p "$HOME"  # the hook logs fail-open errors to ~/.wstack/errors.log
 
 hook() {  # <event> <cwd> <command>
   jq -nc --arg e "$1" --arg c "$2" --arg m "${3:-}" '{hook_event_name:$e,cwd:$c,tool_input:{command:$m}}' | bash "$script"
@@ -46,6 +47,15 @@ out="$(hook SessionStart "$space_repo" "")"
 assert "A1-13 cwd with spaces: no crash, no output (unmapped)" '[ -z "$out" ]'
 out="$(printf '{not json' | bash "$script")"
 assert "A1-13 malformed JSON: no output" '[ -z "$out" ]'
+assert "malformed JSON: errors.log names it" 'grep -q "contract-hook.sh: hook input is not JSON: " "$HOME/.wstack/errors.log"'
+rm -f "$HOME/.wstack/errors.log"
+out="$(hook SessionStart "$work_dir/no-such-folder" "")"
+assert "a cwd that does not exist: no output, and errors.log names contract-path.sh" '[ -z "$out" ] && grep -q "contract-hook.sh: contract-path.sh failed (exit 2) in .*no-such-folder: contract-path.sh: no folder" "$HOME/.wstack/errors.log"'
+rm -f "$HOME/.wstack/errors.log"
+cp "$CONTRACT" "$work_dir/contract-kept"; printf 'not: [yaml\n' > "$CONTRACT"
+out="$(hook SessionStart "$REPO" "")"
+assert "a contract that is not YAML: no output, and errors.log names contract-check.sh" '[ -z "$out" ] && grep -q "contract-hook.sh: contract-check.sh failed (exit 2) in .*: contract-check.sh: contract is not valid YAML" "$HOME/.wstack/errors.log"'
+cp "$work_dir/contract-kept" "$CONTRACT"; rm -f "$HOME/.wstack/errors.log"
 out="$(printf '%s' '{"hook_event_name":"SessionStart"}' | bash "$script")"
 assert "A1-13 missing cwd: no output" '[ -z "$out" ]'
 out="$(printf '%s' "{\"cwd\":\"$REPO\"}" | bash "$script")"
@@ -56,7 +66,7 @@ assert "other command: no output" '[ -z "$out" ]'
 
 other="$work_dir/other"; git init -q "$other"
 out="$(hook SessionStart "$other" "")"
-assert "unmapped: no output" '[ -z "$out" ]'
+assert "unmapped: no output, and nothing in errors.log" '[ -z "$out" ] && [ ! -e "$HOME/.wstack/errors.log" ]'
 
 unset WSTACK_VAULT_PATH
 out="$(hook SessionStart "$REPO" "")"

@@ -37,10 +37,10 @@ if [ "${1:-}" = "--session" ]; then
 fi
 
 [ $# -eq 1 ] || { echo "usage: session-tokens.sh <cwd>" >&2; exit 2; }
-real_cwd="$(cd "$1" 2>/dev/null && pwd -P)" || exit 2
+real_cwd="$(cd "$1" 2>/dev/null && pwd -P)" || exit 2  # expected: the header documents exit 2 with no output for a missing folder
 project_dir="$HOME/.claude/projects/$(printf '%s' "$real_cwd" | sed 's/[^A-Za-z0-9]/-/g')"
 [ -d "$project_dir" ] || exit 2
-transcript="$(ls -t "$project_dir"/*.jsonl 2>/dev/null | head -n 1 || true)"
+transcript="$(ls -t "$project_dir"/*.jsonl 2>/dev/null | head -n 1 || true)"  # expected: no transcript yet, the next line exits 2
 [ -n "$transcript" ] || exit 2
 
 total="$(sum_usage "$transcript")"
