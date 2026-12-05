@@ -124,6 +124,15 @@ case "$command_name" in
     elif [ "$(plan_sha_of "$spec")" != "$(fm_get "$spec" plan_sha)" ]; then
       fail "the verification plan changed after approval: restore the approved plan, or send the spec back to Confirmation for a new approval"
     fi
+    if [ -f "$spec" ]; then
+      # A check is a top-level "- " or "1. " item. An allowed skip line and an indented sub-item are not checks.
+      plan_checks="$(section_lines "$spec" "Verification plan" | grep -cE '^(- |[0-9]+\. )' | tr -d ' ')" || true  # expected: grep -c exits 1 when it counts 0
+      allowed_skips="$(section_lines "$spec" "Verification plan" | grep -c '^- allowed skip:' | tr -d ' ')" || true  # expected: grep -c exits 1 when it counts 0
+      plan_checks=$((plan_checks - allowed_skips))
+      evidence_count="$(printf '%s\n' "$evidence_lines" | grep -c . | tr -d ' ')" || true  # expected: grep -c exits 1 when it counts 0
+      [ "$evidence_count" -ge "$plan_checks" ] \
+        || fail "the verification plan has $plan_checks checks, but ## Evidence has $evidence_count lines: run each check and write its line (verify.md step 1)"
+    fi
 
     [ "$failures" -eq 0 ] || exit 1
     if [ "$check_only" -eq 0 ]; then

@@ -41,10 +41,16 @@ assert "invalid values count as the safe ones" '[ "$(setting device)" = laptop ]
 
 clock_in() { (unset WSTACK_CLOCK; export WSTACK_TIMEZONE="$1"; source "$repo_root/scripts/lib/settings.sh"; settings_clock); }
 date_in() { TZ="$1" date '+%u %H %M' | awk '{ print $1, $2 + 0, $3 + 0 }'; }
-assert "no WSTACK_TIMEZONE: the clock is UTC+8" '[ "$(clock_in "")" = "$(date_in UTC-8)" ]'
-assert "WSTACK_TIMEZONE moves the clock" '[ "$(clock_in Asia/Kolkata)" = "$(date_in Asia/Kolkata)" ] && [ "$(clock_in Asia/Kolkata)" != "$(date_in UTC-8)" ]'
-assert "an unknown zone warns and uses UTC+8" '[ "$(clock_in Nowhere/Fake 2>/dev/null)" = "$(date_in UTC-8)" ] && clock_in Nowhere/Fake 2>&1 >/dev/null | grep_all "WSTACK_TIMEZONE=Nowhere/Fake"'
-assert "a path is not a zone" '[ "$(clock_in ../../../etc/passwd 2>/dev/null)" = "$(date_in UTC-8)" ]'
+# clock_matches <WSTACK_TIMEZONE> <TZ>: a minute can turn between two reads, so a match with the read before or after passes
+clock_matches() {
+  local before clock after
+  before="$(date_in "$2")"; clock="$(clock_in "$1" 2>/dev/null)"; after="$(date_in "$2")"
+  [ "$clock" = "$before" ] || [ "$clock" = "$after" ]
+}
+assert "no WSTACK_TIMEZONE: the clock is UTC+8" 'clock_matches "" UTC-8'
+assert "WSTACK_TIMEZONE moves the clock" 'clock_matches Asia/Kolkata Asia/Kolkata && [ "$(clock_in Asia/Kolkata)" != "$(date_in UTC-8)" ]'
+assert "an unknown zone warns and uses UTC+8" 'clock_matches Nowhere/Fake UTC-8 && clock_in Nowhere/Fake 2>&1 >/dev/null | grep_all "WSTACK_TIMEZONE=Nowhere/Fake"'
+assert "a path is not a zone" 'clock_matches ../../../etc/passwd UTC-8'
 
 printf 'dev_mode: only_local\n' >"$repo/wStack.yaml"
 worktree="$work_dir/a worktree"

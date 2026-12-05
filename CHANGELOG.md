@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.26.2 - 2026-12-06
+
+- **feat:** `review-check.sh gate` fails when the verification plan has more checks than `## Evidence` has lines, and it names both counts. A check is a top-level `- ` or `1. ` item of the plan. An `allowed skip:` line and an indented sub-item are not checks. A plan in prose has no items, so the count does not apply. All 27 passed tasks in the vault still pass.
+- **fix:** `tests/test_contract_hook.sh` feeds the hook with a here-string instead of a pipe. The hook can exit before it reads its input, and the writer of a pipe then died of SIGPIPE (exit 141) under the parallel suite. The old file failed 6 of 40 runs at 8 jobs, the new file 0 of 40.
+- **fix:** `tests/test_settings.sh` compares the clock with a reading before and after it, so a minute that turns between two reads no longer fails a check.
+
 ## 0.26.1 - 2026-12-06
 
 - **breaking:** The retro asks in the Plannotator Inbox too. One message holds the proposals, the contract sections, the archive pick, and the fact candidates, with the retro page attached. `inbox-post.sh` has a second form for a page with no task folder: `--state-dir`, `--thread`, and `--project`. A typed answer in the chat still works.

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 repo_root="${BASH_SOURCE[0]}"; repo_root="${repo_root%/*}"; [ "$repo_root" != "${BASH_SOURCE[0]}" ] || repo_root=.; repo_root="$(cd "$repo_root/.." && pwd)"
+# Feed the hook with a here-string, never a pipe: the hook can exit before it reads, and a writer in a pipe then dies of SIGPIPE (exit 141).
 source "$repo_root/tests/_assert.sh"
 script="$repo_root/scripts/contract-hook.sh"
 work_dir="$(mktemp -d)"
@@ -11,7 +12,7 @@ source "$(bash "$repo_root/tests/fixtures/contract/setup.sh" "$work_dir/world")"
 export HOME="$work_dir/home"; mkdir -p "$HOME"  # the hook logs fail-open errors to ~/.wstack/errors.log
 
 hook() {  # <event> <cwd> <command>
-  jq -nc --arg e "$1" --arg c "$2" --arg m "${3:-}" '{hook_event_name:$e,cwd:$c,tool_input:{command:$m}}' | bash "$script"
+  bash "$script" <<<"$(jq -nc --arg e "$1" --arg c "$2" --arg m "${3:-}" '{hook_event_name:$e,cwd:$c,tool_input:{command:$m}}')"
 }
 export WSTACK_VAULT_PATH="$VAULT"
 
@@ -45,7 +46,7 @@ assert "a quoted path before git pull does not match" '[ -z "$out" ]'
 space_repo="$work_dir/with space"; cp -R "$REPO" "$space_repo"
 out="$(hook SessionStart "$space_repo" "")"
 assert "A1-13 cwd with spaces: no crash, no output (unmapped)" '[ -z "$out" ]'
-out="$(printf '{not json' | bash "$script")"
+out="$(bash "$script" <<<'{not json')"
 assert "A1-13 malformed JSON: no output" '[ -z "$out" ]'
 assert "malformed JSON: errors.log names it" 'grep -q "contract-hook.sh: hook input is not JSON: " "$HOME/.wstack/errors.log"'
 rm -f "$HOME/.wstack/errors.log"
@@ -56,9 +57,9 @@ cp "$CONTRACT" "$work_dir/contract-kept"; printf 'not: [yaml\n' > "$CONTRACT"
 out="$(hook SessionStart "$REPO" "")"
 assert "a contract that is not YAML: no output, and errors.log names contract-check.sh" '[ -z "$out" ] && grep -q "contract-hook.sh: contract-check.sh failed (exit 2) in .*: contract-check.sh: contract is not valid YAML" "$HOME/.wstack/errors.log"'
 cp "$work_dir/contract-kept" "$CONTRACT"; rm -f "$HOME/.wstack/errors.log"
-out="$(printf '%s' '{"hook_event_name":"SessionStart"}' | bash "$script")"
+out="$(bash "$script" <<<'{"hook_event_name":"SessionStart"}')"
 assert "A1-13 missing cwd: no output" '[ -z "$out" ]'
-out="$(printf '%s' "{\"cwd\":\"$REPO\"}" | bash "$script")"
+out="$(bash "$script" <<<"{\"cwd\":\"$REPO\"}")"
 assert "A1-13 missing event name: no output" '[ -z "$out" ]'
 
 out="$(hook PostToolUse "$REPO" "ls -la")"
@@ -85,7 +86,7 @@ assert "A1-14 unclaimed only: says so" '[[ "$context" == *"1 unclaimed file chan
 no_jq_bin="$work_dir/no-jq-bin"; mkdir -p "$no_jq_bin"
 for tool in bash dirname mkdir date; do ln -s "$(command -v "$tool")" "$no_jq_bin/$tool"; done
 rm -f "$HOME/.wstack/errors.log"
-out="$(printf '{}' | WSTACK_VAULT_PATH="$VAULT" PATH="$no_jq_bin" "$BASH" "$script")"; status=$?
+out="$(WSTACK_VAULT_PATH="$VAULT" PATH="$no_jq_bin" "$BASH" "$script" <<<'{}')"; status=$?
 assert "no jq: exit 0, no output, and errors.log names it" \
   '[ "$status" = 0 ] && [ -z "$out" ] && grep -q "contract-hook.sh: jq not found" "$HOME/.wstack/errors.log"'
 stub_dir="$work_dir/stub-scripts"; mkdir -p "$stub_dir/lib"
@@ -93,7 +94,7 @@ cp "$script" "$stub_dir/contract-hook.sh"; cp "$repo_root/scripts/lib/error_log.
 printf '#!/usr/bin/env bash\necho /v/svc.contract.yaml\n' > "$stub_dir/contract-path.sh"
 printf '#!/usr/bin/env bash\necho "stale_sections: not json"\nexit 1\n' > "$stub_dir/contract-check.sh"
 rm -f "$HOME/.wstack/errors.log"
-out="$(jq -nc --arg c "$REPO" '{hook_event_name:"SessionStart",cwd:$c}' | WSTACK_VAULT_PATH="$VAULT" bash "$stub_dir/contract-hook.sh")"; status=$?
+out="$(WSTACK_VAULT_PATH="$VAULT" bash "$stub_dir/contract-hook.sh" <<<"$(jq -nc --arg c "$REPO" '{hook_event_name:"SessionStart",cwd:$c}')")"; status=$?
 assert "stale_sections that is not JSON: exit 0, no output, and errors.log names it" \
   '[ "$status" = 0 ] && [ -z "$out" ] && grep -q "contract-hook.sh: contract-check.sh printed stale_sections that is not a JSON array" "$HOME/.wstack/errors.log"'
 finish

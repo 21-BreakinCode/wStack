@@ -63,7 +63,7 @@ Bet: the model does not check the state before it works, and it does not notice 
 
 Problem: an agent calls a task done after a partial check. A later agent can also weaken the target, for example with a new skip, and then pass it.
 
-How: the spec lists each check with its pass rule and its evidence. Verify runs each check, and `capture-evidence` saves a file for each one under `## Evidence` in `review.md`. Browser checks use real page captures, not only command output. `find-test-skips.sh` fails a test run that skips a case the spec does not allow. At approval, `review-check.sh lock` writes `plan_sha`, the hash of the verification plan, into `spec.md`. `review-check.sh gate` checks five things: every evidence line is a pass, no blocking finding is open, undo steps exist, the task page exists, and the plan still matches `plan_sha`. Only the gate sets `result: pass`.
+How: the spec lists each check with its pass rule and its evidence. Verify runs each check, and `capture-evidence` saves a file for each one under `## Evidence` in `review.md`. Browser checks use real page captures, not only command output. `find-test-skips.sh` fails a test run that skips a case the spec does not allow. At approval, `review-check.sh lock` writes `plan_sha`, the hash of the verification plan, into `spec.md`. `review-check.sh gate` checks six things: every evidence line is a pass, the plan has no more checks than evidence lines, no blocking finding is open, undo steps exist, the task page exists, and the plan still matches `plan_sha`. Only the gate sets `result: pass`.
 
 Files: `skills/start-task/references/verify.md`, `skills/capture-evidence/SKILL.md`, `scripts/review-check.sh`, `scripts/find-test-skips.sh`, `scripts/find-stale-refs.sh`.
 
@@ -147,6 +147,7 @@ Each bet above can go stale at a model release. Test one part at a time: turn it
 |---|---|
 | Orientation smoke test | Resumed tasks show no broken baseline over many runs |
 | Plan lock | No task ever changes its plan after approval |
+| Evidence count | No task ever reaches the gate with a check that has no evidence line |
 | Reviewer agent | Reviews of solo runs find no blocking issue that the builder missed |
 | Retry limit | Tasks never reach the limit |
 | Stop hook for sleep | The model never ends a running task with a question |

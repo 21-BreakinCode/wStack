@@ -150,6 +150,22 @@ rm -f "$spec"
 status=0; bash "$script" lock "$task_dir" >/dev/null 2>&1 || status=$?
 assert "lock: a missing spec.md exits 2" '[ "$status" = 2 ]'
 
+# every check of the plan needs an evidence line
+three_checks=$'- unit tests: bash t.sh. Pass: exit 0.\n- page check: open it. Pass: no error.\n- doc check: grep. Pass: no hit.'
+make_review "$no_findings" "$good_decisions" "$good_evidence"; make_page; make_spec "$three_checks"; bash "$script" lock "$task_dir" >/dev/null
+gate_fails "three plan checks, two evidence lines" "3 checks"
+make_spec $'1. unit tests: bash t.sh.\n2. page check: open it.\n3. doc check: grep.'; bash "$script" lock "$task_dir" >/dev/null
+gate_fails "a numbered plan counts its items too" "3 checks"
+make_spec "$approved_plan"$'\n- allowed skip: page check: no browser\n  - a sub-item under a check'; bash "$script" lock "$task_dir" >/dev/null
+fm_set "$review" result ""
+bash "$script" gate "$task_dir" >/dev/null
+assert "count: allowed skip lines and indented sub-items are not checks" '[ "$(fm_get "$review" result)" = pass ]'
+make_spec $'Run the suite and open the page.'; bash "$script" lock "$task_dir" >/dev/null
+fm_set "$review" result ""
+bash "$script" gate "$task_dir" >/dev/null
+assert "count: a plan in prose has no list items, so the count does not apply" '[ "$(fm_get "$review" result)" = pass ]'
+rm -f "$spec"
+
 # usage
 status=0; bash "$script" >/dev/null 2>&1 || status=$?
 assert "no arguments exits 2" '[ "$status" = 2 ]'
