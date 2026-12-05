@@ -40,6 +40,7 @@ assert "reviewer judges skipped cases and stale references" 'grep -qF "skipped c
 assert "reviewer audit mode writes Mismatches in audit.md with the two picks" 'grep -qx "## Audit mode" "$repo_root/agents/reviewer.md" && grep -qF "under \`## Mismatches\` in \`audit.md\`" "$repo_root/agents/reviewer.md" && grep -qF -- "- Picks: fix code to design | update design to code" "$repo_root/agents/reviewer.md"'
 judge="$repo_root/agents/risk-judge.md"
 assert "risk-judge has the read-only tool list" 'grep -qx "tools: Read, Grep, Glob, Bash" "$judge"'
+assert "risk-judge reads the personal list with the Read tool, because the guard denies a Bash read of a mode file" 'grep -qF "personal-repos.txt\` with the Read tool" "$judge"'
 assert "risk-judge records only through risk-record.sh --source judge" 'grep -qF "risk-record.sh" "$judge" && grep -qF -- "--source judge" "$judge" && grep -qF "personal-repos.txt" "$judge"'
 assert "RF6d: risk-judge gives the quoting rule for --command and says how to pick the category" \
   'grep -qF "write each \`'"'"'\` of a value as \`'"'"'\\'"'"''"'"'\`" "$judge" && grep -qF "\`<category>\` names what the step does, in the words the guard uses" "$judge"'

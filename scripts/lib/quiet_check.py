@@ -2,6 +2,7 @@
 """Quiet mode check for guard.sh. Reads one Bash command on stdin. Prints the category of the first step that other
 people can see, or nothing. Prints "unreadable" when it cannot read the command. Arguments: the deploy list of guard.sh.
 With --exemption-segments it prints the copy that the read-only check of guard.sh reads, one segment per line.
+With --single-command it prints "one" when the command is one command with no redirection.
 With --record-check it prints "held" when the command can record a judgment (ruling RF3j)."""
 from __future__ import annotations
 
@@ -229,6 +230,15 @@ def exemption_segments(text: str) -> str:
     return SEPARATOR_RE.sub("\n", "".join(pieces))
 
 
+def single_plain_command(text: str) -> bool:
+    """True when the command is one command with no redirection. Quoted text, also text with new lines, splits nothing."""
+    try:
+        found = commands(clean(text))
+    except ValueError:  # expected: a command that shlex cannot read is not a plain command
+        return False
+    return len(found) == 1 and not any(set(word) <= set("<>") or word in REDIRECTS for word in found[0])
+
+
 def source_values(args: list) -> list:
     """The value of each --source option, as argparse reads it: also abbreviated (--sou) or joined (--source=x)."""
     values = []
@@ -428,6 +438,10 @@ def main(argv: list) -> int:
     text = sys.stdin.buffer.read().decode("utf-8", "surrogateescape")
     if argv[:1] == ["--exemption-segments"]:
         sys.stdout.buffer.write(exemption_segments(text).encode("utf-8", "surrogateescape"))
+        return 0
+    if argv[:1] == ["--single-command"]:
+        if single_plain_command(text):
+            print("one")
         return 0
     if argv[:1] == ["--record-check"]:
         if records_judgment(text):

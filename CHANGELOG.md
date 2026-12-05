@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.24.3 - 2026-12-05
+
+- **fix:** The risk judge can record a step that spans lines, such as a commit with a message body. Before, the guard read any line break as a second command and denied the judge's own record call, so such a step could never run in away mode. The record call still passes only as one command with no redirection.
+- **fix:** The risk judge reads `~/.wstack/personal-repos.txt` with the Read tool. Before, it used Bash, the guard denied the read, and the judge rated every repository as reaching others.
+
 ## 0.24.2 - 2026-12-05
 
 - **fix:** An audit read every place in `scripts/` and `hooks/` that can hide an error: 367 sites across about 80 files. 31 swallowed errors now speak out loud. Each one exits with a named message, logs to `~/.wstack/errors.log` from a hook, or keeps the reason that it used to drop. One example is a corrupt stack `plan.json`. Others are a failed `shasum` in the guard, bad JSON in `held`, and a corrupt pre-push `index.json`.

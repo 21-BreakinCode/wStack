@@ -748,6 +748,15 @@ judge_call="bash \"$repo_root/scripts/risk-record.sh\" --source judge --cwd \"$f
 AGENT_TYPE=wstack:risk-judge away Bash "$judge_call"; assert "away: the judge's record call passes" '[ "$decision" = pass ]'
 bash -c "$judge_call" >/dev/null
 away Bash 'gh pr merge 1'; assert "away: a fresh proceed judgment: allow" '[ "$decision" = allow ]'
+multi_line_step=$'git commit -m "docs: x\n\nbody" && git push origin main'
+multi_line_call="bash \"$repo_root/scripts/risk-record.sh\" --source judge --cwd \"$feature_repo\" --command '$multi_line_step' --category \"a push\" --undo yes --reach self --undo-steps \"git revert HEAD\" --reason \"a personal repository\""
+AGENT_TYPE=wstack:risk-judge away Bash "$multi_line_call"; assert "away: the judge's record call for a step with a quoted new line passes" '[ "$decision" = pass ]'
+bash -c "$multi_line_call" >/dev/null
+away Bash "$multi_line_step"; assert "away: the recorded step with a new line: allow" '[ "$decision" = allow ]'
+AGENT_TYPE=wstack:risk-judge away Bash "$multi_line_call > \"$HOME/.wstack/notes.md\""
+assert "away: the judge's record call with a redirect is not a plain record call" '[ "$decision" != pass ]'
+AGENT_TYPE=wstack:risk-judge away Bash "$judge_call"$'\ngh pr merge 3'
+assert "away: the judge's record call and a second command on a new line: deny" '[ "$decision" = deny ]'
 record_judgment no self 'gh pr merge 2'
 away Bash 'gh pr merge 2'; assert "away: a stop judgment: deny with its level and category" '[ "$decision" = deny ] && [ "$reason" = "wStack away mode: stop (level 3): a pull request merge" ]'
 record_judgment yes others 'cf r2 buckets delete b'

@@ -473,12 +473,13 @@ if [ -n "$record_check" ]; then
   emit ask "wStack: only the wstack:risk-judge agent records a judgment"
   exit 0
 fi
-# The judge records its judgment with a plain risk-record.sh call: one line, one command, no command substitution.
+# The judge records its judgment with a plain risk-record.sh call: one command, no redirection, no command substitution.
+# A new line inside the quoted step is part of the step, as in a commit message.
 # It only writes the risk contract, so the step text quoted in it is not judged (design "The judge agent").
 if [[ "$command_text" != *'`'* && "$command_text" != *'$('* \
   && "$command_text" =~ ^[[:space:]]*((bash|sh)[[:space:]]+)?${optional_quote}([^[:space:]]*/)?risk-record\.sh${optional_quote}[[:space:]] ]] \
-  && record_segments="$(printf '%s' "$command_text" | python3 "$scripts_dir/lib/quiet_check.py" --exemption-segments)" \
-  && [[ "$record_segments" != *$'\n'* ]]; then
+  && record_shape="$(printf '%s' "$command_text" | python3 "$scripts_dir/lib/quiet_check.py" --single-command)" \
+  && [ "$record_shape" = one ]; then
   exit 0
 fi
 # Ruling RF6c (2): the judge's plain record call above only writes the local contract, so quiet mode never holds it.

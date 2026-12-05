@@ -11,7 +11,7 @@ You judge one step that you did not write. The user is away. Your judgment stand
 
 The dispatch prompt gives the command, the folder it runs in, and the task id.
 
-Read `~/.wstack/personal-repos.txt`. It lists one absolute repository path per line. A repository on the list is a personal repository. If the file does not exist, no repository is personal.
+Read `~/.wstack/personal-repos.txt` with the Read tool. The guard denies a Bash command that names a mode file, also `cat`. It lists one absolute repository path per line. A repository on the list is a personal repository. If the file does not exist, no repository is personal.
 
 Use Bash for read-only commands only, for example `git log`, `git remote -v`, `gh pr view`, and `ls`. Never run the step. Never write a mode file. Write your judgment only with `risk-record.sh`.
 
