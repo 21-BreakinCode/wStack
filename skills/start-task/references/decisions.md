@@ -4,7 +4,7 @@ Goal: every question that a stage asks the user follows the `decision:` setting 
 
 Read the setting once per stage: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh" status` in `workspace_cwd` and read its `decision:` and `device:` lines. `decision: sleep` and `away: on` mean the same thing here. A line that reads `not set` counts as `interact`.
 
-This rule covers a question that has options, a question about an unclear spec, and a question about a choice inside the work. It does not cover the approval of the spec, a non-undoable step, or a guard ask. Those stay stops for the user in every setting. Away mode handles a non-undoable step with the `wstack:risk-judge` agent. The ship ask of the task page follows "sleep" only. With `decision: sleep`, "Ship stop" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/verify.md` answers it. In every other setting, it waits for the user on the task page.
+This rule covers a question that has options, a question about an unclear spec, and a question about a choice inside the work. It does not cover the approval of the spec, a non-undoable step, or a guard ask. Those stay stops for the user in every setting. One exception: step 8 of `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/confirmation.md` approves a spec with a low undo rating in sleep. Away mode handles a non-undoable step with the `wstack:risk-judge` agent. The ship ask of the task page follows "sleep" only. With `decision: sleep`, "Ship stop" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/verify.md` answers it. In every other setting, it waits for the user on the task page.
 
 ## sleep
 

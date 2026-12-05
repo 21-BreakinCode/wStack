@@ -40,6 +40,8 @@ The agent uses three helper skills: `build-task-page`, `capture-evidence`, and `
 
 A service contract is one YAML file per mapped service, in the vault next to the handover files. It states what the service does now. The top keys are `app_name`, `repo`, `base_branch`, `verified_commit`, `verified_at`, `pending`, `ignore`, `tags`, `summary`, `sections`, and `planned`. `team_docs`, `abilities`, `interfaces`, and `depends_on` list their `sources` globs.
 
+The optional section `risk` is the risk map. Each item names the paths where a change is hard to undo. It has `paths`, a `level` of `low`, `medium`, or `high`, and an `undo` line. The contract reader proposes new items in the gate patch, and you approve them with the spec. Confirmation rates each task from the paths that it plans to change, and writes `Undo rating:` under `## Scope`. After the work, wStack rates the changed files again. If the rating rose, the task stops for you. Three facts let wStack approve a spec itself under `decision: sleep`: the rating is `low`, no step is non-undoable, and the contract does not change.
+
 A `code` or `ops` task runs the contract gate in Confirmation. The gate finds the stale sections and patches them after you approve the spec. Each write keeps an undo copy. The drift check of the retro writes `<retro>.contract-before.yaml` in the Retros folder. `docs/spec.md` describes the gate, the views, and the scripts.
 
 ## Install

@@ -25,5 +25,7 @@ sections:
     items: []
   open_questions:
     items: []
+  risk:
+    items: []
 diagrams: {}
 planned: []

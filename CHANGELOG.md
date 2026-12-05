@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.24.0 - 2026-12-05
+
+- **feat:** A service contract can hold a risk map: the optional section `sections.risk`. Each item names the paths where a change is hard to undo, with `paths`, `level`, and `undo`. The contract note and page show it as "Risk map".
+- **feat:** The contract reader proposes risk items in the gate patch for migrations, auth, payment, infrastructure, and public API paths. You approve them with the spec.
+- **feat:** Confirmation rates each task with the new `scripts/risk_rate.py` and writes `undo_rating` in `spec.md` and an `Undo rating:` line under `## Scope`.
+- **feat:** After the work, wStack rates the files that really changed. If the rating rose, the task stops for you.
+- **feat:** Three facts let wStack approve a spec itself under `decision: sleep`: the undo rating is `low`, no step is non-undoable, and the contract does not change. Every other spec still waits for you.
+
 ## 0.23.1 - 2026-12-05
 
 - **fix:** The sleep Stop hook reads only the last line of a reply. It no longer treats a heading, a quoted "let me know" above the last line, `主要我`, or `需要我們` as a question. It now finds a question inside full-width brackets, such as `（要繼續嗎？）`.

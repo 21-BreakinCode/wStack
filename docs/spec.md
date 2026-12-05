@@ -59,7 +59,7 @@ wStack is a Claude Code plugin. It runs one fixed pipeline for most of the user'
 | Evidence | Proof that a check passed or failed: API logs, screenshots, videos, terminal recordings. |
 | Task page | The one HTML page of a task, `task.html`, with the sections Design, Develop details, Review points, and Decisions. Section 10 defines it. |
 | Guided diff | Code changes grouped by purpose. Each group has a one-line reason. |
-| Contract | One YAML file in the vault for each mapped service (`<app_name>.contract.yaml`). A script renders a vault note and an HTML page from it. It states what the service does now: abilities, interfaces, dependencies, consumers, and gotchas. It describes `origin/<base_branch>`. |
+| Contract | One YAML file in the vault for each mapped service (`<app_name>.contract.yaml`). A script renders a vault note and an HTML page from it. It states what the service does now: abilities, interfaces, dependencies, consumers, and gotchas. The optional `risk` section maps the paths that are hard to undo, and `scripts/risk_rate.py` rates a task from it. It describes `origin/<base_branch>`. |
 | Drift | The contract no longer matches the code. The check finds it by comparing `verified_commit` with `origin/<base_branch>`. |
 | Base branch | The branch that the contract describes, for example `main`. The contract frontmatter holds it as `base_branch`. |
 | Mobile mode | The user asks for mobile access. The task page then also gets a phone link from `scripts/phone-link.sh`. |
