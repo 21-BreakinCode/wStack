@@ -4,8 +4,8 @@
 
 - **fix:** `contract-validate.sh` names a badly shaped contract instead of a jq crash. Each of these is now an error that names the section: a section that is not a map, an `items` that is not a list, and an item that is not a map. This holds for every section, not only `risk`.
 - **fix:** `contract-refs.sh`, `contract-ref-shift.sh`, the contract renderer, and `risk_rate.py` stop on a badly shaped contract. Each error names the broken part and points to `contract-validate.sh`. Before, they crashed with a traceback, printed a jq error and exited 0, or skipped the part in silence. The new `scripts/contract_shape.py` holds the shape rules that they share.
-- **fix:** `contract-validate.sh` also names a `sources` element that is not a string, a plan item that is not a map, and `refs` that is not a list. Every shape error of the readers is now a validator error too.
-- **fix:** When `risk_rate.py`, `contract-ref-shift.sh`, or `contract-render.sh` exits non-zero, the skill shows you the error text and writes it in `run-log.md`. A failed re-rate or ref shift stops the task, because its check did not run.
+- **fix:** `contract-validate.sh` names three more shapes: a `sources` element that is not a string, a plan item that is not a map, and `refs` that is not a list. Every shape error of the readers is now a validator error too.
+- **fix:** If `risk_rate.py`, `contract-ref-shift.sh`, or `contract-render.sh` exits non-zero, the skill shows you the error text and writes it in `run-log.md`. A failed re-rate or ref shift stops the task. Its check did not run.
 - **feat:** A hook that must not block the session logs its error in `~/.wstack/errors.log`. `status` prints `errors: <n>`, and the band shows the count in red.
 - **docs:** `docs/runbook-errors.md` turns an error into a GitHub issue. `scripts/error-issue-draft.sh` drafts the issue, and `.github/ISSUE_TEMPLATE/harness-error.md` is the form. The draft is scrubbed and needs your yes before it is posted.
 - **docs:** `CLAUDE.md` opens with the top rule: errors speak out loud.
