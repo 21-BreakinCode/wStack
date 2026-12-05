@@ -74,6 +74,16 @@ assert "missing open_questions key exits 1" '[ "$rc" = "1" ] && echo "$err" | gr
 mutate extras '.sections.extras = {"items": []}'; run_case "$work_dir/extras.yaml"
 assert "unknown section key exits 1" '[ "$rc" = "1" ] && echo "$err" | grep -q extras'
 
+risk_item='{"text": "Migrations change the data shape.", "refs": ["app/config.py:147-152"], "paths": ["db/migrations/**"], "level": "high", "undo": "write and run a down migration"}'
+mutate risk ".sections.risk = {\"items\": [$risk_item]}"; run_case "$work_dir/risk.yaml"
+assert "risk: an optional section with a full item is valid" '[ "$rc" = "0" ] && [ -z "$err" ]'
+mutate risknolevel ".sections.risk = {\"items\": [$risk_item]} | .sections.risk.items[0].level = \"severe\""; run_case "$work_dir/risknolevel.yaml"
+assert "risk: a bad level exits 1" '[ "$rc" = "1" ] && echo "$err" | grep -q "risk\[0\]" && echo "$err" | grep -q severe'
+mutate risknopaths ".sections.risk = {\"items\": [$risk_item]} | del(.sections.risk.items[0].paths)"; run_case "$work_dir/risknopaths.yaml"
+assert "risk: an item without paths exits 1" '[ "$rc" = "1" ] && echo "$err" | grep -q "risk item without paths: risk\[0\]"'
+mutate risknoundo ".sections.risk = {\"items\": [$risk_item]} | .sections.risk.items[0].undo = \"\""; run_case "$work_dir/risknoundo.yaml"
+assert "risk: an item without an undo exits 1" '[ "$rc" = "1" ] && echo "$err" | grep -q "risk item without undo: risk\[0\]"'
+
 mutate nosources 'del(.sections.abilities.sources)'; run_case "$work_dir/nosources.yaml"
 assert "abilities without sources exits 1" '[ "$rc" = "1" ] && echo "$err" | grep -q abilities'
 

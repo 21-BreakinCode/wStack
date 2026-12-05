@@ -23,6 +23,8 @@ findings="$(printf '%s' "$contract_json" | jq -r '
   def hex_or_empty: type == "string" and (. == "" or test("^[0-9a-f]{4,64}$"));
   def section_keys: ["team_docs","abilities","interfaces","depends_on","consumers","gotchas","open_questions"];
   def with_sources: ["team_docs","abilities","interfaces","depends_on"];
+  def optional_keys: ["risk"];
+  def risk_levels: ["low","medium","high"];
   def word_count: [scan("\\S+")] | length;
   def kebab: type == "string" and test("^[a-z0-9]+(-[a-z0-9]+)*$");
   def as_obj: if type == "object" then . else {} end;
@@ -118,11 +120,19 @@ findings="$(printf '%s' "$contract_json" | jq -r '
     (if ($c.sections | type) != "object" then "E sections must be a map: sections"
      else
        (section_keys[] | select(. as $k | $c.sections | has($k) | not) | "E missing section: sections.\(.)"),
-       ($c.sections | keys[] | select(. as $k | section_keys | index($k) | not) | "E unknown section: sections.\(.)"),
+       ($c.sections | keys[] | select(. as $k | section_keys + optional_keys | index($k) | not) | "E unknown section: sections.\(.)"),
        (with_sources[] as $k | select($c.sections | has($k))
          | select(($c.sections[$k].sources | type) != "array")
          | "E missing sources: sections.\($k).sources"),
-       (section_keys[] as $k | select($c.sections | has($k)) | select($k != "team_docs")
+       (($c.sections.risk.items // []) | if type == "array" then to_entries[] else empty end
+         | . as $e | $e.value as $item | "risk[\($e.key)]" as $where
+         | (if ($item.paths | type) == "array" and ($item.paths | length) > 0 and all($item.paths[]; type == "string" and length > 0)
+            then empty else "E risk item without paths: \($where)" end),
+           (if (risk_levels | index($item.level)) then empty
+            else "E bad risk level: \($where): \($item.level) (use low, medium, or high)" end),
+           (if ($item.undo | type) == "string" and ($item.undo | length) > 0 then empty
+            else "E risk item without undo: \($where)" end)),
+       ((section_keys + optional_keys)[] as $k | select($c.sections | has($k)) | select($k != "team_docs")
          | ($c.sections[$k].items // []) | to_entries[]
          | . as $e | $e.value as $item
          | "\($k)[\($e.key)]" as $where
