@@ -6,7 +6,7 @@
 # A code task worktree starts at a fresh fetch of origin/HEAD (the remote default branch), never at the checkout's
 # HEAD. Its branch is <email local part>/<ticket key>/<slug> when the Goal names a ticket key, else wstack/<slug>.
 # The branch name goes to task_branch in spec.md and to branch in task.md.
-# A repository must have wStack.yaml (from /wstack:align-contract). device: mobile in it sets mobile in spec.md (the phone link).
+# A repository must have wStack.yaml (from /wstack:align-contract). device: mobile in it records mobile: true in spec.md. No step reads it since 0.26.0: the Inbox shows every task on the phone.
 # Exit codes:
 #   1 bad input
 #   6 git could not create the worktree ("could not create worktree: <stderr>")

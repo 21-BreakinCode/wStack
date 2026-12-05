@@ -8,8 +8,9 @@
 - **change:** Every page uses the Night Shift theme (`themes/night-shift.json`). `themes/gate.json` is gone.
 - **breaking:** The phone link and the page server are gone: `scripts/phone-link.sh`, `/wstack:mode phone`, and `page.mjs serve`. The Inbox over Tailscale (`plannotator inbox --tailscale`) shows the pages on the phone, for your own Tailscale account only.
 - **breaking:** R2 evidence is gone: the upload and delete scripts and the config keys `r2_bucket`, `evidence_domain`, and `evidence_retention_days`. Evidence stays on the Mac, and the Inbox keeps a copy of each attached file. `local_evidence_only_repos` still keeps media off pull requests. The guard still asks before the old delete script of an older plugin version runs.
-- **note:** The plannotator share link was checked and left out. It is a deprecated flow that uploads to plannotator.ai, expires after 7 days, and never sends the answer back to the session. `docs/decisions.md` (S-inbox) has the facts.
-- **note:** The retro page keeps its pasted Reply in this release, because the retro work in another branch changes `run-retro`.
+- **docs:** The plannotator share link was checked and left out. It is a deprecated flow that uploads to plannotator.ai, expires after 7 days, and never sends the answer back to the session. `docs/decisions.md` (S-inbox) has the facts.
+- **docs:** The retro page keeps its pasted Reply in this release. Moving it to the Inbox is the next step.
+
 ## 0.25.1 - 2026-12-06
 
 - **feat:** `docs/why-and-how.md` maps each wStack part to the failure of a long-running agent that it stops, how it works, and the model weakness it bets on. It also lists the bets to test again at a model release. `CLAUDE.md` asks each change to a part to update it.

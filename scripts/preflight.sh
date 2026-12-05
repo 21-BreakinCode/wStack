@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Usage: preflight.sh base | preflight.sh plan <need>...
-# needs: web video webp terminal r2 diagram. Reports only; never installs.
+# needs: web video webp terminal diagram. Reports only; never installs.
 set -euo pipefail
 
-CF_NODE_RANGE='^22.23.0 || ^24.22.0 || ^26.12.0'
 failed=0
 
 # true when $1 >= $2, comparing dot-separated numbers
@@ -35,17 +34,6 @@ check() {
     echo "OLD $tool ${found:-unknown} (need $min): $install"; failed=1; return
   fi
   echo "OK $tool ${found:-unknown}"
-}
-
-node_accepted_by_cf() {
-  local major minor
-  major="${1#v}"; major="${major%%.*}"
-  case "$major" in
-    22) version_ge "${1#v}" 22.23.0 ;;
-    24) version_ge "${1#v}" 24.22.0 ;;
-    26) version_ge "${1#v}" 26.12.0 ;;
-    *) return 1 ;;
-  esac
 }
 
 check_playwright_cli() { check playwright-cli 'playwright-cli --version' '' 'npm i -g @playwright/cli@0.1.24'; }
@@ -97,22 +85,6 @@ check_playwright() {
   fi
 }
 
-check_r2() {
-  local node_found cf_install='npm i -g cf@1.0.0-rc.1, then cf auth login'
-  check cf 'cf --version' '' "$cf_install"
-  node_found="$(node --version 2>/dev/null || true)"  # expected: no node is reported as OLD below
-  if [ -z "$node_found" ] || ! node_accepted_by_cf "$node_found"; then
-    echo "OLD node ${node_found:-unknown} (need $CF_NODE_RANGE): mise use -g node@26"; failed=1
-  fi
-  if command -v cf >/dev/null 2>&1; then  # expected: probe: no cf means the cf block is skipped
-    # S4: logged-out `cf auth whoami` exits 0 and prints {"authenticated": false, ...}
-    local whoami_json authenticated
-    whoami_json="$(cf auth whoami 2>/dev/null || true)"  # expected: a failed whoami is reported as MISSING cf auth
-    authenticated="$(printf '%s' "$whoami_json" | jq -r '.authenticated' 2>/dev/null || true)"  # expected: bad JSON is reported as MISSING cf auth
-    [ "$authenticated" = "true" ] || missing 'cf auth' 'cf auth login'
-  fi
-}
-
 check_need() {
   case "$1" in
     web) check_playwright ;;
@@ -120,7 +92,6 @@ check_need() {
     video) check_video ;;
     webp) check cwebp 'cwebp -version' '' 'brew install webp' ;;
     terminal) check vhs 'vhs --version' '' 'brew install vhs' ;;
-    r2) check_r2 ;;
     *) echo "unknown need: $1" >&2; exit 2 ;;
   esac
 }

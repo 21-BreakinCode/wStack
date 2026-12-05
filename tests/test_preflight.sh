@@ -27,8 +27,6 @@ fresh_bin() {  # system utilities the script needs, plus stubs for every tool
   make_stub ffmpeg 'if [ "$1" = "-encoders" ]; then echo " V....D libx264"; echo " V....D libx265"; else echo "ffmpeg version 7.1"; fi'
   make_stub cwebp 'echo "1.5.0"'
   make_stub vhs 'echo "vhs version 0.9.0"'
-  ln -s "$repo_root/tests/fixtures/bin/cf" "$stub_bin/cf"
-  export FAKE_CF_AUTH=loggedin
   mkdir -p "$work_dir/ffmpeg-1013"; export FAKE_FFMPEG_DIR="$work_dir/ffmpeg-1013"
 }
 
@@ -94,33 +92,6 @@ run_preflight base
 assert "base without playwright-cli exits 1" '[ "$rc" = "1" ]'
 assert "base names the playwright-cli install" 'echo "$output" | grep_all -x "MISSING playwright-cli: npm i -g @playwright/cli@0.1.24"'
 
-fresh_bin; make_stub node 'echo "v25.1.0"'
-run_preflight plan r2
-assert "r2 with node 25 exits 1" '[ "$rc" = "1" ]'
-assert "r2 with node 25 names mise" 'echo "$output" | grep_all "mise use -g node@26"'
-
-fresh_bin
-run_preflight plan r2
-assert "r2 all fine exits 0" '[ "$rc" = "0" ]'
-
-fresh_bin; make_stub cf 'if [ "$1" = "auth" ]; then exit 1; else echo "1.0.0-rc.1"; fi'
-run_preflight plan r2
-assert "r2 whoami exit 1 exits 1" '[ "$rc" = "1" ] && echo "$output" | grep_all "^MISSING cf auth: cf auth login"'
-
-fresh_bin; export FAKE_CF_AUTH=loggedout
-run_preflight plan r2
-assert "r2 logged out (exit 0, authenticated false) exits 1" '[ "$rc" = "1" ]'
-assert "r2 logged out reports MISSING cf auth" 'echo "$output" | grep_all -x "MISSING cf auth: cf auth login"'
-
-fresh_bin; make_stub cf 'if [ "$1" = "auth" ]; then echo "not json at all"; else echo "1.0.0-rc.1"; fi'
-run_preflight plan r2
-assert "r2 whoami not JSON exits 1" '[ "$rc" = "1" ] && echo "$output" | grep_all -x "MISSING cf auth: cf auth login"'
-
-fresh_bin; export FAKE_CF_AUTH=loggedin
-run_preflight plan r2
-assert "r2 logged in (authenticated true) exits 0" '[ "$rc" = "0" ]'
-assert "r2 logged in has no MISSING cf auth" '! echo "$output" | grep_all "MISSING cf auth"'
-
 fresh_bin; make_stub ffmpeg 'if [ "$1" = "-encoders" ]; then echo " V....D libx264"; else echo "ffmpeg version 7.1"; fi'
 run_preflight plan video
 assert "video without libx265 exits 1" '[ "$rc" = "1" ]'
@@ -150,7 +121,7 @@ run_preflight plan web
 assert "failing dry run is MISSING" '[ "$rc" = "1" ] && echo "$output" | grep_all "^MISSING playwright ffmpeg"'
 
 fresh_bin
-run_preflight plan web video webp terminal r2 diagram
+run_preflight plan web video webp terminal diagram
 assert "all needs satisfied exits 0" '[ "$rc" = "0" ]'
 
 fresh_bin; make_stub playwright-cli 'echo "0.1.24"; exit 1'
