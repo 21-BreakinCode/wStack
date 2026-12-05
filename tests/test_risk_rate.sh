@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# risk_rate.py: the undo rating of a task from the risk section of its service contract.
+set -euo pipefail
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$repo_root/tests/_assert.sh"
+work_dir="$(mktemp -d)"
+trap 'rm -rf "$work_dir"' EXIT
+rate() { python3 "$repo_root/scripts/risk_rate.py" "$@"; }
+
+contract="$work_dir/svc.contract.yaml"
+cat > "$contract" <<'YAML'
+app_name: svc
+sections:
+  risk:
+    items:
+      - text: Migrations change the data shape.
+        refs: [db/migrations/0001.sql:1]
+        paths: [db/migrations/**]
+        level: high
+        undo: write and run a down migration
+      - text: The auth middleware guards every route.
+        refs: [app/auth.py:1]
+        paths: [app/auth.py, app/auth/*]
+        level: medium
+        undo: revert the commit and redeploy
+YAML
+no_risk="$work_dir/plain.contract.yaml"
+printf 'app_name: plain\nsections:\n  gotchas:\n    items: []\n' > "$no_risk"
+
+assert "a migration path rates high" '[ "$(rate "$contract" db/migrations/0002_add.sql | head -1)" = "rating: high" ]'
+assert "the highest match wins" '[ "$(rate "$contract" app/auth.py db/migrations/x.sql README.md | head -1)" = "rating: high" ]'
+assert "an auth path rates medium" '[ "$(rate "$contract" ./app/auth/session.py | head -1)" = "rating: medium" ]'
+assert "a path with no match rates low" '[ "$(rate "$contract" README.md)" = "rating: low" ]'
+assert "no paths rates low" '[ "$(rate "$contract")" = "rating: low" ]'
+assert "a match line names the path, level, glob, reason, and undo" \
+  '[ "$(rate "$contract" app/auth.py | sed -n 2p)" = "match: app/auth.py medium app/auth.py: The auth middleware guards every route. Undo: revert the commit and redeploy" ]'
+assert "a contract with no risk items rates unknown" '[ "$(rate "$no_risk" app/auth.py)" = "rating: unknown" ]'
+missing_rc=0; rate "$work_dir/none.yaml" a 2>/dev/null || missing_rc=$?
+assert "a missing contract exits 2" '[ "$missing_rc" = 2 ]'
+assert "Python 3.9 syntax" 'python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read(), feature_version=(3,9))" "$repo_root/scripts/risk_rate.py"'
+
+finish
