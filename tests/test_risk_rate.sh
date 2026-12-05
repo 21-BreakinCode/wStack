@@ -48,9 +48,11 @@ assert "patch: a patch without risk keeps the contract items" \
 assert "patch: risk items make a plain contract rated" '[ "$(rate --patch "$patch" "$no_risk" docs/a.md | head -1)" = "rating: medium" ]'
 bad="$work_dir/bad.contract.yaml"
 printf 'sections:\n  risk:\n    items:\n      - x\n      - text: Auth.\n        paths: [app/auth.py]\n        level: medium\n        undo: revert\n' > "$bad"
-assert "shape: a string item is skipped, not a crash" '[ "$(rate "$bad" app/auth.py | head -1)" = "rating: medium" ]'
+bad_rc=0; bad_err="$(rate "$bad" app/auth.py 2>&1 >/dev/null)" || bad_rc=$?
+assert "shape: a string item stops with a named error" '[ "$bad_rc" = 2 ] && [[ "$bad_err" == *"sections.risk.items[0]"* && "$bad_err" == *contract-validate.sh* ]]'
 printf 'sections:\n  risk:\n    items:\n      - text: Odd.\n        paths: db/**\n        level: 3\n        undo: x\n' > "$bad"
-assert "shape: odd paths and level do not crash" 'rate "$bad" db/a.sql >/dev/null'
+bad_rc=0; bad_err="$(rate "$bad" db/a.sql 2>&1 >/dev/null)" || bad_rc=$?
+assert "shape: odd paths and level stop with named errors" '[ "$bad_rc" = 2 ] && [[ "$bad_err" == *"paths"* && "$bad_err" == *"level"* && "$bad_err" != *Traceback* ]]'
 assert "Python 3.9 syntax" 'python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read(), feature_version=(3,9))" "$repo_root/scripts/risk_rate.py"'
 
 finish

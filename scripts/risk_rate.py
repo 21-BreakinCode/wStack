@@ -16,17 +16,27 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import contract_shape  # noqa: E402  the sibling script holds the shared shape rules
+
 LEVEL_RANK = {"low": 1, "medium": 2, "high": 3}
 
 
 def risk_section(yaml_file: str):
-    """The sections.risk map of a contract or a gate patch, or None when the file has none."""
+    """The sections.risk map of a contract or a gate patch, or None when the file has none.
+
+    A badly shaped file raises ValueError with each broken part named, so nothing is rated in silence.
+    """
     if not Path(yaml_file).is_file():
         raise ValueError(f"no such file: {yaml_file}")
-    run = subprocess.run(["yq", "-o", "json", ".sections.risk", yaml_file], capture_output=True, text=True, check=False)
+    run = subprocess.run(["yq", "-o", "json", ".", yaml_file], capture_output=True, text=True, check=False)
     if run.returncode != 0:
         raise ValueError(f"cannot read {yaml_file}: {run.stderr.strip()}")
-    return json.loads(run.stdout or "null")
+    data = json.loads(run.stdout or "null") or {}
+    errors = contract_shape.shape_errors(data)
+    if errors:
+        raise ValueError(f"{yaml_file} has shape errors: " + "; ".join(errors) + ". " + contract_shape.FIX_HINT)
+    return (data.get("sections") or {}).get("risk")
 
 
 def risk_items(contract_file: str, patch_file: str = "") -> list:
@@ -35,14 +45,11 @@ def risk_items(contract_file: str, patch_file: str = "") -> list:
     if patch_file:
         patch_section = risk_section(patch_file)
         section = patch_section if patch_section is not None else section
-    items = section.get("items") if isinstance(section, dict) else None
-    # A badly shaped item is skipped: contract-validate.sh names it.
-    return [item for item in items if isinstance(item, dict)] if isinstance(items, list) else []
+    return (section or {}).get("items") or []
 
 
 def first_match(path: str, item: dict):  # shortcut: fnmatch lets * cross "/", so app/* also matches app/a/b.py
-    globs = item.get("paths") if isinstance(item.get("paths"), list) else []
-    return next((glob for glob in globs if isinstance(glob, str) and fnmatch.fnmatchcase(path, glob)), None)
+    return next((glob for glob in item.get("paths") or [] if fnmatch.fnmatchcase(path, glob)), None)
 
 
 def rate(items: list, paths: list) -> list:

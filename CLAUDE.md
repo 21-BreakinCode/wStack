@@ -2,6 +2,15 @@
 
 wStack is a Claude Code plugin. The repository root is the plugin root.
 
+## 最高指導開發原則: errors speak out loud
+
+This rule wins over every other rule in this file. An error in the wStack flow is never swallowed, so each run shows what to improve next.
+
+- A script that finds a problem exits non-zero. Its message names the broken part and the fix. It never skips the problem in silence.
+- A skill or agent that gets a non-zero exit tells the user the stderr text in its reply. Inside a task, it also writes the text in `run-log.md`.
+- A hook that must not block the session (fail open) appends the error to `~/.wstack/errors.log`. The band shows the count until the user clears the file.
+- `2>/dev/null`, `|| true`, and a broad `except` are allowed only for an expected outcome, such as a probe that can find nothing. A one-line comment on the same line says why.
+
 ## Before every commit
 
 Run the test files that cover the change, for example `python3 tests/contract/test_contract_diagrams_svg.py` or `bash tests/test_contract_render.sh`.

@@ -93,6 +93,6 @@ assert "diagram refs are checked, each distinct ref once ($(printf "%s\n" "$out"
 
 new_world; set_refs "cmd/main.go:1"
 yq -i '.sections.gotchas = {"items": "x"} | .sections.interfaces.items = ["x", {"text": "c", "refs": "cmd/main.go:1"}]' "$CONTRACT"; run
-assert "shape: badly shaped sections skip their refs and raise no jq error" '[ $rc = 0 ] && [ -z "$err" ] && [ "$out" = "refs: 1 checked, 0 bad, 0 unchecked" ]'
+assert "shape: badly shaped sections stop with named errors" '[ $rc = 2 ] && [[ "$err" == *"sections.gotchas.items"* && "$err" == *"sections.interfaces.items[0]"* && "$err" == *contract-validate.sh* ]]'
 
 finish

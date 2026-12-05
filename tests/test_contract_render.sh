@@ -168,14 +168,12 @@ assert "risk: the note shows a Risk map after Gotchas" '[ "$(grep -E "^## " "$ri
 assert "risk: the note item names the level, paths, and undo" 'grep -qF "level: high, paths: \`db/migrations/**\`, undo: write a down migration" "$risk_note"'
 assert "risk: the page shows the Risk map with the level" 'grep -q "<h2>Risk map</h2>" "$risk_page" && grep -qF "level: high" "$risk_page"'
 
-for shape in '"x"' '{"items": "x"}' '{"items": ["x", {"text": "Kept gotcha.", "refs": ["app/w.py:1"]}]}' '{"sources": "x", "items": []}'; do
+note_before_bad="$(cat "$risk_vault/svc.md")"
+for shape in '"x"' '{"items": "x"}' '{"items": ["x"]}' '{"sources": "x", "items": []}'; do
   cp "$risk_vault/svc.contract.yaml" "$risk_vault/bad.contract.yaml"
-  yq -i ".sections.gotchas = $shape | .sections.abilities.sources = \"x\"" "$risk_vault/bad.contract.yaml"
-  rc=0; warn="$("$render" "$risk_vault/bad.contract.yaml" 2>&1 >/dev/null)" || rc=$?
-  assert "shape: gotchas = $shape renders with a warning, not a crash" '[ "$rc" = 0 ] && [[ "$warn" == *"sections.gotchas"* || "$shape" == *sources* ]] && [[ "$warn" != *Traceback* ]]'
+  yq -i ".sections.gotchas = $shape" "$risk_vault/bad.contract.yaml"
+  rc=0; err="$("$render" "$risk_vault/bad.contract.yaml" 2>&1 >/dev/null)" || rc=$?
+  assert "shape: gotchas = $shape stops with a named error, not a crash" '[ "$rc" != 0 ] && [[ "$err" == *"sections.gotchas"* && "$err" == *contract-validate.sh* && "$err" != *Traceback* ]]'
 done
-cp "$risk_vault/svc.contract.yaml" "$risk_vault/bad.contract.yaml"
-yq -i '.sections.gotchas = {"items": ["x", {"text": "Kept gotcha.", "refs": ["app/w.py:1"]}]}' "$risk_vault/bad.contract.yaml"
-"$render" "$risk_vault/bad.contract.yaml" >/dev/null 2>&1
-assert "shape: a good item next to a bad one still renders" 'grep -qF "Kept gotcha." "$risk_vault/svc.md"'
+assert "shape: a refused render keeps the old note" '[ "$(cat "$risk_vault/svc.md")" = "$note_before_bad" ]'
 finish

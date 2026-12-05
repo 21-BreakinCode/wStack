@@ -6,9 +6,8 @@ source "$refs_lib_dir/frontmatter.sh"
 cross_form='^[^/@:]+/[^/@:]+@[0-9a-f]+:'
 # contract_ref_lines <contract_json>: print each distinct ref of all sections, planned, and diagrams once, one per line.
 contract_ref_lines() {
-  # Each step keeps only the right type, so a badly shaped section skips its refs: contract-validate.sh names it.
-  jq -r '[(.sections | objects | .[] | objects | .items | arrays | .[] | objects | .refs | arrays | .[]),
-          (.planned | arrays | .[] | objects | .refs | arrays | .[]),
+  jq -r '[(.sections // {} | .[] | objects | .items // [] | .[] | objects | .refs // [] | .[]),
+          (.planned // [] | .[] | objects | .refs // [] | .[]),
           (.diagrams // {} | .. | objects | select(has("refs")) | .refs | arrays | .[])] | .[] | strings' <<<"$1" | awk '!seen[$0]++'
 }
 

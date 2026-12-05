@@ -26,6 +26,11 @@ for commit in "$old_commit" "$new_commit"; do
   git -C "$repo_dir" cat-file -e "$commit^{commit}" 2>/dev/null || fail "unknown commit: $commit"
 done
 contract_json="$(yq -o=json '.' "$contract_file")" || fail "contract is not valid YAML: $contract_file"
+
+# A badly shaped contract stops here with each broken part named, so no ref is skipped in silence.
+shape_errors="$(python3 "$plugin_root/scripts/contract_shape.py" <<<"$contract_json")" \
+  || fail "the contract has shape errors. Run contract-validate.sh on it, and fix each error:
+$shape_errors"
 changed_files="$(git -C "$repo_dir" -c core.quotepath=off diff --name-only --no-renames "$old_commit" "$new_commit")"
 load_clone_mapping "$mapping_from"
 

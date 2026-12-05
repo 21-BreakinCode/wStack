@@ -25,6 +25,11 @@ command -v yq >/dev/null 2>&1 || fail "yq is required but not installed"
 git -C "$repo_dir" rev-parse --git-dir >/dev/null 2>&1 || fail "not a git repository: $repo_dir"
 
 contract_json="$(yq -o=json '.' "$contract_file")" || fail "contract is not valid YAML: $contract_file"
+
+# A badly shaped contract stops here with each broken part named, so no ref is skipped in silence.
+shape_errors="$(python3 "$plugin_root/scripts/contract_shape.py" <<<"$contract_json")" \
+  || fail "the contract has shape errors. Run contract-validate.sh on it, and fix each error:
+$shape_errors"
 verified_commit="$(jq -r '.verified_commit // "" | tostring' <<<"$contract_json")"
 [ -n "$verified_commit" ] || fail "contract has no verified_commit: $contract_file"
 
