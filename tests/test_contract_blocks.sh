@@ -44,7 +44,7 @@ fill() {  # <text> then <placeholder> <value> pairs
 }
 raw_block() {  # <block name>: the block text as the skill shows it
   case "$1" in
-    step9) block_after "$confirmation" '9. If `$task_dir/contract-brief.md`' ;;
+    step9) block_after "$confirmation" '9. First lock the verification plan' ;;
     pending-add) block_after "$deliver" '2. Add the pending item.' ;;
     decisions) block_after "$deliver" '3. Write the decision files.' ;;
     merged) block_after "$deliver" '- `MERGED`:' ;;
