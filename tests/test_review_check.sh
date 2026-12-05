@@ -114,6 +114,42 @@ printf -- '---\ntask_id: %s\nheld: [oops\n---\n' "$task_id" > "$task_dir/report.
 status=0; err="$(bash "$script" gate "$task_dir" 2>&1 >/dev/null)" || status=$?
 assert "held: bad JSON fails the gate and names report.md" '[ "$status" = 1 ] && [[ "$err" == *"held in "*"report.md is not a JSON array"* ]]'
 
+# plan lock: the gate grades against the verification plan that the user approved
+rm -f "$task_dir/report.md"
+spec="$task_dir/spec.md"
+make_spec() {  # <verification plan lines>
+  printf -- '---\ntask_id: %s\nplan_sha:\napproved_at:\n---\n\n## Goal\n\nDo it.\n\n## Verification plan\n\n<!-- skip note -->\n%s\n\n## Non-undoable steps\n\nNone\n' "$task_id" "$1" > "$spec"
+}
+approved_plan=$'- unit tests: bash t.sh. Pass: exit 0.\n- page check: open it. Pass: no error.'
+make_review "$no_findings" "$good_decisions" "$good_evidence"; make_page; make_spec "$approved_plan"
+out="$(bash "$script" lock "$task_dir")"
+locked_sha="$(fm_get "$spec" plan_sha)"
+assert "lock: writes a 64-hex plan_sha and prints it" '[[ "$locked_sha" =~ ^[0-9a-f]{64}$ ]] && [[ "$out" == *"$locked_sha"* ]]'
+err="$(bash "$script" gate "$task_dir" 2>&1 >/dev/null)"
+assert "lock: an unchanged plan passes the gate with no warning" '[ "$(fm_get "$review" result)" = pass ] && [ -z "$err" ]'
+fm_set "$spec" approved_at 2026-01-01T00:00:00Z
+sed -i.bak 's/^## Goal$/## Goal changed/' "$spec"; rm -f "$spec.bak"
+bash "$script" gate "$task_dir" >/dev/null
+assert "lock: a change outside the plan keeps the gate passing" '[ "$(fm_get "$review" result)" = pass ]'
+make_spec "$approved_plan"$'\n- allowed skip: page check: no browser'; fm_set "$spec" plan_sha "$locked_sha"
+gate_fails "the plan gained a line after approval" "verification plan changed after approval"
+make_spec $'- unit tests: bash t.sh. Pass: exit 0.'; fm_set "$spec" plan_sha "$locked_sha"
+gate_fails "the plan lost a check after approval" "verification plan changed after approval"
+make_spec "$approved_plan"; fm_set "$spec" plan_sha "$locked_sha"
+printf '\n' >> "$spec"; sed -i.bak 's/^<!-- skip note -->$/<!-- another note -->/' "$spec"; rm -f "$spec.bak"
+bash "$script" gate "$task_dir" >/dev/null
+assert "lock: blank lines and comment lines do not count as a change" '[ "$(fm_get "$review" result)" = pass ]'
+make_spec "$approved_plan"
+fm_set "$review" result ""
+status=0; err="$(bash "$script" gate "$task_dir" 2>&1 >/dev/null)" || status=$?
+assert "lock: an empty plan_sha (a task approved before the lock) passes and warns" '[ "$status" = 0 ] && [ "$(fm_get "$review" result)" = pass ] && [[ "$err" == *"warning"*"plan_sha"* ]]'
+make_spec ""
+status=0; err="$(bash "$script" lock "$task_dir" 2>&1 >/dev/null)" || status=$?
+assert "lock: an empty verification plan exits 1 and names the section" '[ "$status" = 1 ] && [[ "$err" == *"Verification plan"* ]] && [ -z "$(fm_get "$spec" plan_sha)" ]'
+rm -f "$spec"
+status=0; bash "$script" lock "$task_dir" >/dev/null 2>&1 || status=$?
+assert "lock: a missing spec.md exits 2" '[ "$status" = 2 ]'
+
 # usage
 status=0; bash "$script" >/dev/null 2>&1 || status=$?
 assert "no arguments exits 2" '[ "$status" = 2 ]'

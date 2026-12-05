@@ -10,12 +10,18 @@
 #          $HOME/.wstack/pages/<task_id>/task.html with the develop-details section id (the Verify build, not only the
 #          Confirmation one). If all hold, sets result: pass and the counts. --check-only sets nothing.
 #          A non-empty "held" list in report.md is printed and is not a failure.
+#          When spec.md has plan_sha, the lines under "## Verification plan" must still hash to it. An empty plan_sha
+#          (a task approved before the lock) or a missing spec.md prints a warning and is not a failure.
+#        review-check.sh lock <task_dir>
+#          Sets plan_sha in spec.md: the sha256 of the non-blank, non-comment lines under "## Verification plan".
+#          Confirmation runs it when it sets approved_at, so the gate grades against the plan the user approved.
+#          Exit 1: the section is empty. Nothing is set.
 # Exit codes: 0 ok, 1 a check failed (each failure is on stderr), 2 bad call.
 set -euo pipefail
 lib_source_dir="${BASH_SOURCE[0]}"; lib_source_dir="${lib_source_dir%/*}"; [ "$lib_source_dir" != "${BASH_SOURCE[0]}" ] || lib_source_dir=.
 source "$lib_source_dir/lib/frontmatter.sh"
 
-usage() { echo "usage: review-check.sh counts <review.md> | gate <task_dir> [--check-only]" >&2; exit 2; }
+usage() { echo "usage: review-check.sh counts <review.md> | gate <task_dir> [--check-only] | lock <task_dir>" >&2; exit 2; }
 
 section_lines() {  # <file> <heading>: the non-blank lines under "## <heading>", up to the next "## " heading
   awk -v heading="## $2" '
@@ -24,6 +30,13 @@ section_lines() {  # <file> <heading>: the non-blank lines under "## <heading>",
     /^## / { inside = 0 }
     inside && $0 !~ /^[ \t]*$/ && $0 !~ /^<!--.*-->$/ { print }
   ' "$1"
+}
+
+plan_sha_of() {  # <spec.md>: the sha256 of the verification plan lines, or nothing for an empty section
+  local plan_lines
+  plan_lines="$(section_lines "$1" "Verification plan")"
+  [ -n "$plan_lines" ] || return 0  # expected: an empty plan has no hash, and each caller names that case
+  printf '%s\n' "$plan_lines" | { sha256sum 2>/dev/null || shasum -a 256; } | awk '{ print $1 }'  # expected: macOS has no sha256sum
 }
 
 # Prints "<blocking> <non-blocking>" for review.md. A bad heading goes to stderr and the function returns 1.
@@ -103,6 +116,15 @@ case "$command_name" in
       || fail "held in $task_dir/report.md is not a JSON array: $held"
     [ -z "$held_names" ] || echo "held: $held_names"
 
+    spec="$task_dir/spec.md"
+    if [ ! -f "$spec" ]; then
+      echo "review-check: warning: no spec.md, so the gate cannot prove the verification plan is the approved one: $spec" >&2
+    elif [ -z "$(fm_get "$spec" plan_sha)" ]; then
+      echo "review-check: warning: spec.md has no plan_sha, so the gate cannot prove the verification plan is the approved one. Confirmation runs review-check.sh lock at approval from 0.25.1 on." >&2
+    elif [ "$(plan_sha_of "$spec")" != "$(fm_get "$spec" plan_sha)" ]; then
+      fail "the verification plan changed after approval: restore the approved plan, or send the spec back to Confirmation for a new approval"
+    fi
+
     [ "$failures" -eq 0 ] || exit 1
     if [ "$check_only" -eq 0 ]; then
       fm_set "$review" blocking_findings "$blocking"
@@ -110,6 +132,15 @@ case "$command_name" in
       fm_set "$review" result pass
     fi
     echo "gate: pass"
+    ;;
+  lock)
+    [ $# -eq 2 ] || usage
+    spec="$2/spec.md"
+    [ -f "$spec" ] || { echo "review-check: no such file: $spec" >&2; exit 2; }
+    sha="$(plan_sha_of "$spec")"
+    [ -n "$sha" ] || { echo "review-check: ## Verification plan in $spec is empty: write the checks before approval" >&2; exit 1; }
+    fm_set "$spec" plan_sha "$sha"
+    echo "plan_sha: $sha"
     ;;
   *) usage ;;
 esac

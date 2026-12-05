@@ -52,3 +52,4 @@ A test that binds a port it chose first gets the line `# test-lane: serial`. A p
 - `docs/spec.md` is the spec.
 - `docs/superpowers/specs/2026-11-18-wstack-design.md` is the design doc. Git ignores `docs/superpowers/`, so its specs and plans exist only on this Mac. Read them by path: search tools that follow `.gitignore` skip them.
 - `docs/decisions.md` holds decisions and spike results.
+- `docs/why-and-how.md` maps each wStack part to the failure it stops. When a change adds, removes, or changes a part, update the file in the same commit.

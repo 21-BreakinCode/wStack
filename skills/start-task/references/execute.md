@@ -10,6 +10,7 @@ Set `$task_dir`, `$vault`, and `$scripts` as in `SKILL.md`. Change every frontma
 1. If `status` is `waiting-user`, read the last item of `stopped_for_user` in `run-log.md`. Go on as "Stop items" in `SKILL.md` says for its `stage`.
 2. If `started_at` in `run-log.md` is empty, set it once to `date -u +%Y-%m-%dT%H:%M:%SZ`: `bash "$scripts/frontmatter-set.sh" "$task_dir/run-log.md" started_at <time>`. Never set it again.
 3. For a code task, work in `workspace_cwd`. The branch is `task_branch` in the frontmatter of `spec.md`. If it is empty, it is `wstack/<slug>`, and `<slug>` is the task id without its date prefix. Run `git switch <branch>`, or `git switch -c <branch>` if the branch does not exist. `launch-task.sh` made `workspace_cwd` a worktree on that branch, so the switch usually changes nothing. Commit only on that branch. Never commit to the default branch.
+4. If `started_at` was already set when you reached step 2, Execute ran before, maybe in another session. Orient before new work. Read the last 20 lines of `run-log.md`. For a code task, run `git log --oneline -20` and `git status --short` in `workspace_cwd`. Then run the fastest check of `## Verification plan` as a smoke test. If it fails, fix that first, before new work, and write the `step` line `baseline broken: <check>: <first failing line>`. Count it as a failed try: write a `retry` line and add 1 to `retries`, as "Retry" says. If it passes, write the `step` line `orientation: <check> passed`.
 
 ## Log
 

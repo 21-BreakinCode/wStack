@@ -8,6 +8,7 @@ workspace_cwd:
 task_branch:
 session_ids: []
 approved_at:
+plan_sha:
 retro_read:
 created_at: {{created_at}}
 ---

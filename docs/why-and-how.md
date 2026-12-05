@@ -1,0 +1,156 @@
+# Why and how
+
+This file maps each part of wStack to the problem it solves. wStack is a harness: the code and the rules around an agent that let it run a long task without the user. Each part stops one way that a long-running agent fails. Each part also bets on a model weakness, so each part names the bet. When a model release removes the weakness, the part can go.
+
+The failure list comes from two Anthropic articles: "Effective harnesses for long-running agents" and "Harness design for long-running application development". The user keeps notes on them in the vault, in `03Resource/Zettelkasten/Fleeting/LongRunningTasksHarnessImpl/`.
+
+## How to keep this file true
+
+This file shows the current design only. History goes to `CHANGELOG.md`, and decisions go to `docs/decisions.md`.
+
+- If a change adds, removes, or changes a part below, update its row in the map and its section in the same commit.
+- If a change removes a part, write which bet went stale and what showed it.
+- Each section names its files. If you rename a file, change its name here too.
+
+## The map
+
+| Failure | What you see | wStack part |
+|---|---|---|
+| One-shot exhaustion | The agent builds too much at once, and the context runs out mid-change | Spec with scope, one task per branch |
+| Early victory | A fresh agent sees progress and calls the task done | Verification plan, evidence lines, the plan lock, the review gate |
+| Messy handoff | The next session builds on a broken or unknown state | Task folder state, status router, orientation, pause and handover |
+| Self-evaluation bias | The builder praises its own work | Reviewer agent in a fresh context, evidence from the real product |
+| Scope drift and patch loops | The target moves, and patches pile up | Approved spec, re-review after each edit, retry limit, wrong-spec path |
+| Unsafe autonomy | The agent runs a step that it cannot undo | Worktree, undo steps, undo rating, guard hook, risk judge |
+| Stopping to ask | The agent stops for the user who is away | Sleep and away modes, sleep stop hook, decision table |
+| Stale code knowledge | The agent works from an old picture of the service | Service contract, contract reader, contract hook |
+| Silent harness errors | A failed step hides, so nobody fixes the harness | Errors speak out loud, the error log |
+| Stale harness | A part stays after the model outgrew it | Retro |
+
+The first five rows are the five failure modes of the articles. The last five are wStack's own.
+
+## Spec and Confirmation
+
+Problem: with a short prompt, an agent either builds too much in one pass or builds too little. A spec with wrong low-level detail also sends every later step the wrong way.
+
+How: `/start-task` turns the idea into `spec.md` with eight sections: Goal, Scope, Moves and renames, Verification plan, Non-undoable steps, Deliver targets, Contract changes, and Decisions. The user approves it on the task page before any work starts. Each code task gets its own git worktree and branch, so one task is one unit of work. The spec names what to deliver and how to prove it. It leaves the code design to Execute.
+
+Files: `skills/start-task/SKILL.md`, `skills/start-task/references/confirmation.md`, `templates/spec.md`, `scripts/new-task-folder.sh`, `scripts/launch-task.sh`.
+
+Bet: the model under-scopes or over-scopes a short request, and it cannot tell "done" without a written target.
+
+## Task folder state
+
+Problem: each session starts with no memory. Without state outside the context, the next session guesses.
+
+How: every task has a folder in the vault. `task.md` holds the goal line. The `work/` folder holds `spec.md`, `run-log.md`, `review.md`, and `report.md`. The `status` field in the front matter of `spec.md` is the one source of the stage. `run-log.md` holds one timestamped line for each step, retry, and stop, and a `stopped_for_user` list for each stop. Scripts change front matter, so a model rewrite cannot damage it.
+
+Files: `templates/run-log.md`, `templates/review.md`, `templates/report.md`, `scripts/frontmatter-set.sh`, `scripts/lib/frontmatter.sh`, `scripts/lib/task-dir.sh`.
+
+Bet: the model loses detail across a context reset or a compaction, and it edits free text more freely than fixed fields.
+
+## Status router, orientation, pause, and handover
+
+Problem: a resumed session builds on top of a state that it does not know, or on top of a broken result.
+
+How: `/start-task --task <id>` reads `status` and jumps to its stage. With no arguments, it lists the open tasks. When Execute starts and the run log already has Execute lines, the agent orients first. It reads the last run-log lines, `git log --oneline -20`, and `git status --short`. Then it runs the fastest check of the verification plan as a smoke test, and it fixes a broken baseline before new work. `/pause-work` stops every agent and shell and writes a job that any session can continue. `/handover` writes a handover note for a topic.
+
+Files: `skills/start-task/references/execute.md` (Start), `skills/start-task/references/continue.md`, `skills/pause-work/SKILL.md`, `skills/handover/SKILL.md`, `scripts/list-open-tasks.sh`, `scripts/list-pause-notes.sh`.
+
+Bet: the model does not check the state before it works, and it does not notice that an earlier session left the work broken.
+
+## Verification plan, evidence, and the review gate
+
+Problem: an agent calls a task done after a partial check. A later agent can also weaken the target, for example with a new skip, and then pass it.
+
+How: the spec lists each check with its pass rule and its evidence. Verify runs each check, and `capture-evidence` saves a file for each one under `## Evidence` in `review.md`. Browser checks use real page captures, not only command output. `find-test-skips.sh` fails a test run that skips a case the spec does not allow. At approval, `review-check.sh lock` writes `plan_sha`, the hash of the verification plan, into `spec.md`. `review-check.sh gate` checks five things: every evidence line is a pass, no blocking finding is open, undo steps exist, the task page exists, and the plan still matches `plan_sha`. Only the gate sets `result: pass`.
+
+Files: `skills/start-task/references/verify.md`, `skills/capture-evidence/SKILL.md`, `scripts/review-check.sh`, `scripts/find-test-skips.sh`, `scripts/find-stale-refs.sh`.
+
+Bet: the model calls work done too early, and it lowers the bar when the bar is text that it can edit.
+
+## Reviewer in a fresh context
+
+Problem: the agent that built the work praises it.
+
+How: Verify sends the change to the `reviewer` agent. The agent did not write the work, and it starts with a fresh context. It reads the spec, the diff, and the evidence. It writes findings with a kind, and the kind sets whether the finding blocks: spec mismatch, correctness, security, and contract mismatch block. `review-check.sh counts` recounts the findings from their headings, so a wrong count cannot pass the gate. Before the merge, the same agent audits the pull request head in audit mode.
+
+Files: `agents/reviewer.md`, `skills/start-task/references/audit.md`.
+
+Bet: a model is a lenient judge of its own work, and a separate skeptic is easier to tune than a self-critic.
+
+## Re-review, retry limit, and the wrong-spec path
+
+Problem: the target moves during the work, and the agent patches on top of patches.
+
+How: any edit after a review needs a new review of that edit. Execute and Verify share one retry counter, `retries` in `run-log.md`, and the task stops for the user at the retry limit (3 by default). When the plan contradicts the goal, Verify sends the spec back to Confirmation for a new approval instead of a new patch.
+
+Files: `skills/start-task/references/verify.md` ("An edit after the last review", "Count the try", "A check fails"), `skills/start-task/references/execute.md` ("Retry").
+
+Bet: without a fixed target and a stop rule, the model loops on surface fixes.
+
+## Undo, guard, and risk judge
+
+Problem: an agent that runs alone can do a step that it cannot take back. Examples are a merge, a force push, a delete, and a deploy.
+
+How: the work happens in a worktree on a task branch, so the default branch stays clean. Verify writes the undo steps under `## Decisions` and proves that they work. The spec gets an undo rating from the risk map in the service contract, and Verify rates the changed files again. The guard hook asks before each command that it cannot undo. In away mode, the `risk-judge` agent rates the step and returns proceed, hold, or stop. Hold and stop wait for the user.
+
+Files: `scripts/guard.sh`, `scripts/risk_rate.py`, `scripts/risk-record.sh`, `agents/risk-judge.md`, `hooks/hooks.json`.
+
+Bet: the model does not judge the reach of a command well, and a mistake outside the worktree is costly.
+
+## Sleep and away modes
+
+Problem: a long task stops at night for a question, and no one answers it.
+
+How: `decision: sleep` in `wStack.yaml`, or away mode, means "do not ask". The guard denies `AskUserQuestion`. The Stop hook blocks a reply that ends with a question while the task runs. The agent picks the option that the spec and the code favor, or the one that is local and easy to undo. It writes each pick as a row in `sleep-decisions.md`, and the task page shows the rows sorted by impact. The spec approval, a step it cannot undo, and a guard ask still stop for the user.
+
+Files: `skills/start-task/references/decisions.md`, `scripts/sleep_stop.py`, `scripts/wstack-mode.sh`, `skills/mode/SKILL.md`.
+
+Bet: the model stops to ask when it can decide, and a decision log is enough for the user to check the picks later.
+
+## Service contract
+
+Problem: a fresh agent reads a large service with no map, or with an old map.
+
+How: each service has a contract file in the vault. It lists the abilities, interfaces, dependencies, consumers, gotchas, and risk paths, each with a code ref at a verified commit. The contract gate in Confirmation checks that the contract is fresh, and the `contract-reader` agent writes a brief for the task. The contract hook warns after a pull, merge, or switch that makes the contract stale.
+
+Files: `skills/align-contract/SKILL.md`, `agents/contract-reader.md`, `agents/contract-historian.md`, `scripts/contract-check.sh`, `scripts/contract-hook.sh`, `templates/contract.yaml`.
+
+Bet: the model cannot learn a service fast from the code alone, and an unchecked map drifts from the code.
+
+## Errors speak out loud
+
+Problem: a harness step that fails in silence hides the next thing to fix.
+
+How: a script that finds a problem exits non-zero and names the fix. A hook that must not block the session writes to `~/.wstack/errors.log`, and the band shows the count. `tests/test_error_sites.sh` fails on each error sink that has no reason comment. `docs/runbook-errors.md` turns an error into a GitHub issue.
+
+Files: `CLAUDE.md`, `scripts/lib/error_log.sh`, `tests/test_error_sites.sh`, `docs/runbook-errors.md`.
+
+Bet: a skipped error is the same as a missing harness part, because no one sees it.
+
+## Retro
+
+Problem: a harness part stays after the model outgrew it, and a missing part stays missing.
+
+How: `/run-retro` sends the finished task folders to the `retro-analyst` agent. Inside a repository, it reads only the tasks of that project. It returns proposals with evidence from the run logs, the reviews, and the retro notes. Each proposal names a target: `project`, `facts`, or `wstack`. Each proposal also has a `Delete first` line that asks whether the step can go away. That line is the stale-part test of the research, applied to every finding. The user picks which proposals to apply.
+
+Files: `skills/run-retro/SKILL.md`, `agents/retro-analyst.md`, `templates/retro-note.md`.
+
+Bet: the harness cannot judge itself, so each part needs evidence from real runs to stay.
+
+## Bets to test again
+
+Each bet above can go stale at a model release. Test one part at a time: turn it off for a few tasks, and compare the reviews and retries. Removing many parts at once hides which part carried the load.
+
+| Part | Remove it when |
+|---|---|
+| Orientation smoke test | Resumed tasks show no broken baseline over many runs |
+| Plan lock | No task ever changes its plan after approval |
+| Reviewer agent | Reviews of solo runs find no blocking issue that the builder missed |
+| Retry limit | Tasks never reach the limit |
+| Stop hook for sleep | The model never ends a running task with a question |
+
+## Open gaps
+
+The gaps that no part covers yet are in `docs/roadmap.md`, ranked, each with the failure it stops.

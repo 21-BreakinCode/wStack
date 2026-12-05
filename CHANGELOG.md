@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.25.1 - 2026-12-06
+
+- **feat:** `docs/why-and-how.md` maps each wStack part to the failure of a long-running agent that it stops, how it works, and the model weakness it bets on. It also lists the bets to test again at a model release. `CLAUDE.md` asks each change to a part to update it.
+- **feat:** The verification plan is locked at approval. `review-check.sh lock <task_dir>` writes `plan_sha`, the sha256 of the lines under `## Verification plan`, into `spec.md`. Confirmation runs it at the spec approval, before any other change. `review-check.sh gate` fails when the plan changed after approval, for example with a new allowed skip. A task approved before 0.25.1 has no `plan_sha`, so the gate warns and still passes.
+- **feat:** Execute orients before it works in a resumed session: the last run-log lines, `git log --oneline -20`, `git status --short`, and the fastest check of the verification plan as a smoke test. Execute fixes a broken baseline first and logs it as `baseline broken`.
+- **docs:** `docs/roadmap.md` lists five ranked gaps from the research: a light path by task size, revert to a known good commit, a check list that the gate can match, reviewer calibration, and a stress test of one part at a time.
+
 ## 0.25.0 - 2026-12-06
 
 - **feat:** `/wstack:run-retro list` prints the tasks that no retro read yet, one row per repository, with the finished count, the open count, and the oldest date. It marks the current repository and says where to run each retro. `collect-week.sh --summary` prints the rows.
