@@ -2,6 +2,7 @@
 # Usage: wstack-mode.sh away on|off | quiet on|off | status | init | set <key> <value> | report [--since <ISO time>] | personal add <repo path>
 # Sets the mode flags under ~/.wstack, prints the risk contract, and keeps the personal repository list.
 # status also prints the wStack.yaml settings of the current project: device, dev_mode, and decision.
+# It also prints "guard: on|off" (the kill switch) and "enforce: on|off" (away or sleep with an open task and the guard on).
 # Its last line is the open task of this session, "task: <task_id>" or "task: none". The vault is WSTACK_VAULT_PATH,
 # else CLAUDE_PLUGIN_OPTION_VAULT_PATH; the session id is CLAUDE_CODE_SESSION_ID.
 # Exit 0 done, 1 error, 2 bad call.
@@ -39,6 +40,7 @@ case "${1:-}" in
     echo "quiet: $(on_or_off quiet_on)"
     held_count="$(python3 "$contract_py" held-count)"
     echo "held: $held_count"
+    if guard_off; then echo "guard: off"; else echo "guard: on"; fi
     settings_path="$(settings_file "$PWD")" || settings_path="none"
     echo "settings: $settings_path"
     for key in device dev_mode decision; do
@@ -60,7 +62,10 @@ case "${1:-}" in
         case "$session_folder/" in "$task_worktree"/*) worktree_task="$open_task_id" ;; esac
       done < <(bash "$script_dir/list-open-tasks.sh" --vault "$vault" --tasks-dir "$tasks_dir")
     fi
-    echo "task: ${session_task:-${worktree_task:-none}}" ;;
+    session_task="${session_task:-${worktree_task:-none}}"
+    # enforce: the sleep hooks act. The kill switch turns them off too, so the band never claims more than the guard does.
+    if away_on && [ "$session_task" != none ] && ! guard_off; then echo "enforce: on"; else echo "enforce: off"; fi
+    echo "task: $session_task" ;;
   set)
     [ $# -eq 3 ] || usage
     settings_path="$(settings_file "$PWD")" || { echo "wstack-mode.sh: no wStack.yaml here: run /wstack:align-contract first" >&2; exit 1; }
