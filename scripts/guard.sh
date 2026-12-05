@@ -63,8 +63,13 @@ hold_for_consent() {  # <command> <category> <reason>
 # status decides it ("enforce: on"), so the band shows the same state. It is off with the kill switch.
 if [ "$tool_name" = "AskUserQuestion" ]; then
   session_id="$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null || true)"
-  mode_status="$(cd "$cwd" 2>/dev/null && CLAUDE_CODE_SESSION_ID="${session_id:-${CLAUDE_CODE_SESSION_ID:-}}" \
-    bash "$scripts_dir/wstack-mode.sh" status 2>/dev/null || true)"
+  # Fail open: a sleep check that cannot run lets the ask through, but it logs why, so the band shows it.
+  if ! mode_status="$(cd "$cwd" && CLAUDE_CODE_SESSION_ID="${session_id:-${CLAUDE_CODE_SESSION_ID:-}}" \
+      bash "$scripts_dir/wstack-mode.sh" status 2>&1)"; then
+    source "$scripts_dir/lib/error_log.sh"
+    wstack_log_error "guard.sh: sleep check failed in $cwd: $(printf '%s' "$mode_status" | tail -1)"
+    exit 0
+  fi
   if grep -qx "enforce: on" <<<"$mode_status"; then
     task_id="$(sed -n 's/^task: //p' <<<"$mode_status")"
     emit_json deny "wStack sleep mode is on for task $task_id: do not ask the user. Pick the option by \"sleep\" in skills/start-task/references/decisions.md, and append a row to sleep-decisions.md. If the step needs the user's own yes, append a stop item and set status to waiting-user. If you are at the keyboard, /wstack-set decision interact lifts this for the project."

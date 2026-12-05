@@ -37,6 +37,7 @@ test('status lines become rows with their source', OPTIONS, async () => {
     quiet: false,
     held: 0,
     guard: true,
+    errors: 0,
     enforce: false,
   })
   expect(parseStatus('settings: none\ndevice: not set').file).toBe(null)
@@ -221,7 +222,7 @@ test('a project without wStack.yaml shows a found task after the init hint, and 
   await noTaskUi.unmount()
 })
 
-const ALERT_STATUS = STATUS.replace('away: off', 'away: on').replace('held: 0', 'held: 20') + '\nguard: off\nenforce: off'
+const ALERT_STATUS = STATUS.replace('away: off', 'away: on').replace('held: 0', 'held: 20') + '\nguard: off\nerrors: 3\nenforce: off'
 
 test('an old status without a guard line reads guard on', OPTIONS, async () => {
   expect(parseStatus('settings: none').guard).toBe(true)
@@ -233,6 +234,7 @@ test('an old status without a guard line reads guard on', OPTIONS, async () => {
 test('warnings list only what applies, guard first', OPTIONS, async () => {
   expect(warnings(parseStatus(ALERT_STATUS))).toEqual([
     { label: 'GUARD OFF', color: 'error' },
+    { label: 'errors: 3', color: 'error' },
     { label: 'away: on', color: 'warning' },
     { label: 'held: 20', color: 'warning' },
   ])

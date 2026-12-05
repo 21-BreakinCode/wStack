@@ -15,6 +15,7 @@ export type SettingsView = {
   quiet: boolean
   held: number
   guard: boolean
+  errors: number
   enforce: boolean
 }
 

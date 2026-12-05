@@ -32,6 +32,7 @@ export function parseStatus(stdout: string): SettingsView {
   const task = taskLine && taskLine !== 'task: none' ? taskLine.slice('task: '.length) : null
   const has = (line: string) => lines.includes(line)
   const heldLine = lines.find(line => line.startsWith('held: '))
+  const errorsLine = lines.find(line => line.startsWith('errors: '))
   return {
     file,
     rows,
@@ -40,6 +41,7 @@ export function parseStatus(stdout: string): SettingsView {
     quiet: has('quiet: on'),
     held: Number(heldLine?.slice('held: '.length)) || 0,
     guard: !has('guard: off'),  // an older status prints no guard line
+    errors: Number(errorsLine?.slice('errors: '.length)) || 0,
     enforce: has('enforce: on'),
   }
 }
@@ -48,6 +50,7 @@ export function parseStatus(stdout: string): SettingsView {
 export function warnings(settings: SettingsView): BandWarning[] {
   return [
     ...(settings.guard ? [] : [{ label: 'GUARD OFF', color: 'error' as const }]),
+    ...(settings.errors > 0 ? [{ label: `errors: ${settings.errors}`, color: 'error' as const }] : []),
     ...(settings.away ? [{ label: 'away: on', color: 'warning' as const }] : []),
     ...(settings.quiet ? [{ label: 'quiet: on', color: 'warning' as const }] : []),
     ...(settings.held > 0 ? [{ label: `held: ${settings.held}`, color: 'warning' as const }] : []),

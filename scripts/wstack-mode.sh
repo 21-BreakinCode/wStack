@@ -41,6 +41,9 @@ case "${1:-}" in
     held_count="$(python3 "$contract_py" held-count)"
     echo "held: $held_count"
     if guard_off; then echo "guard: off"; else echo "guard: on"; fi
+    error_count=0  # the lines of the error log that fail-open hooks write (lib/error_log.sh)
+    [ ! -f "$wstack_dir/errors.log" ] || error_count="$(wc -l < "$wstack_dir/errors.log" | tr -d ' ')"
+    echo "errors: $error_count"
     settings_path="$(settings_file "$PWD")" || settings_path="none"
     echo "settings: $settings_path"
     for key in device dev_mode decision; do

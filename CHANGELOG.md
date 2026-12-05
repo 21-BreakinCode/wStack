@@ -3,9 +3,10 @@
 ## 0.24.1 - 2026-12-05
 
 - **fix:** `contract-validate.sh` names a badly shaped contract instead of a jq crash. Each of these is now an error that names the section: a section that is not a map, an `items` that is not a list, and an item that is not a map. This holds for every section, not only `risk`.
-- **fix:** `contract-refs.sh` no longer prints a jq error and exits 0 on a badly shaped section. It skips the refs of that section, and the validator names it.
-- **fix:** The contract renderer skips a badly shaped section, item list, item, or sources list, with one warning that names it. Before, it crashed with a Python traceback, or listed each letter of a `sources` string.
-- **fix:** `risk_rate.py` skips a risk item that is not a map, and `paths` that is not a list.
+- **fix:** `contract-refs.sh`, `contract-ref-shift.sh`, the contract renderer, and `risk_rate.py` stop on a badly shaped contract. Each error names the broken part and points to `contract-validate.sh`. Before, they crashed with a traceback, printed a jq error and exited 0, or skipped the part in silence. The new `scripts/contract_shape.py` holds the shape rules that they share.
+- **feat:** A hook that must not block the session logs its error in `~/.wstack/errors.log`. `status` prints `errors: <n>`, and the band shows the count in red.
+- **docs:** `docs/runbook-errors.md` turns an error into a GitHub issue. `scripts/error-issue-draft.sh` drafts the issue, and `.github/ISSUE_TEMPLATE/harness-error.md` is the form. The draft is scrubbed and needs your yes before it is posted.
+- **docs:** `CLAUDE.md` opens with the top rule: errors speak out loud.
 
 ## 0.24.0 - 2026-12-05
 

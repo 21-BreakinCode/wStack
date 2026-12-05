@@ -115,6 +115,10 @@ mode_status() {  # <folder> <session id>: all of status, with the test vault
 }
 enforce_line() { mode_status "$1" "$2" | grep '^enforce: ' || true; }
 assert "status guard: on by default" 'grep -qx "guard: on" <<<"$(mode_status "$worktree" "$beta_session")"'
+assert "status errors: 0 with no error log" 'grep -qx "errors: 0" <<<"$(mode_status "$worktree" "$beta_session")"'
+mkdir -p "$HOME/.wstack"; printf 'a\nb\n' > "$HOME/.wstack/errors.log"
+assert "status errors: counts the lines of the error log" 'grep -qx "errors: 2" <<<"$(mode_status "$worktree" "$beta_session")"'
+rm -f "$HOME/.wstack/errors.log"
 assert "status enforce: off without away or sleep" '[ "$(enforce_line "$worktree" "$beta_session")" = "enforce: off" ]'
 assert "status task: stays the last line" '[[ "$(mode_status "$worktree" "$beta_session" | tail -1)" == "task: "* ]]'
 mkdir -p "$HOME/.wstack"; touch "$HOME/.wstack/away"

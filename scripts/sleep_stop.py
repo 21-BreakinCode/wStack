@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
@@ -62,6 +63,16 @@ def mode_status(cwd: str, session_id: str) -> dict:
     return dict(line.split(": ", 1) for line in run.stdout.splitlines() if ": " in line)
 
 
+def log_error(message: str) -> None:
+    """Append one line to ~/.wstack/errors.log, as scripts/lib/error_log.sh does. The band shows the count."""
+    print(message, file=sys.stderr)
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    log_dir = Path.home() / ".wstack"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    with open(log_dir / "errors.log", "a", encoding="utf-8") as log:
+        log.write(f"{stamp} {' '.join(message.splitlines())}\n")
+
+
 def block_reason(task_id: str) -> str:
     return (
         f"wStack sleep mode is on for task {task_id}, and this reply ends with a question or an offer. "
@@ -86,8 +97,8 @@ def main() -> int:
         tasks_dir = os.environ.get("WSTACK_TASKS_DIR") or os.environ.get("CLAUDE_PLUGIN_OPTION_TASKS_DIR") or "Workflow/Tasks"
         if task_status(vault, tasks_dir, task_id) not in RUNNING_STATUSES:
             return 0
-    except Exception as error:  # fail open: a broken hook must never trap the session
-        print(f"wStack sleep_stop: let the stop through: {error}", file=sys.stderr)
+    except Exception as error:  # fail open: a broken hook must never trap the session, so it logs the error instead
+        log_error(f"sleep_stop.py: let the stop through: {type(error).__name__}: {error}")
         return 0
     print(json.dumps({"decision": "block", "reason": block_reason(task_id)}))
     return 0

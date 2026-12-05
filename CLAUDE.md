@@ -10,6 +10,7 @@ This rule wins over every other rule in this file. An error in the wStack flow i
 - A skill or agent that gets a non-zero exit tells the user the stderr text in its reply. Inside a task, it also writes the text in `run-log.md`.
 - A hook that must not block the session (fail open) appends the error to `~/.wstack/errors.log`. The band shows the count until the user clears the file.
 - `2>/dev/null`, `|| true`, and a broad `except` are allowed only for an expected outcome, such as a probe that can find nothing. A one-line comment on the same line says why.
+- To turn an error into a GitHub issue for the owner, follow `docs/runbook-errors.md`. It scrubs company names first, because the repository is public, and it asks the user before it posts.
 
 ## Before every commit
 

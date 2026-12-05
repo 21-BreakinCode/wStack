@@ -92,6 +92,11 @@ assert "Stop: decision interact passes" '[ -z "$(stop_output s-task)" ]'
 printf 'decision: sleep\n' >"$repo/wStack.yaml"
 bad_output="$(printf 'not json' | python3 "$repo_root/scripts/sleep_stop.py")" && bad_exit=0 || bad_exit=$?
 assert "Stop: bad input passes with exit 0" '[ -z "$bad_output" ] && [ "$bad_exit" = 0 ]'
+assert "Stop: bad input is logged in errors.log, so it is not swallowed" 'grep -q "sleep_stop.py: .*not json\|sleep_stop.py: .*Expecting value" "$HOME/.wstack/errors.log"'
+rm -f "$HOME/.wstack/errors.log"
+ghost_output="$(jq -n --arg cwd "$work_dir/no such folder" '{tool_name:"AskUserQuestion", tool_input:{}, cwd:$cwd, session_id:"s-task"}' | bash "$repo_root/scripts/guard.sh")"
+assert "guard: a status that cannot run lets the ask through and logs why" '[ -z "$ghost_output" ] && grep -q "guard.sh: sleep check failed" "$HOME/.wstack/errors.log"'
+rm -f "$HOME/.wstack/errors.log"
 assert "hooks.json runs the Stop hook" \
   '[ "$(jq -r '"'"'.hooks.Stop[0].hooks[0].command'"'"' "$repo_root/hooks/hooks.json")" = "python3 \"\${CLAUDE_PLUGIN_ROOT}/scripts/sleep_stop.py\"" ]'
 
