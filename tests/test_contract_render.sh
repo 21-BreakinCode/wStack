@@ -158,4 +158,13 @@ note_before="$(cat "$diagram_note")"
 yq -i '.diagrams.architecture = "clean"' "$diagram_vault/svc.contract.yaml"
 rc=0; "$render" "$diagram_vault/svc.contract.yaml" >/dev/null 2>&1 || rc=$?
 assert "a render crash exits non-zero and keeps the old note" '[ "$rc" != "0" ] && [ "$(cat "$diagram_note")" = "$note_before" ]'
+
+risk_vault="$work_dir/risk-vault"; mkdir -p "$risk_vault"
+cp "$contract" "$risk_vault/svc.contract.yaml"
+yq -i '.sections.risk.items = [{"text": "Migrations change the data shape.", "refs": ["app/w.py:52-56"], "paths": ["db/migrations/**"], "level": "high", "undo": "write a down migration"}]' "$risk_vault/svc.contract.yaml"
+"$render" "$risk_vault/svc.contract.yaml" >/dev/null
+risk_note="$risk_vault/svc.md"; risk_page="$HOME/.wstack/pages/contracts/svc.html"
+assert "risk: the note shows a Risk map after Gotchas" '[ "$(grep -E "^## " "$risk_note" | head -2 | tr "\n" "|")" = "## Gotchas|## Risk map|" ]'
+assert "risk: the note item names the level, paths, and undo" 'grep -qF "level: high, paths: \`db/migrations/**\`, undo: write a down migration" "$risk_note"'
+assert "risk: the page shows the Risk map with the level" 'grep -q "<h2>Risk map</h2>" "$risk_page" && grep -qF "level: high" "$risk_page"'
 finish

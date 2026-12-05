@@ -20,6 +20,15 @@ SECTIONS = [
     ("depends_on", "Depends on"),
     ("consumers", "Consumers"),
 ]
+RISK_SECTION = ("risk", "Risk map")
+
+
+def section_list(sections):
+    """The note and page sections in order. The optional Risk map sits after Gotchas, only when it has items."""
+    has_risk = bool((sections.get("risk") or {}).get("items"))
+    return SECTIONS[:1] + ([RISK_SECTION] if has_risk else []) + SECTIONS[1:]
+
+
 CARD_ORDER = [
     ("gotchas", "gotcha", "gotchas"), ("abilities", "ability", "abilities"),
     ("interfaces", "interface", "interfaces"), ("depends_on", "dependency", "dependencies"),
@@ -92,6 +101,10 @@ def md_item(item, repo, commit, plans_by_id):
         lines.append("  mapped service: `%s`%s" % (one_line(item["app"]), one_line(mapped)))
     if item.get("planned"):
         lines.append(md_plan_link(item["planned"], plans_by_id))
+    if item.get("level"):
+        lines.append("  level: %s, paths: %s, undo: %s" % (
+            one_line(item["level"]), ", ".join("`%s`" % one_line(p) for p in item.get("paths") or []),
+            one_line(item.get("undo", ""))))
     return lines + md_refs(item.get("refs") or [], repo, commit)
 
 
@@ -109,7 +122,7 @@ def render_note(data, contract_name, deep_dives):
            ""]
     diagram_lines = contract_diagrams.note_lines(data.get("diagrams") or {}, deep_dives)
     out += diagram_lines
-    for key, title in SECTIONS:
+    for key, title in section_list(sections):
         out += ["## " + title, ""]
         if key == "interfaces" and data.get("openapi"):
             path = data["openapi"]
@@ -207,6 +220,10 @@ def html_item(item, repo, commit, plans_by_id):
         parts.append('<div class="muted">planned: %s</div>' % (
             '<a href="#plan-%s">%s</a>' % (esc(quote(plan_id)), prose_html(plan.get("title", ""))) if plan
             else "plan item removed (%s)" % esc(plan_id)))
+    if item.get("level"):
+        parts.append('<div class="muted">level: %s, paths: %s, undo: %s</div>' % (
+            esc(item["level"]), ", ".join("<code>%s</code>" % esc(p) for p in item.get("paths") or []),
+            esc(item.get("undo", ""))))
     parts.append(html_refs(item.get("refs") or [], repo, commit))
     return "<li>%s</li>" % "".join(parts)
 
@@ -235,7 +252,7 @@ def render_html(data, deep_dives):
     diagram_section = contract_diagrams_svg.html_section(data.get("diagrams") or {}, deep_dives)
     if diagram_section:
         body.append(diagram_section)
-    for key, title in SECTIONS + [("planned", "Planned"), ("open_questions", "Open questions")]:
+    for key, title in section_list(sections) + [("planned", "Planned"), ("open_questions", "Open questions")]:
         if key == "open_questions" and not items_of(key):
             continue
         body.append("<h2>%s</h2>" % title)
