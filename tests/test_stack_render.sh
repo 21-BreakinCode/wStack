@@ -371,13 +371,13 @@ forms_of() { python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from stack
 print("\n".join(sorted(secret_forms(sys.argv[2]))))' "$repo_root/scripts/stack" "$1"; }
 go_escape_value='made-up"p&ss<w0rd>9'
 assert "a value with & and < has the Go JSON escape form, as Go encoding/json writes it" \
-  'forms_of "$go_escape_value" | grep -qxF '"'"'made-up\"p\u0026ss\u003cw0rd\u003e9'"'"
+  'forms_of "$go_escape_value" | grep_all -xF '"'"'made-up\"p\u0026ss\u003cw0rd\u003e9'"'"
 assert "a value with & and < keeps its plain JSON-escaped form" \
-  'forms_of "$go_escape_value" | grep -qxF '"'"'made-up\"p&ss<w0rd>9'"'"
+  'forms_of "$go_escape_value" | grep_all -xF '"'"'made-up\"p&ss<w0rd>9'"'"
 assert "secrets.list holds each line of a multi-line value" \
   'grep -qxF "$(printf "%s\t%s" "vault:secret/acme/chat#cert" "$cert_line_two")" "$render_dir/secrets.list"'
 assert "secrets.list leaves out a value under 8 characters as a form of its own" \
-  '! cut -f2 "$render_dir/secrets.list" | grep -qx "p-1"'
+  '! cut -f2 "$render_dir/secrets.list" | grep_all -x "p-1"'
 assert "secrets.list holds a leaf of a JSON object field" \
   'grep -qxF "$(printf "%s\t%s" "vault:secret/acme/chat#cfg" "$object_leaf")" "$render_dir/secrets.list"'
 assert "secrets.list holds a leaf of a string field that holds JSON" \
@@ -446,7 +446,7 @@ assert "a static literal key stays literal when its real value equals a Vault va
 assert "a static vault key whose real value equals a Vault value stays vault" \
   '[ "$(short_entry "$work_dir/short-keys.json" token)" = "vault vault:secret/acme/one#token vault" ]'
 assert "the short values stay out of secrets.list, by the MIN_SECRET_LENGTH rule" \
-  '! cut -f2 "$short_dir/secrets.list" | grep -qxE "abc|def|xyz"'
+  '! cut -f2 "$short_dir/secrets.list" | grep_all -xE "abc|def|xyz"'
 rm -rf "$short_dir/.work" && mv "$work_dir/short-work-copy" "$short_dir/.work"
 python3 "$render_py" write "$work_dir/write-in" "$short_dir" "$work_dir/short-keys-alone.json" >/dev/null
 assert "without the static keys file, the short list item reads as literal" \

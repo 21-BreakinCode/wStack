@@ -88,13 +88,13 @@ new_world; rm "$CONTRACT"; run
 assert "missing contract" '[ $rc = 3 ]'
 
 new_world; sed -i.bak '/^verified_commit:/d' "$CONTRACT"; run
-assert "missing verified_commit" '[ $rc = 2 ] && printf "%s" "$err" | grep -q "contract has no verified_commit"'
+assert "missing verified_commit" '[ $rc = 2 ] && printf "%s" "$err" | grep_all "contract has no verified_commit"'
 
 new_world; set_key "$CONTRACT" verified_commit 1234567; run
-assert "unquoted number verified_commit is an error" '[ $rc = 2 ] && printf "%s" "$err" | grep -q "verified_commit must be a quoted string"'
+assert "unquoted number verified_commit is an error" '[ $rc = 2 ] && printf "%s" "$err" | grep_all "verified_commit must be a quoted string"'
 
 new_world; set_key "$CONTRACT" base_branch release; run
-assert "missing base ref" '[ $rc = 2 ] && printf "%s" "$err" | grep -q "origin/release"'
+assert "missing base ref" '[ $rc = 2 ] && printf "%s" "$err" | grep_all "origin/release"'
 
 new_world
 for i in 1 2 3 4 5 6 7 8 9 10 11 12; do echo "$i" > "$REPO/n$i.txt"; done
@@ -125,26 +125,26 @@ assert "CRLF contract reads" '[ $rc = 1 ] && [ "$(field stale_sections)" = "[\"i
 
 # A1-3: broken YAML, missing jq, and missing yq each have their own error
 new_world; set_key "$CONTRACT" ignore '[broken'; run
-assert "broken YAML exits 2" '[ $rc = 2 ] && printf "%s" "$err" | grep -q "contract is not valid YAML"'
+assert "broken YAML exits 2" '[ $rc = 2 ] && printf "%s" "$err" | grep_all "contract is not valid YAML"'
 new_world; no_jq="$work_dir/nojq"; mkdir -p "$no_jq"; ln -sf "$(command -v git)" "$no_jq/git"; ln -sf "$(command -v bash)" "$no_jq/bash"; ln -sf "$(command -v dirname)" "$no_jq/dirname"
 set +e; out="$(PATH="$no_jq" "$(command -v bash)" "$script" "$REPO" "$CONTRACT" 2>"$work_dir/err")"; rc=$?; set -e; err="$(cat "$work_dir/err")"
-assert "missing jq is named" '[ $rc = 2 ] && printf "%s" "$err" | grep -q "jq is required"'
+assert "missing jq is named" '[ $rc = 2 ] && printf "%s" "$err" | grep_all "jq is required"'
 ln -sf "$(command -v jq)" "$no_jq/jq"
 set +e; out="$(PATH="$no_jq" "$(command -v bash)" "$script" "$REPO" "$CONTRACT" 2>"$work_dir/err")"; rc=$?; set -e; err="$(cat "$work_dir/err")"
-assert "missing yq is named" '[ $rc = 2 ] && printf "%s" "$err" | grep -q "yq is required"'
+assert "missing yq is named" '[ $rc = 2 ] && printf "%s" "$err" | grep_all "yq is required"'
 
 new_world; set_key "$CONTRACT" ignore '{"a":1}'; run
-assert "ignore object is an error" '[ $rc = 2 ] && printf "%s" "$err" | grep -q "ignore is not a list of strings"'
+assert "ignore object is an error" '[ $rc = 2 ] && printf "%s" "$err" | grep_all "ignore is not a list of strings"'
 new_world; set_key "$CONTRACT" ignore '[1,2]'; run
 assert "ignore numbers are an error" '[ $rc = 2 ]'
 new_world; set_key "$CONTRACT" pending '{"pr":12}'; run
-assert "pending that is not a list is an error" '[ $rc = 2 ] && printf "%s" "$err" | grep -q "pending is not a list"'
+assert "pending that is not a list is an error" '[ $rc = 2 ] && printf "%s" "$err" | grep_all "pending is not a list"'
 new_world; yq -i '.sections.interfaces.sources = "api/**"' "$CONTRACT"; run
-assert "sources that is not a list is an error" '[ $rc = 2 ] && printf "%s" "$err" | grep -q "sources is not a list of strings"'
+assert "sources that is not a list is an error" '[ $rc = 2 ] && printf "%s" "$err" | grep_all "sources is not a list of strings"'
 
 # A1-4: verified_commit must be a hex SHA
 new_world; set_key "$CONTRACT" verified_commit '--all'; run
-assert "option-like verified_commit rejected" '[ $rc = 2 ] && printf "%s" "$err" | grep -q "not a hex SHA"'
+assert "option-like verified_commit rejected" '[ $rc = 2 ] && printf "%s" "$err" | grep_all "not a hex SHA"'
 
 # A1-5: a parse-mapping failure names its cause
 new_world; add_dependency aaa1111
@@ -153,7 +153,7 @@ broken_plugin="$work_dir/broken-plugin"; mkdir -p "$broken_plugin/scripts/handov
 cp -R "$repo_root/scripts/lib" "$broken_plugin/scripts/lib"; cp "$script" "$broken_plugin/scripts/contract-check.sh"
 cp "$work_dir/fake-parse.sh" "$broken_plugin/scripts/handover/parse-mapping.sh"
 set +e; out="$(bash "$broken_plugin/scripts/contract-check.sh" "$REPO" "$CONTRACT" 2>"$work_dir/err")"; rc=$?; set -e; err="$(cat "$work_dir/err")"
-assert "parse-mapping failure is reported" '[ $rc = 2 ] && printf "%s" "$err" | grep -q "cannot read the service mapping"'
+assert "parse-mapping failure is reported" '[ $rc = 2 ] && printf "%s" "$err" | grep_all "cannot read the service mapping"'
 
 # A1-6: an empty sources list claims nothing
 new_world; yq -i '.sections.abilities.sources = []' "$CONTRACT"

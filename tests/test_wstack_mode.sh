@@ -57,7 +57,7 @@ assert "entry has every shared-shape field" \
 assert "entry values" '[ "$(jq -r ".[0] | [.source, .level, .decision, .task_id, .reach, .undo] | join(\" \")" "$contract")" = "judge 1 proceed t-1 self yes" ]'
 merge_sha="$(printf '%s\n%s' "$service_dir" "gh pr merge 1 --merge" | shasum -a 256 | cut -d' ' -f1)"
 assert "entry command_sha" '[ "$(jq -r ".[0].command_sha" "$contract")" = "$merge_sha" ]'
-assert "entry time is ISO UTC" 'jq -r ".[0].time" "$contract" | grep -qE "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"'
+assert "entry time is ISO UTC" 'jq -r ".[0].time" "$contract" | grep_all -E "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"'
 contract_mode="$(stat -c %a "$contract" 2>/dev/null || stat -f %Lp "$contract" 2>/dev/null || true)"
 assert "contract file mode is 0600" '[ "$contract_mode" = 600 ]'
 
@@ -126,7 +126,7 @@ assert "a lock younger than 30 s: the file is unchanged" 'cmp -s "$contract" "$w
 python3 -c 'import os, sys, time; os.utime(sys.argv[1], (time.time() - 60, time.time() - 60))' "$lock_dir"
 stale_status="$(exit_code_of "$BASH" "$record" --source quiet --cwd "$service_dir" --command "after a stale lock" --category c --reason r)"
 assert "a lock older than 30 s is broken: record exits 0 and adds an entry" \
-  '[ "$stale_status" = 0 ] && [ "$(jq length "$contract")" = 42 ] && [ ! -e "$lock_dir" ] && ! ls "$HOME/.wstack" | grep -q stale'
+  '[ "$stale_status" = 0 ] && [ "$(jq length "$contract")" = 42 ] && [ ! -e "$lock_dir" ] && ! ls "$HOME/.wstack" | grep_all stale'
 term_status=0
 run_py 'import os, signal, time
 with rc._contract_lock():
@@ -146,7 +146,7 @@ assert "corrupt contract: the new entry lands in a new array" '[ "$(jq -c "[leng
 [ -z "$moved_aside" ] || rm -f "$HOME/.wstack/$moved_aside"
 printf '{}' >"$contract"
 assert "a contract that is not an array: moved aside, record exits 0" \
-  '[ "$(exit_code_of "$BASH" "$record" --source quiet --cwd "$service_dir" --command x --category c --reason r)" = 0 ] && [ "$(jq length "$contract")" = 1 ] && ls "$HOME/.wstack" | grep -q "^risk-contract\.json\.corrupt-"'
+  '[ "$(exit_code_of "$BASH" "$record" --source quiet --cwd "$service_dir" --command x --category c --reason r)" = 0 ] && [ "$(jq length "$contract")" = 1 ] && ls "$HOME/.wstack" | grep_all "^risk-contract\.json\.corrupt-"'
 rm -f "$contract"
 
 flag_state() { if "$1"; then echo on; else echo off; fi; }
@@ -164,9 +164,9 @@ judge_record "npm test" yes local >/dev/null 2>&1 || true
 "$BASH" "$record" --source consent --cwd "$service_dir" --command "bash stack-confirm-subs.sh x" --category "substitution approval" --reason "user yes" >/dev/null 2>&1 || true
 append_aged 600000 "old step" 2>/dev/null || true
 status_out="$("$BASH" "$mode" status 2>&1 || true)"
-assert "status prints away mode" 'printf "%s\n" "$status_out" | grep -qx "away: on"'
-assert "status prints quiet mode" 'printf "%s\n" "$status_out" | grep -qx "quiet: off"'
-assert "status prints the held count" 'printf "%s\n" "$status_out" | grep -qx "held: 2"'
+assert "status prints away mode" 'printf "%s\n" "$status_out" | grep_all -x "away: on"'
+assert "status prints quiet mode" 'printf "%s\n" "$status_out" | grep_all -x "quiet: off"'
+assert "status prints the held count" 'printf "%s\n" "$status_out" | grep_all -x "held: 2"'
 "$BASH" "$mode" away off >/dev/null 2>&1 || true
 assert "away off removes the flag" '[ ! -e "$HOME/.wstack/away" ]'
 "$BASH" "$mode" quiet on >/dev/null 2>&1 || true
@@ -185,8 +185,8 @@ assert "report: a stop entry is under Stopped" '[ "$(section_of "stack-confirm-s
 day_ago="$(python3 -c 'from datetime import datetime, timedelta, timezone
 print((datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ"))')"
 since_out="$("$BASH" "$mode" report --since "$day_ago" 2>&1 || true)"
-assert "report --since keeps a new entry" 'printf "%s\n" "$since_out" | grep -qF "npm test"'
-assert "report --since leaves out an older entry" 'printf "%s\n" "$report_out" | grep -qF "old step" && ! printf "%s\n" "$since_out" | grep -qF "old step"'
+assert "report --since keeps a new entry" 'printf "%s\n" "$since_out" | grep_all -F "npm test"'
+assert "report --since leaves out an older entry" 'printf "%s\n" "$report_out" | grep_all -F "old step" && ! printf "%s\n" "$since_out" | grep_all -F "old step"'
 assert "report --since with a bad time exits 2" '[ "$(exit_code_of "$BASH" "$mode" report --since yesterday)" = 2 ]'
 
 mkdir -p "$work_dir/repo-a"

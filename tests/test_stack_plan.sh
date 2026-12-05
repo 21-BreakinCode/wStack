@@ -104,7 +104,7 @@ assert "unmapped tree names the path" '[ "$err" = "stack-plan: $HOME/ws/unmapped
 mkdir -p "$work_dir/no-mapping/01Project/Acme"
 sed '/^## Service Mapping/,$d' "$vault/01Project/Acme/handover_handler__initiation.md" > "$work_dir/no-mapping/01Project/Acme/handover_handler__initiation.md"
 run_plan --vault "$work_dir/no-mapping" --tree "$root_tree"
-assert "vault without a Service Mapping exits 2" '[ "$status" = 2 ] && echo "$err" | grep -q "no Service Mapping"'
+assert "vault without a Service Mapping exits 2" '[ "$status" = 2 ] && echo "$err" | grep_all "no Service Mapping"'
 
 cp "$slices/worker-b/stack/compose.yml" "$work_dir/compose.yml.good"
 printf '    container_name: fixed\n' >> "$slices/worker-b/stack/compose.yml"
@@ -116,7 +116,7 @@ cp "$work_dir/compose.yml.good" "$slices/worker-b/stack/compose.yml"
 cp "$slices/worker-b/stack/stack.yaml" "$work_dir/stack.yaml.good"
 sed -i '' 's/^  app: env-repo$/  app: legacy-d/' "$slices/worker-b/stack/stack.yaml"
 run_plan --vault "$vault" --tree "$root_tree"
-assert "two env repos exit 1" '[ "$status" = 1 ] && echo "$out" | grep -q "env_source apps differ"'
+assert "two env repos exit 1" '[ "$status" = 1 ] && echo "$out" | grep_all "env_source apps differ"'
 sed -i '' 's|^  compare_ref: origin/development$|  compare_ref: origin/no-such-branch|' "$work_dir/stack.yaml.good"
 cp "$work_dir/stack.yaml.good" "$slices/worker-b/stack/stack.yaml"
 
@@ -132,7 +132,7 @@ run_plan --vault "$vault" --tree "$root_tree"
 assert "two trees of worker-a exit 4" '[ "$status" = 4 ]'
 assert "exit 4 prints choose worker-a first" '[ "$(echo "$out" | sed -n 1p)" = "choose worker-a" ]'
 assert "exit 4 prints one line per tree and nothing else" '[ "$(echo "$out" | wc -l | tr -d " ")" = 3 ]'
-assert "exit 4 tree line has path, branch, counts, dirty" 'echo "$out" | grep -qF "  $second_tree	feat/a	ahead 0	behind 0	clean"'
+assert "exit 4 tree line has path, branch, counts, dirty" 'echo "$out" | grep_all -F "  $second_tree	feat/a	ahead 0	behind 0	clean"'
 run_plan --vault "$vault" --tree "$root_tree" --choose "worker-a=$second_tree"
 assert "--choose exits 0" '[ "$status" = 0 ]'
 assert "--choose sets chosen_tree" '[ "$(pj "p[\"services\"][\"worker-a\"][\"chosen_tree\"]")" = "$second_tree" ]'

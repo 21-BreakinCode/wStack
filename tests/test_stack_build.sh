@@ -134,13 +134,13 @@ scripts="$repo_root/scripts"
 assert "the first line is the stack id" '[ "$(printf "%s\n" "$out" | sed -n 1p)" = "stack id: $stack_id" ]'
 assert "a first build exits 3" '[ "$status" = 3 ]'
 assert "a next line approves the root tree" \
-  'next_lines | grep -qxF "bash \"$scripts/stack-confirm-tree.sh\" $stack_id \"$root_tree\""'
+  'next_lines | grep_all -xF "bash \"$scripts/stack-confirm-tree.sh\" $stack_id \"$root_tree\""'
 assert "a next line approves the env repo tree, which has a second tree" \
-  'next_lines | grep -qxF "bash \"$scripts/stack-confirm-tree.sh\" $stack_id \"$HOME/ws/env-repo\""'
+  'next_lines | grep_all -xF "bash \"$scripts/stack-confirm-tree.sh\" $stack_id \"$HOME/ws/env-repo\""'
 assert "a next line approves the static table by the hash of substitutions.md" \
-  'next_lines | grep -qxF "bash \"$scripts/stack-confirm-subs.sh\" $stack_id $table_sha"'
+  'next_lines | grep_all -xF "bash \"$scripts/stack-confirm-subs.sh\" $stack_id $table_sha"'
 assert "a next line installs the hook of the root repository" \
-  'next_lines | grep -qxF "bash \"$scripts/stack-hooks.sh\" install $stack_id"'
+  'next_lines | grep_all -xF "bash \"$scripts/stack-hooks.sh\" install $stack_id"'
 assert "four next lines" '[ "$(next_lines | wc -l | tr -d " ")" = 4 ]'
 assert "the tree lines name the reason" '[[ "$out" == *"stack-build: tree approval needed: $root_tree: missing"* ]]'
 assert "no real render before the approvals: no keys.json and no Vault token mount" \
@@ -231,7 +231,7 @@ python3 -c 'import json, sys; keys = json.load(open(sys.argv[1])); json.dump({ap
   "$HOME/canned-keys.json"
 run_build --vault "$vault" --tree "$root_tree" --depth 1
 assert "R156: the root gets an install line, the husky neighbor only a no hook line" \
-  '[ "$status" = 3 ] && next_lines | grep -qxF "bash \"$scripts/stack-hooks.sh\" install $stack_id" && [[ "$out" == *"stack-build: no hook: $HOME/ws/worker-a: core.hooksPath is set to .husky"* ]] && ! grep -q "no hook: $HOME/ws/example-service" <<< "$out"'
+  '[ "$status" = 3 ] && next_lines | grep_all -xF "bash \"$scripts/stack-hooks.sh\" install $stack_id" && [[ "$out" == *"stack-build: no hook: $HOME/ws/worker-a: core.hooksPath is set to .husky"* ]] && ! grep -q "no hook: $HOME/ws/example-service" <<< "$out"'
 run_next_lines
 assert "R156: after the install line, the root has the hook and a hooks.json entry, and the neighbor has neither" \
   'cmp -s "$repo_root/scripts/stack/pre-push.sh" "$HOME/ws/example-service/.git/hooks/pre-push" && [ "$(bash "$repo_root/scripts/stack-hooks.sh" list uninstall "$stack_id")" = "$HOME/ws/example-service/.git" ] && [ ! -e "$HOME/ws/worker-a/.git/hooks/pre-push" ] && [ ! -e "$HOME/ws/worker-a/.husky" ]'
@@ -241,7 +241,7 @@ echo "== the env repo default tree: no choice and no tree approval, and built.js
 g -C "$HOME/ws/env-repo" push -q origin main 2>/dev/null
 build
 assert "env default: the build prints why it picked the env tree, and no next line approves it" \
-  '[[ "$out" == *"stack-plan: env-repo: default tree $HOME/ws/env-repo: on main, clean, at origin/main"* ]] && ! next_lines | grep -qF "\"$HOME/ws/env-repo\""'
+  '[[ "$out" == *"stack-plan: env-repo: default tree $HOME/ws/env-repo: on main, clean, at origin/main"* ]] && ! next_lines | grep_all -F "\"$HOME/ws/env-repo\""'
 run_next_lines
 build
 assert "env default: the stack comes up and built.json holds the env tree id" \
@@ -253,7 +253,7 @@ cp "$slice_stack_yaml" "$work_dir/slice-stack.yaml.before"
 sed -i.bak 's/14\.x/15.x/' "$slice_stack_yaml" && rm -f "$slice_stack_yaml.bak"
 build
 assert "slice edit: the up stack goes down, and the static table asks again with exit 3" \
-  '[ "$status" = 3 ] && [[ "$out" == *"stack-up: stack $stack_id is down"* ]] && [[ "$out" != *"up to date"* ]] && next_lines | grep -qF "stack-confirm-subs.sh\" $stack_id "'
+  '[ "$status" = 3 ] && [[ "$out" == *"stack-up: stack $stack_id is down"* ]] && [[ "$out" != *"up to date"* ]] && next_lines | grep_all -F "stack-confirm-subs.sh\" $stack_id "'
 run_next_lines
 build
 assert "slice edit: after the approval the stack is up again" '[ "$status" = 0 ] && [ "$(plan_status)" = up ]'

@@ -5,3 +5,4 @@ tests/tmp/
 __pycache__/
 .claude-plugin/types/
 docs/superpowers/
+tests/.last-times

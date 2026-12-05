@@ -51,7 +51,7 @@ bash_line() { jq -nc --arg cmd "$1" '{type:"assistant",message:{content:[{type:"
 { bash_line 'TOKEN=abc git status'; bash_line 'secret=xyz curl -s https://u:p@h'; } >"$folder_one/$session_f.jsonl"
 secret_out="$(bash "$script" "$session_f")"
 assert "top_bash drops a leading NAME=value word" '[ "$(jq -r ".top_bash[].command" <<<"$secret_out" | grep -cx "git status")" = 1 ]'
-assert "top_bash keeps only curl when the second word is an option" 'jq -r ".top_bash[].command" <<<"$secret_out" | grep -qx curl'
+assert "top_bash keeps only curl when the second word is an option" 'jq -r ".top_bash[].command" <<<"$secret_out" | grep_all -x curl'
 assert "no output holds the secrets" '! grep -q -e abc -e xyz -e "u:p" <<<"$secret_out"'
 
 # top_bash keeps no secret from a quoted value, an escaped space, a literal second word, or a URL command

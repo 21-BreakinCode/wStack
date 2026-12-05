@@ -36,7 +36,7 @@ for name in pipeline launcher; do
   fi
 done
 
-assert "CLAUDE.md lists stack as user-invoked" 'grep -F "disable-model-invocation" "$repo_root/CLAUDE.md" | grep -qF "\`stack\`"'
+assert "CLAUDE.md lists stack as user-invoked" 'grep -F "disable-model-invocation" "$repo_root/CLAUDE.md" | grep_all -F "\`stack\`"'
 bare_script_refs=0
 for stack_file in SKILL.md references/build.md references/run.md; do
   # each scripts/ path on its own, so a full path cannot hide a bare one on the same line
@@ -50,19 +50,19 @@ assert "R148: build-stack loops on stack-build.sh and names exit codes 0, 4, 3, 
 assert "R148: build-stack runs no build step script itself" \
   '! grep -qE "stack-(plan|render|confirm-tree)\.sh|stack_(table|records)\.py" "$build_skill"'
 assert "R148: the build-stack flags take the id from --id, and --forget uninstalls the hooks first (R134)" \
-  'grep -qF "stack-build.sh\" --tree \"<tree>\" --id" "$build_skill" && grep -F -- "- \`--forget\`: " "$build_skill" | grep -qE "uninstall <stack id>.*, then .*<stack id> --forget"'
+  'grep -qF "stack-build.sh\" --tree \"<tree>\" --id" "$build_skill" && grep -F -- "- \`--forget\`: " "$build_skill" | grep_all -E "uninstall <stack id>.*, then .*<stack id> --forget"'
 assert "R155: build-stack and verify.md stop when a next command exits non-zero, and build-stack has no --skip-hooks" \
-  'grep -F -- "- 3: " "$build_skill" | grep -qF "If a command exits non-zero, print its output and stop." && grep -qF "If a command exits non-zero, stop again with the reason \`stack approval needed: <the command>: <its output>\`." "$repo_root/skills/start-task/references/verify.md" && ! grep -qF -- "--skip-hooks" "$build_skill"'
+  'grep -F -- "- 3: " "$build_skill" | grep_all -F "If a command exits non-zero, print its output and stop." && grep -qF "If a command exits non-zero, stop again with the reason \`stack approval needed: <the command>: <its output>\`." "$repo_root/skills/start-task/references/verify.md" && ! grep -qF -- "--skip-hooks" "$build_skill"'
 assert "R155: run-stack rebuilds once per call" \
-  'grep -F -- "- 5: " "$run_skill" | grep -qF "If step 2 exits 5 again, print the output and stop."'
+  'grep -F -- "- 5: " "$run_skill" | grep_all -F "If step 2 exits 5 again, print the output and stop."'
 assert "R150: run-stack takes the id from --id and runs the build loop on exit 5" \
-  'grep -qF "stack-build.sh\" --tree \"<tree>\" --id" "$run_skill" && grep -F -- "- 5: " "$run_skill" | grep -qF "The build loop"'
+  'grep -qF "stack-build.sh\" --tree \"<tree>\" --id" "$run_skill" && grep -F -- "- 5: " "$run_skill" | grep_all -F "The build loop"'
 verify_md="$repo_root/skills/start-task/references/verify.md"
 assert "verify.md names the stack check kind and keeps the no-ask rule" 'grep -qF "kind \`stack\`" "$verify_md" && grep -qF "Never ask the user between tries." "$verify_md"'
 assert "R152: verify.md builds the stack with the task flags and stops on each approval" \
   'grep -qF "stack-build.sh\" --vault \"\$vault\" --tree \"<repository folder>\" --task <task_id> --task-dir \"\$task_dir\"" "$verify_md" && grep -qF "stack approval needed: <each next: and choose line>" "$verify_md"'
 assert "R150: verify.md runs stack-build.sh again on stack-run exit 3 or 5, and never rebuilds with stack-up.sh" \
-  'grep -F -- "- 3 or 5: " "$verify_md" | grep -qF "Run \`stack-build.sh\` again" && ! grep -qF "stack-up.sh" "$verify_md"'
+  'grep -F -- "- 3 or 5: " "$verify_md" | grep_all -F "Run \`stack-build.sh\` again" && ! grep -qF "stack-up.sh" "$verify_md"'
 assert "capture-evidence has a Stack check section with the bundle path" 'grep -qx "### Stack check" "$repo_root/skills/capture-evidence/SKILL.md" && grep -qF "/tmp/wstack-evidence/<task_id>/stack" "$repo_root/skills/capture-evidence/SKILL.md"'
 assert "R150: the stack check empties the bundle of an earlier try" \
   'grep -qF -- "--bundle \"/tmp/wstack-evidence/<task_id>/stack\" --fresh-bundle" "$repo_root/skills/capture-evidence/SKILL.md"'

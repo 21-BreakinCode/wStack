@@ -2,6 +2,7 @@
 # The Pub/Sub tap against a stdlib fake of the emulator REST paths: one tap per topic, no duplicate create, one JSONL
 # line per message, acks, and counts-only output. Plain Python with a local fake server, no Docker.
 set -euo pipefail
+# test-lane: serial (it needs a picked port to stay closed)
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 work_dir="$(mktemp -d)"

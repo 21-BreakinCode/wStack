@@ -47,13 +47,13 @@ assert "outcome: edge outside services is not runnable" '[ "$(row reaches_legacy
 assert "not runnable has null started" '[ "$(row reaches_legacy "r[\"started\"]")" = "null" ]'
 assert "inject sets injected true" '[ "$(row injects "r[\"injected\"]")" = "true" ]'
 assert "injected is reset for the next scenario" '[ "$(row passes_after_inject "r[\"injected\"]")" = "false" ]'
-assert "started is UTC ISO with tenths" 'row passes "r[\"started\"]" | grep -Eq "^\"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]Z\"$"'
+assert "started is UTC ISO with tenths" 'row passes "r[\"started\"]" | grep_all -E "^\"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]Z\"$"'
 assert "row has substitutes list and file name" '[ "$(row passes "[r[\"substitutes\"], r[\"file\"], r[\"kind\"]]")" = "[[], \"a_outcomes.py\", \"happy\"]" ]'
 assert "exit code is 1 on fail or error" '[ "$exit_code" = "1" ]'
-assert "output line per scenario" 'echo "$output" | grep -Eq "^pass a_outcomes.py::passes \([0-9.]+ s\)$"'
-assert "output names exception type and first line only" 'echo "$output" | grep -q "AssertionError: secret-value-123 is wrong$"'
-assert "output has no traceback" '! echo "$output" | grep -q "Traceback"'
-assert "output drops message second line" '! echo "$output" | grep -q "second line"'
+assert "output line per scenario" 'echo "$output" | grep_all -E "^pass a_outcomes.py::passes \([0-9.]+ s\)$"'
+assert "output names exception type and first line only" 'echo "$output" | grep_all "AssertionError: secret-value-123 is wrong$"'
+assert "output has no traceback" '! echo "$output" | grep_all "Traceback"'
+assert "output drops message second line" '! echo "$output" | grep_all "second line"'
 
 set +e
 run_cli example-service,worker-a,legacy-d "$feature_dir/import-error.py" >"$run_dir/ie.out" 2>&1
@@ -88,7 +88,7 @@ missing_output="$(WSTACK_HELPER_FILE="$run_dir/no-such-helper.py" python3 "$runn
 missing_exit=$?
 set -e
 assert "missing helper exits 2" '[ "$missing_exit" = "2" ]'
-assert "missing helper prints one line naming the file" '[ "$(echo "$missing_output" | wc -l | tr -d " ")" = "1" ] && echo "$missing_output" | grep -q "no-such-helper.py"'
+assert "missing helper prints one line naming the file" '[ "$(echo "$missing_output" | wc -l | tr -d " ")" = "1" ] && echo "$missing_output" | grep_all "no-such-helper.py"'
 scenario_exit=0
 python3 "$runner_dir/stack_runner.py" run --services example-service,worker-a --out "$run_dir/one.json" \
   --scenario passes "$run_feature_dir" >/dev/null 2>&1 || scenario_exit=$?

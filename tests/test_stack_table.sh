@@ -239,10 +239,10 @@ assert "a slice cdn entry changes the hash" 'hash_changes cdn'
 python_pin="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["python"])' "$stack_dir/images.json")"
 cdn_gaps="no edge cache; no signed URLs; no custom headers or CORS rules from the real CDN; self-signed CA"
 assert "a slice cdn entry gives a replaced cdn row with the cdn gaps" \
-  'drv md cdn | grep -qxF "| worker-a | cdn: bucket example-bucket | replaced | cdn service (wstack-tools on $python_pin) | $cdn_gaps |"'
+  'drv md cdn | grep_all -xF "| worker-a | cdn: bucket example-bucket | replaced | cdn service (wstack-tools on $python_pin) | $cdn_gaps |"'
 assert "a swap to \${WSTACK_CDN_HOST} names the cdn and its pinned image, with the cdn gaps" \
-  'drv md cdn-swap | grep -qxF "| worker-a | env: PUBLIC_HOST (literal) | replaced | \${WSTACK_CDN_HOST} (cdn, $python_pin) | $cdn_gaps |"'
-assert "no slice cdn entry gives no cdn row" '! drv md none | grep -qF "cdn"'
+  'drv md cdn-swap | grep_all -xF "| worker-a | env: PUBLIC_HOST (literal) | replaced | \${WSTACK_CDN_HOST} (cdn, $python_pin) | $cdn_gaps |"'
+assert "no slice cdn entry gives no cdn row" '! drv md none | grep_all -F "cdn"'
 assert "a new commit sha in a tree does not change the hash" '[ "$(drv hash tree-sha)" = "$base_hash" ]'
 
 echo "== write and sha CLI"

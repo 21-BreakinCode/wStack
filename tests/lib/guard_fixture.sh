@@ -1,0 +1,111 @@
+# Shared setup for the test_guard*.sh files that judge guard.sh. The caller sets repo_root and sources _assert.sh.
+# Each file gets its own temp HOME, so the files can run at the same time.
+work_dir="$(mktemp -d)"
+trap 'rm -rf "$work_dir"' EXIT
+export HOME="$work_dir/home"; mkdir -p "$HOME"
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+guard="$repo_root/scripts/guard.sh"
+export FAKE_LOG="$work_dir/fake.log"
+export PATH="$repo_root/tests/fixtures/bin:$PATH"
+
+main_repo="$work_dir/main-repo"; feature_repo="$work_dir/feature-repo"
+for repo in "$main_repo" "$feature_repo"; do git init -q -b main "$repo"; done
+git -C "$feature_repo" symbolic-ref HEAD refs/heads/wstack/feature
+
+decide_in() {  # <cwd> <tool> <command> [<file_path>] -> decision or "pass"
+  local payload output
+  payload="$(jq -n --arg tool "$2" --arg cmd "$3" --arg cwd "$1" --arg file "${4-}" \
+    '{tool_name:$tool, tool_input:{command:$cmd}, cwd:$cwd} | if $file == "" then . else .tool_input.file_path = $file end | .agent_type = (env.AGENT_TYPE // null)')"
+  output="$(printf '%s' "$payload" | "$BASH" "$guard")"
+  if [ -z "$output" ]; then echo pass; else printf '%s' "$output" | jq -r '.hookSpecificOutput.permissionDecision'; fi
+}
+decide() { decide_in "$feature_repo" Bash "$1"; }
+
+check() {  # <expected> <command>
+  expected="$1"; actual="$(decide "$2")"
+  assert "$1: $2" '[ "$actual" = "$expected" ]'
+}
+mkdir -p "$HOME/.wstack"
+g() { git -c user.name=t -c user.email=t@example.com "$@"; }
+guard_reason() {  # <command> -> the reason of the guard's answer
+  jq -n --arg cmd "$1" --arg cwd "$feature_repo" '{tool_name:"Bash", tool_input:{command:$cmd}, cwd:$cwd}' \
+    | "$BASH" "$guard" | jq -r '.hookSpecificOutput.permissionDecisionReason' | sed '/^If you say yes: /d'
+}
+records_reason="wStack: approval records change only through the approval scripts"
+write_subs_table() {  # <data rows> [<cell text>]: a made-up table, then subs_sha is its sha256
+  local n
+  { printf 'Table hash: %064d\n\n' 0
+    printf '| service | remote resource | status | local substitute | known gaps |\n|---|---|---|---|---|\n'
+    for n in $(seq -w 1 "$1"); do printf '| worker-a | key.%s | replaced | stub | gap %s%s |\n' "$n" "$n" "${2-}"; done
+  } > "$subs_file"
+  subs_sha="$(shasum -a 256 "$subs_file")"; subs_sha="${subs_sha%% *}"
+}
+up_plan="$HOME/.wstack/stacks/up-stack/plan.json"
+mkdir -p "$work_dir/failing-python"; printf '#!/bin/sh\nexit 1\n' > "$work_dir/failing-python/python3"
+chmod +x "$work_dir/failing-python/python3"
+risk_contract="$HOME/.wstack/risk-contract.json"
+quiet_entries() { jq '[.[] | select(.source == "quiet")] | length' "$risk_contract" 2>/dev/null || echo 0; }
+check_held() {  # <category> <command>: quiet mode denies and records one entry with this category
+  before="$(quiet_entries)"; actual="$(decide "$2")"; held="$1"
+  assert "quiet: $1: $2" '[ "$actual" = deny ] && [ "$(quiet_entries)" = "$((before + 1))" ] && [ "$(jq -r ".[-1].category" "$risk_contract")" = "$held" ]'
+}
+now_ms() { python3 -c 'import time; print(int(time.time() * 1000))'; }
+timed_decision() {  # <command>: sets decision and elapsed_ms for the guard under /bin/bash
+  local start_ms; start_ms="$(now_ms)"
+  decision="$(jq -n --arg cmd "$1" --arg cwd "$feature_repo" '{tool_name:"Bash", tool_input:{command:$cmd}, cwd:$cwd}' \
+    | /bin/bash "$guard" | jq -r '.hookSpecificOutput.permissionDecision')"
+  elapsed_ms=$(( $(now_ms) - start_ms ))
+}
+guard_output() {  # <tool> <command> [<file_path>] [<cwd>] -> the guard's JSON, or nothing
+  jq -n --arg tool "$1" --arg cmd "$2" --arg file "${3-}" --arg cwd "${4:-$feature_repo}" \
+    '{tool_name:$tool, tool_input:{command:$cmd}, cwd:$cwd} | if $file == "" then . else .tool_input.file_path = $file end | .agent_type = (env.AGENT_TYPE // null)' \
+    | "$BASH" "$guard"
+}
+run_guard() {  # <tool> <command> [<file_path>] [<cwd>]: sets decision ("pass" for no output) and reason
+  local output; output="$(guard_output "$@")"
+  decision="$(printf '%s' "$output" | jq -r '.hookSpecificOutput.permissionDecision // empty')"; decision="${decision:-pass}"
+  reason="$(printf '%s' "$output" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' | sed '/^If you say yes: /d')"
+}
+consent_entries() { jq '[.[] | select(.source == "consent")] | length' "$risk_contract" 2>/dev/null || echo 0; }
+away() { run_guard "$@"; away_decisions+=" $decision"; }  # <tool> <command> [<file_path>] [<cwd>]: keeps each decision for RF3d
+record_judgment() {  # <undo> <reach> <command> [<minutes ago>]: a judge entry for the command in $feature_repo
+  python3 - "$repo_root/scripts/lib" "$feature_repo" "$@" <<'EOF'
+import sys; sys.path.insert(0, sys.argv[1])
+from datetime import datetime, timedelta, timezone; import risk_contract as rc
+cwd, undo, reach, command = sys.argv[2:6]; level = rc.level_for(undo, reach)
+when = datetime.now(timezone.utc) - timedelta(minutes=int(sys.argv[6]) if len(sys.argv) > 6 else 0)
+rc.append({"time": when.strftime("%Y-%m-%dT%H:%M:%SZ"), "source": "judge", "cwd": cwd, "command": command,
+           "category": "unknown", "undo": undo, "undo_steps": "x", "reach": reach, "level": level,
+           "decision": rc.decision_for("judge", level, False), "reason": "test", "task_id": None})
+EOF
+}
+consent_reason() { echo "wStack away mode: $1 needs the user's own yes. It waits in the held list."; }
+
+make_stack_fixture() {  # rule 1: a stack with a main repo, a feature tree, and its plan.json
+  stack_main="$work_dir/ws/example-service"
+  stack_tree="$work_dir/trees/my tree"
+  g init -q --bare -b main "$work_dir/origin.git"
+  g clone -q "$work_dir/origin.git" "$stack_main" 2>/dev/null
+  echo a > "$stack_main/README"; g -C "$stack_main" add -A; g -C "$stack_main" commit -q -m init
+  g -C "$stack_main" push -q -u origin main 2>/dev/null; g -C "$stack_main" remote set-head origin main
+  g -C "$stack_main" worktree add -q -b feat/x "$stack_tree" main
+  echo b >> "$stack_tree/README"; g -C "$stack_tree" commit -q -am one
+  stack_id="example-service-1a2b3c4d"
+  mkdir -p "$HOME/.wstack/stacks/$stack_id"
+  jq -n --arg id "$stack_id" --arg tree "$stack_tree" --arg main "$stack_main" '{stack_id: $id,
+    services: {"example-service": {trees: [{path: $main}, {path: $tree}], chosen_tree: $tree, needs_approval: true}},
+    env_repo: {app: "env-repo", trees: [{path: $main}], chosen_tree: $main, needs_approval: true}}' \
+    > "$HOME/.wstack/stacks/$stack_id/plan.json"
+  short_sha="$(git -C "$stack_tree" rev-parse --short HEAD)"
+  tree_reason="wStack stack $stack_id: approve tree $stack_tree of example-service: branch feat/x, sha $short_sha, 1 ahead / 0 behind origin/main, clean"
+  task_reason="$tree_reason"$'\n'"task-scoped for task 2026-11-28-x: covers later fast-forward commits on feat/x until the task ends"
+}
+make_subs_fixture() {  # rule 2: a substitution table of 12 rows, and the call that approves it
+  subs_file="$HOME/.wstack/stacks/$stack_id/substitutions.md"
+  mismatch_reason="wStack: table file does not match the hash"
+  write_subs_table 12
+  subs_reason="wStack stack $stack_id: approve these substitutions ($subs_sha), full table: $subs_file"
+  for n in 01 02 03 04 05 06 07 08 09; do subs_reason+=$'\n'"| worker-a | key.$n | replaced | stub | gap $n |"; done
+  subs_reason+=$'\n'"(+3 more rows in the file)"
+  subs_call="bash scripts/stack-confirm-subs.sh $stack_id $subs_sha"
+}

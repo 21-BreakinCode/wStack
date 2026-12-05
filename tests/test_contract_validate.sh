@@ -66,23 +66,23 @@ mutate() {  # <name> <yq expression>; writes $work_dir/<name>.yaml
 
 mutate nosummary 'del(.summary)'; run_case "$work_dir/nosummary.yaml"
 assert "missing summary exits 1" '[ "$rc" = "1" ]'
-assert "missing summary names summary" 'echo "$err" | grep -q "summary"'
+assert "missing summary names summary" 'echo "$err" | grep_all "summary"'
 
 mutate noopen 'del(.sections.open_questions)'; run_case "$work_dir/noopen.yaml"
-assert "missing open_questions key exits 1" '[ "$rc" = "1" ] && echo "$err" | grep -q open_questions'
+assert "missing open_questions key exits 1" '[ "$rc" = "1" ] && echo "$err" | grep_all open_questions'
 
 mutate extras '.sections.extras = {"items": []}'; run_case "$work_dir/extras.yaml"
-assert "unknown section key exits 1" '[ "$rc" = "1" ] && echo "$err" | grep -q extras'
+assert "unknown section key exits 1" '[ "$rc" = "1" ] && echo "$err" | grep_all extras'
 
 risk_item='{"text": "Migrations change the data shape.", "refs": ["app/config.py:147-152"], "paths": ["db/migrations/**"], "level": "high", "undo": "write and run a down migration"}'
 mutate risk ".sections.risk = {\"items\": [$risk_item]}"; run_case "$work_dir/risk.yaml"
 assert "risk: an optional section with a full item is valid" '[ "$rc" = "0" ] && [ -z "$err" ]'
 mutate risknolevel ".sections.risk = {\"items\": [$risk_item]} | .sections.risk.items[0].level = \"severe\""; run_case "$work_dir/risknolevel.yaml"
-assert "risk: a bad level exits 1" '[ "$rc" = "1" ] && echo "$err" | grep -q "risk\[0\]" && echo "$err" | grep -q severe'
+assert "risk: a bad level exits 1" '[ "$rc" = "1" ] && echo "$err" | grep_all "risk\[0\]" && echo "$err" | grep_all severe'
 mutate risknopaths ".sections.risk = {\"items\": [$risk_item]} | del(.sections.risk.items[0].paths)"; run_case "$work_dir/risknopaths.yaml"
-assert "risk: an item without paths exits 1" '[ "$rc" = "1" ] && echo "$err" | grep -q "risk item without paths: risk\[0\]"'
+assert "risk: an item without paths exits 1" '[ "$rc" = "1" ] && echo "$err" | grep_all "risk item without paths: risk\[0\]"'
 mutate risknoundo ".sections.risk = {\"items\": [$risk_item]} | .sections.risk.items[0].undo = \"\""; run_case "$work_dir/risknoundo.yaml"
-assert "risk: an item without an undo exits 1" '[ "$rc" = "1" ] && echo "$err" | grep -q "risk item without undo: risk\[0\]"'
+assert "risk: an item without an undo exits 1" '[ "$rc" = "1" ] && echo "$err" | grep_all "risk item without undo: risk\[0\]"'
 
 # A badly shaped section is a finding (exit 1) that names the section, never a crash (exit 2).
 for section in team_docs abilities interfaces depends_on consumers gotchas open_questions risk; do
@@ -93,16 +93,16 @@ for section in team_docs abilities interfaces depends_on consumers gotchas open_
     esac
     yq ".sections.$section = $shape" "$valid" > "$work_dir/shape.yaml"
     run_case "$work_dir/shape.yaml"
-    assert "shape: sections.$section = $shape is a finding, not a crash" '[ "$rc" = "1" ] && echo "$err" | grep -q "$section" && ! echo "$err" | grep -q "cannot check"'
+    assert "shape: sections.$section = $shape is a finding, not a crash" '[ "$rc" = "1" ] && echo "$err" | grep_all "$section" && ! echo "$err" | grep_all "cannot check"'
   done
 done
 for field in '.paths = "db/**"' '.paths = [3]' '.level = 3' '.undo = ["x"]'; do
   yq ".sections.risk = {\"items\": [$risk_item]} | .sections.risk.items[0]$field" "$valid" > "$work_dir/shape.yaml"
   run_case "$work_dir/shape.yaml"
-  assert "shape: risk item $field is a finding, not a crash" '[ "$rc" = "1" ] && echo "$err" | grep -q "risk\[0\]" && ! echo "$err" | grep -q "cannot check"'
+  assert "shape: risk item $field is a finding, not a crash" '[ "$rc" = "1" ] && echo "$err" | grep_all "risk\[0\]" && ! echo "$err" | grep_all "cannot check"'
 done
 yq '.sections = []' "$valid" > "$work_dir/shape.yaml"; run_case "$work_dir/shape.yaml"
-assert "shape: sections as a list is a finding" '[ "$rc" = "1" ] && echo "$err" | grep -q "sections must be a map"'
+assert "shape: sections as a list is a finding" '[ "$rc" = "1" ] && echo "$err" | grep_all "sections must be a map"'
 for shape_case in '.sections.abilities.sources = ["app/core/**", 123]' '.sections.abilities.sources = ["app/core/**", null]' \
     '.sections.abilities.items[0].refs = "app/config.py:1"' '.planned = ["x"]' '.planned[0].refs = "app/a.py:1"'; do
   yq "$shape_case" "$valid" > "$work_dir/shape.yaml"; run_case "$work_dir/shape.yaml"
@@ -112,28 +112,28 @@ for shape_case in '.sections.abilities.sources = ["app/core/**", 123]' '.section
 done
 
 mutate nosources 'del(.sections.abilities.sources)'; run_case "$work_dir/nosources.yaml"
-assert "abilities without sources exits 1" '[ "$rc" = "1" ] && echo "$err" | grep -q abilities'
+assert "abilities without sources exits 1" '[ "$rc" = "1" ] && echo "$err" | grep_all abilities'
 
 mutate norefs 'del(.sections.abilities.items[0].refs)'; run_case "$work_dir/norefs.yaml"
-assert "item without refs exits 1" '[ "$rc" = "1" ] && echo "$err" | grep -q abilities'
+assert "item without refs exits 1" '[ "$rc" = "1" ] && echo "$err" | grep_all abilities'
 
 mutate badid '.planned[0].id = "Video_Ack"'; run_case "$work_dir/badid.yaml"
-assert "planned id not kebab case exits 1" '[ "$rc" = "1" ] && echo "$err" | grep -q "Video_Ack"'
+assert "planned id not kebab case exits 1" '[ "$rc" = "1" ] && echo "$err" | grep_all "Video_Ack"'
 
 mutate badlink '.sections.gotchas.items[0].planned = "no-such-id"'; run_case "$work_dir/badlink.yaml"
-assert "gotcha planned link to a missing id exits 0 with a warning" '[ "$rc" = "0" ] && echo "$err" | grep -qx "warning: gotchas\[0\] links missing plan item no-such-id"'
+assert "gotcha planned link to a missing id exits 0 with a warning" '[ "$rc" = "0" ] && echo "$err" | grep_all -x "warning: gotchas\[0\] links missing plan item no-such-id"'
 
 mutate badlinkcase '.sections.gotchas.items[0].planned = "No_Such"'; run_case "$work_dir/badlinkcase.yaml"
-assert "gotcha planned link not kebab case exits 1" '[ "$rc" = "1" ] && echo "$err" | grep -q "No_Such"'
+assert "gotcha planned link not kebab case exits 1" '[ "$rc" = "1" ] && echo "$err" | grep_all "No_Such"'
 
 mutate badlinktype '.sections.gotchas.items[0].planned = 5'; run_case "$work_dir/badlinktype.yaml"
-assert "gotcha planned link not a string exits 1" '[ "$rc" = "1" ] && echo "$err" | grep -q "gotchas\[0\]"'
+assert "gotcha planned link not a string exits 1" '[ "$rc" = "1" ] && echo "$err" | grep_all "gotchas\[0\]"'
 
 sed 's/^verified_commit: .*/verified_commit: 1234567/' "$valid" > "$work_dir/numeric.yaml"; run_case "$work_dir/numeric.yaml"
-assert "numeric verified_commit exits 1" '[ "$rc" = "1" ] && echo "$err" | grep -q verified_commit'
+assert "numeric verified_commit exits 1" '[ "$rc" = "1" ] && echo "$err" | grep_all verified_commit'
 
 mutate badref '.sections.abilities.items[0].refs = ["app/x.py"]'; run_case "$work_dir/badref.yaml"
-assert "bad ref form exits 1" '[ "$rc" = "1" ] && echo "$err" | grep -q "app/x.py"'
+assert "bad ref form exits 1" '[ "$rc" = "1" ] && echo "$err" | grep_all "app/x.py"'
 
 mutate crossrepo '.sections.consumers.items = [{"text": "web sends the tag.", "refs": ["acme-org/web@ca3a273:src/a.ts:22"]}]'; run_case "$work_dir/crossrepo.yaml"
 assert "cross-repo ref form is accepted" '[ "$rc" = "0" ]'
@@ -141,7 +141,7 @@ assert "cross-repo ref form is accepted" '[ "$rc" = "0" ]'
 words="$(printf 'w%s ' $(seq 1 26))"
 mutate long ".sections.abilities.items[0].text = \"$words\""
 rc=0; err="$(bash "$script" "$work_dir/long.yaml" 2>&1)" || rc=$?
-assert "26-word item warns and exits 0" '[ "$rc" = "0" ] && echo "$err" | grep -q "warning: abilities\[0\] has 26 words"'
+assert "26-word item warns and exits 0" '[ "$rc" = "0" ] && echo "$err" | grep_all "warning: abilities\[0\] has 26 words"'
 
 rc=0; bash "$script" "$work_dir/missing.yaml" >/dev/null 2>&1 || rc=$?
 assert "missing file exits 2" '[ "$rc" = "2" ]'
@@ -161,7 +161,7 @@ mutate_diagrams() {  # <name> <yq expression>; mutates a copy of the full fixtur
 }
 expect_error() {  # <label> <stderr text>
   expected_text="$2"
-  assert "$1" '[ "$rc" = "1" ] && printf "%s\n" "$err" | grep -qF -- "$expected_text"'
+  assert "$1" '[ "$rc" = "1" ] && printf "%s\n" "$err" | grep_all -F -- "$expected_text"'
 }
 
 run_case "$with_diagrams"
@@ -265,9 +265,9 @@ expect_error "a bad ref form in a diagram fails" "bad ref form: diagrams.flow.ed
 
 extra_parts="$(for n in $(seq 1 25); do printf '{"id": "extra-%s", "label": "x", "refs": ["a.go:1"]}, ' "$n"; done)"
 mutate_diagrams manynodes ".diagrams.flow.parts += [${extra_parts%, }]"
-assert "31 flow nodes only warn" '[ "$rc" = "0" ] && printf "%s\n" "$err" | grep -qF "diagrams.flow has 31 nodes"'
+assert "31 flow nodes only warn" '[ "$rc" = "0" ] && printf "%s\n" "$err" | grep_all -F "diagrams.flow has 31 nodes"'
 mutate_diagrams longlabel '.diagrams.flow.parts[0].label = "01234567890123456789012345678901234567890"'
-assert "a 41-character label only warns" '[ "$rc" = "0" ] && printf "%s\n" "$err" | grep -qF "label has 41 characters"'
+assert "a 41-character label only warns" '[ "$rc" = "0" ] && printf "%s\n" "$err" | grep_all -F "label has 41 characters"'
 
 printf 'sections: [\n' > "$work_dir/broken.yaml"; run_case "$work_dir/broken.yaml"
 assert "unreadable YAML exits 2, shows the yq reason, and names the file" '[ "$rc" = "2" ] && [[ "$err" == *"cannot read YAML: $work_dir/broken.yaml"* ]] && [ "$(printf "%s\n" "$err" | wc -l)" -ge 2 ]'

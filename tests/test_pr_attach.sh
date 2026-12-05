@@ -102,12 +102,12 @@ assert "no repo and empty list: attaches" 'grep -q -- "--attach" "$FAKE_LOG"'
 
 deliver="$repo_root/skills/deliver-task/SKILL.md"
 assert "deliver calls repo-is-local-only.sh to leave logs out of the body, with no prose check beside it" 'grep -qF "repo-is-local-only.sh\" \"<repo>\" \"<local_evidence_only_repos>\"\`. Exit 0 means the repository is listed: leave the text logs out of the body" "$deliver" && ! grep -qF "If the repository is in \`local_evidence_only_repos\`" "$deliver"'
-assert "deliver calls pr-attach with --head and no gh pr list before it" 'grep -F "pr-attach.sh\" --task-id" "$deliver" | grep -qF -- "--head <task branch>" && ! sed -n "/^### Pull request/,/^### Obsidian note/p" "$deliver" | grep -qF "gh pr list"'
-assert "audit-review passes repo, list, and pr number to evidence-delete" 'grep -F "evidence-delete.sh" "$repo_root/skills/start-task/references/audit.md" | grep -qF -- "--repo \"<repo>\" --local-only-repos \"<local_evidence_only_repos>\" --pr <n>"'
+assert "deliver calls pr-attach with --head and no gh pr list before it" 'grep -F "pr-attach.sh\" --task-id" "$deliver" | grep_all -F -- "--head <task branch>" && ! sed -n "/^### Pull request/,/^### Obsidian note/p" "$deliver" | grep_all -F "gh pr list"'
+assert "audit-review passes repo, list, and pr number to evidence-delete" 'grep -F "evidence-delete.sh" "$repo_root/skills/start-task/references/audit.md" | grep_all -F -- "--repo \"<repo>\" --local-only-repos \"<local_evidence_only_repos>\" --pr <n>"'
 assert "deliver gates on review-check.sh --check-only" 'grep -qF "review-check.sh\" gate \"\$task_dir\" --check-only" "$deliver"'
 assert "verify gates on review-check.sh and reviewer counts through it" 'grep -qF "review-check.sh\" gate \"\$task_dir\"" "$repo_root/skills/start-task/references/verify.md" && grep -qF "review-check.sh\" counts" "$repo_root/agents/reviewer.md" && grep -qF "redact-log.sh\" --check" "$repo_root/skills/capture-evidence/SKILL.md"'
 assert "deliver relays the attachments skipped line" 'grep -qF "If the output says \`attachments skipped\`, say why in the report." "$deliver"'
-assert "deliver passes the repo to pr-attach" 'grep -F "pr-attach.sh" "$deliver" | grep -qF -- "--local-only-repos"'
+assert "deliver passes the repo to pr-attach" 'grep -F "pr-attach.sh" "$deliver" | grep_all -F -- "--local-only-repos"'
 
 for bad_id in "" ".." "a/b" "2026-01-01-a b" "../2026-01-01-x"; do
   mkdir -p "$WSTACK_EVIDENCE_ROOT/keep"; : > "$FAKE_LOG"

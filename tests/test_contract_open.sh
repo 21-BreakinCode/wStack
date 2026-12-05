@@ -32,7 +32,7 @@ bash "$script" --vault "$VAULT" --print svc >/dev/null
 assert "a fresh page is not rendered again" 'grep -qx kept "$page"'
 
 set +e; err="$(cd "$work_dir" && bash "$script" --vault "$VAULT" --print nosuch 2>&1 >/dev/null)"; rc=$?; set -e
-assert "an unknown service exits 1 and lists the rendered pages ($err)" '[ $rc = 1 ] && printf "%s\n" "$err" | grep -qx "  svc"'
+assert "an unknown service exits 1 and lists the rendered pages ($err)" '[ $rc = 1 ] && printf "%s\n" "$err" | grep_all -x "  svc"'
 
 set +e; (cd "$work_dir" && bash "$script" --vault "$VAULT" --print) >/dev/null 2>&1; rc=$?; set -e
 assert "an unmapped folder with no argument exits 1" '[ $rc = 1 ]'

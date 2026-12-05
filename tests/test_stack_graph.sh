@@ -25,7 +25,7 @@ assert "depth 1 no unknown apps" '[ "$(echo "$depth1" | field unknown_apps)" = "
 
 depth2="$(walk example-service 2)"
 assert "depth 2 adds legacy-d" '[ "$(echo "$depth2" | field services)" = "[\"example-service\", \"client-c\", \"legacy-d\", \"worker-a\", \"worker-b\"]" ]'
-assert "depth 2 adds client-c to legacy-d" 'echo "$depth2" | field edges | grep -q "\[\"client-c\", \"legacy-d\"\]"'
+assert "depth 2 adds client-c to legacy-d" 'echo "$depth2" | field edges | grep_all "\[\"client-c\", \"legacy-d\"\]"'
 
 from_b="$(walk worker-b 1)"
 assert "depth 1 from worker-b" '[ "$(echo "$from_b" | field services)" = "[\"worker-b\", \"example-service\"]" ]'
@@ -50,15 +50,15 @@ contracts["worker-a"]["sections"]["depends_on"]["items"] += [
 json.dump(contracts, open(sys.argv[2], "w"))
 PY
 neighbors="$(python3 "$graph_py" example-service 1 "$work_dir/neighbors.json")"
-assert "depth 1 keeps edge between two neighbors" 'echo "$neighbors" | field edges | grep -q "\[\"worker-a\", \"worker-b\"\]"'
-assert "depth 1 drops edge to app outside services" '! echo "$neighbors" | field edges | grep -q "legacy-d"'
+assert "depth 1 keeps edge between two neighbors" 'echo "$neighbors" | field edges | grep_all "\[\"worker-a\", \"worker-b\"\]"'
+assert "depth 1 drops edge to app outside services" '! echo "$neighbors" | field edges | grep_all "legacy-d"'
 
 outside_walk="$(PYTHONPATH="$repo_root/scripts/stack" python3 -c '
 import json, sys
 from stack_graph import walk
 print(json.dumps(walk("example-service", json.load(open(sys.argv[1])), 2, outside={"client-c"})))' "$contracts_json")"
 assert "an outside app never joins, and the walk does not pass through it" '[ "$(echo "$outside_walk" | field services)" = "[\"example-service\", \"worker-a\", \"worker-b\"]" ]'
-assert "no real edge touches an outside app" '! echo "$outside_walk" | field edges | grep -q "client-c"'
+assert "no real edge touches an outside app" '! echo "$outside_walk" | field edges | grep_all "client-c"'
 
 assert "bad call exits 2" '[ "$(python3 "$graph_py" worker-b >/dev/null 2>&1; echo $?)" = 2 ]'
 finish

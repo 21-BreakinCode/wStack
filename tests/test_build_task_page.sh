@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# test-lane: serial (it picks a free port, then binds it later)
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 work_root="$(mktemp -d)"

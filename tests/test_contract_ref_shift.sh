@@ -40,9 +40,9 @@ run() { set +e; out="$(bash "$script" "$@" 2>"$work_dir/err")"; rc=$?; set -e; e
 
 run "$repo" "$contract" "$commit_a" "$commit_b"
 assert "exits 0" '[ $rc = 0 ]'
-assert "changed refs listed" 'printf "%s\n" "$out" | grep -qxF "changed: a.py:1" && printf "%s\n" "$out" | grep -qxF "changed: a.py:3"'
-assert "unchanged ref is not listed" '! printf "%s\n" "$out" | grep -qF "b.py:2"'
-assert "cross-repo ref with no initiation file is unchecked" 'printf "%s\n" "$out" | grep -qxF "unchecked: other/repo@abc123:x.py:1: no local clone of other/repo"'
+assert "changed refs listed" 'printf "%s\n" "$out" | grep_all -xF "changed: a.py:1" && printf "%s\n" "$out" | grep_all -xF "changed: a.py:3"'
+assert "unchanged ref is not listed" '! printf "%s\n" "$out" | grep_all -F "b.py:2"'
+assert "cross-repo ref with no initiation file is unchecked" 'printf "%s\n" "$out" | grep_all -xF "unchecked: other/repo@abc123:x.py:1: no local clone of other/repo"'
 assert "count line" '[ "$(printf "%s\n" "$out" | tail -1)" = "refs: 2 changed, 0 shifted, 1 unchanged, 1 unchecked" ]'
 
 printf 'v1\n' > "$repo/資料.py"; git -C "$repo" add -A; git -C "$repo" commit -q -m C
@@ -51,7 +51,7 @@ printf 'v2\n' > "$repo/資料.py"; git -C "$repo" commit -q -am D
 wide_contract="$work_dir/wide.contract.yaml"
 printf 'sections:\n  abilities:\n    items:\n      - text: One.\n        refs: ["資料.py:1"]\n' > "$wide_contract"
 run "$repo" "$wide_contract" "$commit_c" "$(git -C "$repo" rev-parse HEAD)"
-assert "a non-ASCII file name matches its ref" 'printf "%s\n" "$out" | grep -qxF "changed: 資料.py:1"'
+assert "a non-ASCII file name matches its ref" 'printf "%s\n" "$out" | grep_all -xF "changed: 資料.py:1"'
 
 # Cross-repo refs: an org folder with an initiation file, and a clone of northwind/ledger under workspace_root whose HEAD moved.
 org_dir="$work_dir/vault/Northwind"; ledger="$work_dir/ws/ledger"
@@ -79,18 +79,18 @@ sections:
 YAML
 run "$repo" "$cross_contract" "$commit_a" "$commit_b"
 assert "cross-repo run exits 0 ($err)" '[ $rc = 0 ]'
-assert "cross-repo file that did not change shifts to the clone HEAD" 'printf "%s\n" "$out" | grep -qxF "shift: northwind/ledger@$ledger_old:keep.py:1 -> northwind/ledger@$ledger_head:keep.py:1"'
-assert "a short commit shifts to the full HEAD sha" 'printf "%s\n" "$out" | grep -qxF "shift: northwind/ledger@${ledger_old:0:7}:keep.py:3 -> northwind/ledger@$ledger_head:keep.py:3"'
-assert "cross-repo file that changed is changed" 'printf "%s\n" "$out" | grep -qxF "changed: northwind/ledger@$ledger_old:move.py:2"'
-assert "cross-repo ref at the clone HEAD is not listed" '! printf "%s\n" "$out" | grep -qF "${ledger_head:0:7}:keep.py:2"'
-assert "unknown commit in the clone is unchecked" 'printf "%s\n" "$out" | grep -qxF "unchecked: northwind/ledger@deadbeef:keep.py:1: unknown commit"'
-assert "repo with no clone is unchecked" 'printf "%s\n" "$out" | grep -qxF "unchecked: northwind/gone@abc123:x.py:1: no local clone of northwind/gone"'
+assert "cross-repo file that did not change shifts to the clone HEAD" 'printf "%s\n" "$out" | grep_all -xF "shift: northwind/ledger@$ledger_old:keep.py:1 -> northwind/ledger@$ledger_head:keep.py:1"'
+assert "a short commit shifts to the full HEAD sha" 'printf "%s\n" "$out" | grep_all -xF "shift: northwind/ledger@${ledger_old:0:7}:keep.py:3 -> northwind/ledger@$ledger_head:keep.py:3"'
+assert "cross-repo file that changed is changed" 'printf "%s\n" "$out" | grep_all -xF "changed: northwind/ledger@$ledger_old:move.py:2"'
+assert "cross-repo ref at the clone HEAD is not listed" '! printf "%s\n" "$out" | grep_all -F "${ledger_head:0:7}:keep.py:2"'
+assert "unknown commit in the clone is unchecked" 'printf "%s\n" "$out" | grep_all -xF "unchecked: northwind/ledger@deadbeef:keep.py:1: unknown commit"'
+assert "repo with no clone is unchecked" 'printf "%s\n" "$out" | grep_all -xF "unchecked: northwind/gone@abc123:x.py:1: no local clone of northwind/gone"'
 assert "cross-repo count line ($out)" '[ "$(printf "%s\n" "$out" | tail -1)" = "refs: 1 changed, 2 shifted, 2 unchanged, 2 unchecked" ]'
 
 draft="$work_dir/task/contract.draft.yaml"
 mkdir -p "$(dirname "$draft")"; cp "$cross_contract" "$draft"
 run "$repo" "$draft" "$commit_a" "$commit_b"
-assert "a draft outside the org folder finds no clone" 'printf "%s\n" "$out" | grep -qxF "unchecked: northwind/ledger@$ledger_old:keep.py:1: no local clone of northwind/ledger"'
+assert "a draft outside the org folder finds no clone" 'printf "%s\n" "$out" | grep_all -xF "unchecked: northwind/ledger@$ledger_old:keep.py:1: no local clone of northwind/ledger"'
 run "$repo" "$draft" "$commit_a" "$commit_b" --mapping-from "$org_dir/Services/new-svc/new-svc.contract.yaml"
 assert "--mapping-from finds the clone for a draft" '[ $rc = 0 ] && [ "$(printf "%s\n" "$out" | tail -1)" = "refs: 1 changed, 2 shifted, 2 unchanged, 2 unchecked" ]'
 run "$repo" "$draft" "$commit_a" "$commit_b" --mapping-from
@@ -112,8 +112,8 @@ printf 'sections:\n  abilities:\n    items:\n      - text: One.\n        refs: [
   "$wharf_old" "$wharf_old" > "$wharf_contract"
 run "$repo" "$wharf_contract" "$commit_a" "$commit_b"
 assert "the wharf clone's HEAD did not move" '[ "$(git -C "$wharf" rev-parse HEAD)" = "$wharf_old" ]'
-assert "a cross-repo ref shifts to the clone's origin/HEAD ($out)" 'printf "%s\n" "$out" | grep -qxF "shift: northwind/wharf@$wharf_old:dock.py:1 -> northwind/wharf@$wharf_new:dock.py:1"'
-assert "a file that changed up to origin/HEAD is changed" 'printf "%s\n" "$out" | grep -qxF "changed: northwind/wharf@$wharf_old:crane.py:2"'
+assert "a cross-repo ref shifts to the clone's origin/HEAD ($out)" 'printf "%s\n" "$out" | grep_all -xF "shift: northwind/wharf@$wharf_old:dock.py:1 -> northwind/wharf@$wharf_new:dock.py:1"'
+assert "a file that changed up to origin/HEAD is changed" 'printf "%s\n" "$out" | grep_all -xF "changed: northwind/wharf@$wharf_old:crane.py:2"'
 assert "origin/HEAD count line" '[ "$(printf "%s\n" "$out" | tail -1)" = "refs: 1 changed, 1 shifted, 0 unchanged, 0 unchecked" ]'
 
 # A clone at <workspace_root>/<owner>/<repo> with no Service Mapping row, and a ref that two items cite.

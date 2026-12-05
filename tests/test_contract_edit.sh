@@ -44,11 +44,11 @@ rc=0; bash "$edit" unlock "$work/never-locked.contract.yaml" 2>/dev/null || rc=$
 assert "unlock of a missing lock exits 0" "[ $rc -eq 0 ]"
 mkdir "$CONTRACT.lock"; touch "$CONTRACT.lock/held"
 run_edit unlock "$CONTRACT"
-assert "unlock of a non-empty lock folder fails" "[ $rc -eq 1 ] && echo \"\$err\" | grep -q 'cannot remove'"
+assert "unlock of a non-empty lock folder fails" "[ $rc -eq 1 ] && echo \"\$err\" | grep_all 'cannot remove'"
 rm -rf "$CONTRACT.lock"
 start=$SECONDS
 run_edit lock "$work/no-such-folder/svc.contract.yaml"
-assert "lock without a folder fails at once" "[ $rc -eq 2 ] && [ $((SECONDS - start)) -lt 3 ] && echo \"\$err\" | grep -q 'folder missing'"
+assert "lock without a folder fails at once" "[ $rc -eq 2 ] && [ $((SECONDS - start)) -lt 3 ] && echo \"\$err\" | grep_all 'folder missing'"
 mkdir "$CONTRACT.lock"; touch -t "$(date -v-31S +%Y%m%d%H%M.%S 2>/dev/null || date -d '31 seconds ago' +%Y%m%d%H%M.%S)" "$CONTRACT.lock"
 run_edit lock "$CONTRACT"
 assert "a lock older than 30 s is broken and retaken" "[ $rc -eq 0 ] && [ -d '$CONTRACT.lock' ]"
@@ -91,7 +91,7 @@ assert "--section applies one key" "[ \"\$out\" = interfaces ] && [ \"\$(query '
 reset_contract; before="$(cksum <"$CONTRACT")"
 printf 'sections:\n  intefaces:\n    sources: []\n    items: []\n' >"$work/unknown.yaml"
 run_edit apply "$CONTRACT" "$work/unknown.yaml"
-assert "apply unknown key exits 2 and leaves the file unchanged" "[ $rc -eq 2 ] && [ \"\$(cksum <'$CONTRACT')\" = '$before' ] && echo \"\$err\" | grep -q intefaces"
+assert "apply unknown key exits 2 and leaves the file unchanged" "[ $rc -eq 2 ] && [ \"\$(cksum <'$CONTRACT')\" = '$before' ] && echo \"\$err\" | grep_all intefaces"
 
 printf 'sections:\n  abilities:\n    items:\n      - text: No sources.\n        refs: [cmd/main.go:1]\n' >"$work/nosources.yaml"
 run_edit apply "$CONTRACT" "$work/nosources.yaml"
@@ -147,7 +147,7 @@ bash "$edit" set-verified "$CONTRACT" 1234567
 assert "set-verified keeps 1234567 and 12e4567 as strings (1234567)" "[ \"\$(yq -o=json '.verified_commit' '$CONTRACT' | jq -r type)\" = string ] && [ \"\$(query '$CONTRACT' '.verified_commit')\" = 1234567 ]"
 bash "$edit" set-verified "$CONTRACT" 12e4567
 assert "set-verified keeps 1234567 and 12e4567 as strings (12e4567)" "[ \"\$(yq -o=json '.verified_commit' '$CONTRACT' | jq -r type)\" = string ] && [ \"\$(query '$CONTRACT' '.verified_commit')\" = 12e4567 ]"
-assert "verified_at set" "query '$CONTRACT' '.verified_at' | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T'"
+assert "verified_at set" "query '$CONTRACT' '.verified_at' | grep_all -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}T'"
 cat >"$work/sha-patch.yaml" <<'YAML'
 sections:
   depends_on:
@@ -189,7 +189,7 @@ assert "a write renders the note" "[ $rc -eq 0 ] && [ -f '$note' ] && [ -f '$HOM
 assert "a write prints no render paths" "[ -z \"\$out\" ]"
 rm -rf "$HOME/.wstack/pages/contracts"; mkdir -p "$HOME/.wstack/pages"; : >"$HOME/.wstack/pages/contracts"
 run_edit apply "$CONTRACT" "$work/patch.yaml" --sections abilities
-assert "render failure warns and exits 0" "[ $rc -eq 0 ] && [ \"\$out\" = abilities ] && echo \"\$err\" | grep -q '^contract-edit.sh: warning: render failed: ' && [ \"\$(query '$CONTRACT' '.sections.abilities.sources[1]')\" = 'lib/**' ]"
+assert "render failure warns and exits 0" "[ $rc -eq 0 ] && [ \"\$out\" = abilities ] && echo \"\$err\" | grep_all '^contract-edit.sh: warning: render failed: ' && [ \"\$(query '$CONTRACT' '.sections.abilities.sources[1]')\" = 'lib/**' ]"
 rm -f "$HOME/.wstack/pages/contracts"
 
 echo "file mode"
@@ -210,13 +210,13 @@ reset_contract; cp "$CONTRACT" "$work/no-diagrams-snapshot.yaml"
 cp "$block" "$work/diagrams-patch.yaml"
 yq -i '.sections.abilities = load("'"$CONTRACT"'").sections.abilities | .sections.abilities.items = [{"text": "New ability.", "refs": ["cmd/main.go:1"]}]' "$work/diagrams-patch.yaml"
 run_edit apply "$CONTRACT" "$work/diagrams-patch.yaml"
-assert "apply with no flag applies diagrams" "[ $rc -eq 0 ] && printf '%s\n' \"\$out\" | grep -qx diagrams && [ \"\$(query '$CONTRACT' '.diagrams' | jq -S .)\" = \"\$(query '$block' '.diagrams' | jq -S .)\" ]"
+assert "apply with no flag applies diagrams" "[ $rc -eq 0 ] && printf '%s\n' \"\$out\" | grep_all -x diagrams && [ \"\$(query '$CONTRACT' '.diagrams' | jq -S .)\" = \"\$(query '$block' '.diagrams' | jq -S .)\" ]"
 reset_contract
 run_edit apply "$CONTRACT" "$work/diagrams-patch.yaml" --sections abilities
-assert "--sections alone leaves diagrams" "[ $rc -eq 0 ] && [ \"\$(query '$CONTRACT' '.diagrams')\" = null ] && ! printf '%s\n' \"\$out\" | grep -qx diagrams"
+assert "--sections alone leaves diagrams" "[ $rc -eq 0 ] && [ \"\$(query '$CONTRACT' '.diagrams')\" = null ] && ! printf '%s\n' \"\$out\" | grep_all -x diagrams"
 reset_contract; yq -i '. *= load("'"$block"'")' "$CONTRACT"
 run_edit apply "$CONTRACT" "$work/no-diagrams-snapshot.yaml" --diagrams
-assert "--diagrams from a snapshot without diagrams removes the block" "[ $rc -eq 0 ] && [ \"\$(query '$CONTRACT' '.diagrams')\" = null ] && printf '%s\n' \"\$out\" | grep -qx diagrams"
+assert "--diagrams from a snapshot without diagrams removes the block" "[ $rc -eq 0 ] && [ \"\$(query '$CONTRACT' '.diagrams')\" = null ] && printf '%s\n' \"\$out\" | grep_all -x diagrams"
 reset_contract; yq -i '. *= load("'"$block"'")' "$CONTRACT"; cp "$CONTRACT" "$work/full-snapshot.yaml"
 yq -i '.sections.abilities.items = [{"text": "Newer ability.", "refs": ["cmd/main.go:1"]}] | .diagrams.flow.parts[0].label = "Changed"' "$CONTRACT"
 cp "$CONTRACT" "$work/before-undo.yaml"

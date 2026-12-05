@@ -79,7 +79,7 @@ assert "writes both files" '[ -f "$note" ] && [ -f "$page" ]'
 
 body_first="$(awk 'c==2 && NF {print; exit} /^---$/ {c++}' "$note")"
 assert "note starts with the generated notice" '[[ "$body_first" == *svc.contract.yaml* && "$body_first" == *"edits are lost"* ]]'
-assert "note keeps the tags" 'sed -n 1,6p "$note" | grep -q "type/contract" && sed -n 1,6p "$note" | grep -q "^tags:"'
+assert "note keeps the tags" 'sed -n 1,6p "$note" | grep_all "type/contract" && sed -n 1,6p "$note" | grep_all "^tags:"'
 
 order="$(grep -E '^## ' "$note" | tr '\n' '|')"
 assert "note section order" '[ "$order" = "## Gotchas|## Abilities|## Interfaces|## Depends on|## Consumers|## Planned|## Team docs|" ]'

@@ -98,7 +98,7 @@ snapshot() { find "$VAULT" -print | LC_ALL=C sort; find "$VAULT" -type f -exec s
 
 all_blocks="step9 pending-add decisions merged closed"
 for block in $all_blocks; do
-  assert "block $block is in the skill text" 'raw_block "$block" | grep -qF "contract-edit.sh\" lock"'
+  assert "block $block is in the skill text" 'raw_block "$block" | grep_all -F "contract-edit.sh\" lock"'
 done
 
 echo "busy lock: exit 4 and no file changes"
@@ -154,7 +154,7 @@ for shell in $test_shells; do
   assert "$shell step 9: patch applied" '[ "$(yq ".sections.interfaces.items[0].text" "$CONTRACT")" = "GET /health answers 200." ]'
   assert "$shell step 9: contract.before.yaml is the original" 'cmp -s "$task/contract.before.yaml" "$world_dir/contract.orig"'
   assert "$shell step 9 I4: verified_commit stays while abilities has no patch section" '[ "$(yq .verified_commit "$CONTRACT")" = "$FIRST_COMMIT" ]'
-  assert "$shell step 9 I4: the output names the section that stays stale" 'printf "%s\n" "$out" | grep -qxF "abilities"'
+  assert "$shell step 9 I4: the output names the section that stays stale" 'printf "%s\n" "$out" | grep_all -xF "abilities"'
   assert "$shell step 9 M1: the plan item is removed" '[ "$(plan_ids)" = keep-me ]'
   assert "$shell step 9 M1: the output names the removed item for the undo" '[ "$(undo_ids)" = gate-item ]'
   run_block "$(filled_block step9 "$task" "" 0)" "$shell"
@@ -221,7 +221,7 @@ for shell in $test_shells; do
   write_brief "$task" '["interfaces"]'
   no_patch_block="$(raw_block step9 | grep -vF 'contract.before' | grep -vF 'contract-edit.sh" apply')"
   run_block "$(fill "$no_patch_block" '<scripts folder>' "$repo_root/scripts" '<task folder>' "$(quote "$task")")" "$shell"
-  assert "$shell step 9 no patch: exit 0, still stale, verified_commit stays ($out)" '[ "$rc" = 0 ] && printf "%s\n" "$out" | grep -qxF "interfaces" && printf "%s\n" "$out" | grep -qxF "still stale:" && [ "$(yq .verified_commit "$CONTRACT")" = "$FIRST_COMMIT" ]'
+  assert "$shell step 9 no patch: exit 0, still stale, verified_commit stays ($out)" '[ "$rc" = 0 ] && printf "%s\n" "$out" | grep_all -xF "interfaces" && printf "%s\n" "$out" | grep_all -xF "still stale:" && [ "$(yq .verified_commit "$CONTRACT")" = "$FIRST_COMMIT" ]'
 
   echo "$shell: MERGED and its undo (I2)"
   setup_world "merge-$shell"
@@ -238,7 +238,7 @@ for shell in $test_shells; do
   write_writeback_patch "$task_a" "A write-back text." a-item
   run_block "$(filled_block merged "$task_a" "" 7)" "$shell"
   assert "$shell task A MERGED: exit 0 ($out)" '[ "$rc" = 0 ]'
-  assert "$shell task A MERGED: the output names the applied key and the removed plan item" 'printf "%s\n" "$out" | grep -qxF interfaces && [ "$(undo_ids)" = a-item ]'
+  assert "$shell task A MERGED: the output names the applied key and the removed plan item" 'printf "%s\n" "$out" | grep_all -xF interfaces && [ "$(undo_ids)" = a-item ]'
   assert "$shell task A MERGED: the plan item is removed" '[ "$(plan_ids)" = keep-me ]'
   assert "$shell task A MERGED: the pending item is gone" '[ "$(pending_of)" = "[]" ]'
   assert "$shell task A MERGED: the write-back text is in" '[ "$(yq ".sections.interfaces.items[0].text" "$CONTRACT")" = "A write-back text." ]'
@@ -276,7 +276,7 @@ for shell in $test_shells; do
   printf -- '---\nid: "0002"\nstatus: accepted\ntask: "[[Tasks/task-d/spec]]"\n---\n\nSee [[Tasks/task-c/spec]].\n' >"$contract_folder/decisions/0002-d-choice.md"
   run_block "$(filled_block closed "$VAULT/Tasks/task-c" "" 9)" "$shell"
   assert "$shell CLOSED: exit 0, pending empty, body unchanged" '[ "$rc" = 0 ] && [ "$(pending_of)" = "[]" ] && [ "$(yq -o json "del(.pending)" "$CONTRACT")" = "$(yq -o json "del(.pending)" "$world_dir/contract.orig")" ]'
-  assert "$shell CLOSED A2-24: the decision of the closed task is withdrawn" '[ "$(fm_get "$contract_folder/decisions/0001-c-choice.md" status)" = withdrawn ] && printf "%s\n" "$out" | grep -qxF "decision withdrawn: $contract_folder/decisions/0001-c-choice.md"'
+  assert "$shell CLOSED A2-24: the decision of the closed task is withdrawn" '[ "$(fm_get "$contract_folder/decisions/0001-c-choice.md" status)" = withdrawn ] && printf "%s\n" "$out" | grep_all -xF "decision withdrawn: $contract_folder/decisions/0001-c-choice.md"'
   assert "$shell CLOSED A2-24: a decision of another task stays accepted" '[ "$(fm_get "$contract_folder/decisions/0002-d-choice.md" status)" = accepted ]'
 
   echo "$shell: write-back decision files (M6)"
@@ -288,7 +288,7 @@ for shell in $test_shells; do
   assert "$shell decisions: exit 0 and the next id is used ($out)" '[ "$rc" = 0 ] && grep -qxF "id: \"0002\"" "$contract_folder/decisions/0002-serve-health.md"'
   printf '\nThe retry wrote the draft again with new words.\n' >>"$task/decisions.writeback/serve-health.md"
   run_block "$(filled_block decisions "$task" "" 0)" "$shell"
-  assert "$shell decisions A2-29: a retry keeps the id and makes no copy ($out)" '[ "$rc" = 0 ] && [ ! -e "$contract_folder/decisions/0003-serve-health.md" ] && printf "%s\n" "$out" | grep -qxF "decision file: $contract_folder/decisions/0002-serve-health.md"'
+  assert "$shell decisions A2-29: a retry keeps the id and makes no copy ($out)" '[ "$rc" = 0 ] && [ ! -e "$contract_folder/decisions/0003-serve-health.md" ] && printf "%s\n" "$out" | grep_all -xF "decision file: $contract_folder/decisions/0002-serve-health.md"'
 
   echo "$shell: write-back decisions whose slugs end alike"
   setup_world "slugs-$shell"
@@ -298,16 +298,16 @@ for shell in $test_shells; do
   done
   run_block "$(filled_block decisions "$task" "" 0)" "$shell"
   assert "$shell decisions: auth-token and token each get a file ($out)" '[ "$rc" = 0 ] && [ -f "$contract_folder/decisions/0001-auth-token.md" ] && [ -f "$contract_folder/decisions/0002-token.md" ]'
-  assert "$shell decisions: each file is printed once" '[ "$(printf "%s\n" "$out" | grep -c "^decision file: ")" = 2 ] && printf "%s\n" "$out" | grep -qxF "decision file: $contract_folder/decisions/0002-token.md"'
+  assert "$shell decisions: each file is printed once" '[ "$(printf "%s\n" "$out" | grep -c "^decision file: ")" = 2 ] && printf "%s\n" "$out" | grep_all -xF "decision file: $contract_folder/decisions/0002-token.md"'
 
 done
 
 echo "bash: Contract files runs contract-deliver.sh and records its undo"
 files_part="$(awk 'index($0, "### Contract files") == 1 { on = 1 } on && index($0, "## Contract write-back") == 1 { exit } on' "$deliver")"
 files_record="$(printf '%s\n' "$files_part" | grep -o '{"target":"write the contract files"[^`]*}' || true)"
-assert "Contract files calls contract-deliver.sh write" 'printf "%s\n" "$files_part" | grep -qF "contract-deliver.sh\" write '"'"'<task folder>'"'"' '"'"'<contract_file>'"'"' <task_id>"'
+assert "Contract files calls contract-deliver.sh write" 'printf "%s\n" "$files_part" | grep_all -F "contract-deliver.sh\" write '"'"'<task folder>'"'"' '"'"'<contract_file>'"'"' <task_id>"'
 assert "Contract files records contract-deliver.sh undo as the undo" '[ "$(jq -r .undo <<<"$files_record")" = "bash <scripts>/contract-deliver.sh undo '"'"'<task folder>'"'"' '"'"'<contract_file>'"'"' <task_id>" ]'
-assert "Contract files copies disagreements.md into report.md" 'printf "%s\n" "$files_part" | grep -qF "disagreements.md" && printf "%s\n" "$files_part" | grep -qF "## Doc and code disagree"'
+assert "Contract files copies disagreements.md into report.md" 'printf "%s\n" "$files_part" | grep_all -F "disagreements.md" && printf "%s\n" "$files_part" | grep_all -F "## Doc and code disagree"'
 setup_world "files-run"
 task="$VAULT/Tasks/$task_id"; prepare_inputs "$task"
 yq '.sections.abilities.items = [{"text": "New text.", "refs": ["cmd/main.go:1"]}]' "$CONTRACT" >"$task/contract.draft.yaml"
@@ -340,7 +340,7 @@ for shell in $test_shells; do
   run_block "$(retro_block "$retro_dir" '["abilities","interfaces"]' 'interfaces')" "$shell"
   assert "$shell retro: only some sections chosen, exit 0 ($out)" '[ "$rc" = 0 ]'
   assert "$shell retro: the chosen section is applied, the other is not" '[ "$(yq ".sections.interfaces.items[0].text" "$CONTRACT")" = "Retro interfaces text." ] && ! grep -qF "Retro abilities text." "$CONTRACT"'
-  assert "$shell retro: verified_commit does not move" '[ "$(yq .verified_commit "$CONTRACT")" = "$FIRST_COMMIT" ] && printf "%s\n" "$out" | grep -qxF "abilities"'
+  assert "$shell retro: verified_commit does not move" '[ "$(yq .verified_commit "$CONTRACT")" = "$FIRST_COMMIT" ] && printf "%s\n" "$out" | grep_all -xF "abilities"'
   assert "$shell retro: the before copy is the original and no lock is left" 'cmp -s "$retro_dir/2026-W47.contract-before.yaml" "$world_dir/contract.orig" && [ ! -e "$CONTRACT.lock" ]'
   run_block "$(retro_block "$retro_dir" '["abilities","interfaces"]' $'abilities\ninterfaces')" "$shell"
   assert "$shell retro: all stale sections chosen, verified_commit moves ($out)" '[ "$rc" = 0 ] && [ "$(yq .verified_commit "$CONTRACT")" = c4ec123 ] && grep -qF "Retro abilities text." "$CONTRACT"'
@@ -350,7 +350,7 @@ for shell in $test_shells; do
   retro_dir="$VAULT/Retros"; mkdir -p "$retro_dir"
   write_retro_patch "$retro_dir/2026-W47.contract-patch.yaml" interfaces
   run_block "$(retro_block "$retro_dir" '["abilities","interfaces"]' 'interfaces')" "$shell"
-  assert "$shell retro all: applies the section it has, verified_commit stays, names the section left ($out)" '[ "$rc" = 0 ] && [ "$(yq ".sections.interfaces.items[0].text" "$CONTRACT")" = "Retro interfaces text." ] && [ "$(yq .verified_commit "$CONTRACT")" = "$FIRST_COMMIT" ] && printf "%s\n" "$out" | grep -qxF "abilities"'
+  assert "$shell retro all: applies the section it has, verified_commit stays, names the section left ($out)" '[ "$rc" = 0 ] && [ "$(yq ".sections.interfaces.items[0].text" "$CONTRACT")" = "Retro interfaces text." ] && [ "$(yq .verified_commit "$CONTRACT")" = "$FIRST_COMMIT" ] && printf "%s\n" "$out" | grep_all -xF "abilities"'
   echo "$shell: run-retro patch with remove_planned"
   for plan_answer in no yes; do
     setup_world "retro-plan-$plan_answer-$shell"; add_plan_items

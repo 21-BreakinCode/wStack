@@ -7,7 +7,7 @@ claude_clean() { env -u HERDR_ENV -u HERDR_WORKSPACE_ID -u HERDR_TAB_ID -u HERDR
 # The settings band is the hooks module of the wstack plugin, so the plugin root holds its test.
 test_output="$(claude_clean plugin test "$repo_root" 2>&1)" || true
 printf '%s\n' "$test_output" | grep -E '^\(fail\)' || true
-assert "claude plugin test of the settings band passes" 'printf "%s\n" "$test_output" | grep -qE "^ [1-9][0-9]* pass$" && printf "%s\n" "$test_output" | grep -qE "^ 0 fail$"'
+assert "claude plugin test of the settings band passes" 'printf "%s\n" "$test_output" | grep_all -E "^ [1-9][0-9]* pass$" && printf "%s\n" "$test_output" | grep_all -E "^ 0 fail$"'
 
 # A click sends one of the band's CHOICES to settings_set, so every choice must be a value settings_set accepts.
 choice_pairs="$(sed -n "s/^  \([a-z_]*\): \['\([a-z_]*\)', '\([a-z_]*\)'\],$/\1:\2 \1:\3/p" "$repo_root/hooks/register.tsx")"

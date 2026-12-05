@@ -27,7 +27,7 @@ new_world() {  # sets REPO, CONTRACT, folder, task, archive, page; the task fold
 run() {  # <script> <args>...
   set +e; out="$(bash "$@" 2>&1)"; rc=$?; set -e
 }
-has_line() { printf '%s\n' "$out" | grep -qxF "$1"; }
+has_line() { printf '%s\n' "$out" | grep_all -xF "$1"; }
 keep_copy() { rm -rf "$work_dir/copy"; mkdir -p "$work_dir/copy"; cp -R "$folder" "$work_dir/copy/contract"; cp -R "$task" "$work_dir/copy/task"; }
 same_as_copy() { diff -r "$folder" "$work_dir/copy/contract" >/dev/null && diff -r "$task" "$work_dir/copy/task" >/dev/null; }
 
@@ -35,7 +35,7 @@ new_world; rm -rf "$folder"
 run "$deliver" write "$task" "$CONTRACT" "$task_id"
 assert "write on a new folder prints new lines ($out)" '[ $rc = 0 ] && has_line "new: $CONTRACT" && has_line "new: $folder/svc.md" &&
   has_line "new: $folder/decisions/0001-baseline.md" && has_line "new: $folder/decisions/0002-queue.md" &&
-  ! printf "%s\n" "$out" | grep -q "^replaced:\|^moved:" && grep -qxF "summary: New text." "$CONTRACT" && [ -f "$page" ] && [ ! -e "$CONTRACT.lock" ]'
+  ! printf "%s\n" "$out" | grep_all "^replaced:\|^moved:" && grep -qxF "summary: New text." "$CONTRACT" && [ -f "$page" ] && [ ! -e "$CONTRACT.lock" ]'
 
 new_world; mkdir -p "$folder/handover"; echo h >"$folder/handover/note.md"; echo f >"$folder/svc.facts.md"
 run "$deliver" write "$task" "$CONTRACT" "$task_id"
@@ -61,7 +61,7 @@ assert "write with no decision drafts makes no decisions folder ($out)" '[ $rc =
 
 new_world; mkdir -p "$folder/decisions"; echo other >"$folder/decisions/0001-other.md"; keep_copy
 run "$deliver" write "$task" "$CONTRACT" "$task_id"
-assert "decision id clash exits 1 before any change ($out)" '[ $rc = 1 ] && printf "%s\n" "$out" | grep -qF "decision id 0001 already exists in decisions/: 0001-other.md" && same_as_copy'
+assert "decision id clash exits 1 before any change ($out)" '[ $rc = 1 ] && printf "%s\n" "$out" | grep_all -F "decision id 0001 already exists in decisions/: 0001-other.md" && same_as_copy'
 
 new_world; mkdir -p "$folder/handover"; echo h >"$folder/handover/note.md"; echo f >"$folder/svc.facts.md"; echo '# old plan' >"$folder/plan.md"; echo '# old' >"$folder/svc.md"
 keep_copy
@@ -75,11 +75,11 @@ assert "undo removes the html page" '[ $page_after_write = yes ] && [ ! -e "$pag
 new_world; rm -rf "$folder"
 run "$deliver" write "$task" "$CONTRACT" "$task_id"; write_rc=$rc
 run "$deliver" undo "$task" "$CONTRACT" "$task_id"
-assert "undo of a new contract names no render command ($out)" '[ $write_rc = 0 ] && [ $rc = 0 ] && ! printf "%s\n" "$out" | grep -qF "rebuild the page:"'
+assert "undo of a new contract names no render command ($out)" '[ $write_rc = 0 ] && [ $rc = 0 ] && ! printf "%s\n" "$out" | grep_all -F "rebuild the page:"'
 
 new_world; keep_copy
 run "$deliver" undo "$task" "$CONTRACT" "$task_id"
-assert "undo without a write exits 1 and deletes nothing ($out)" '[ $rc = 1 ] && printf "%s\n" "$out" | grep -qF "nothing to undo" && same_as_copy'
+assert "undo without a write exits 1 and deletes nothing ($out)" '[ $rc = 1 ] && printf "%s\n" "$out" | grep_all -F "nothing to undo" && same_as_copy'
 
 new_world; echo '# old notes' >"$folder/zz-notes.md"; echo 'zz-notes.md' >"$task/docs-archive.txt"; keep_copy
 run "$deliver" write "$task" "$CONTRACT" "$task_id"; write_rc=$rc
@@ -90,7 +90,7 @@ clash_unchanged=no; diff -r "$folder" "$work_dir/after-write" >/dev/null && clas
 rm "$folder/zz-notes.md"
 run "$deliver" undo "$task" "$CONTRACT" "$task_id"
 assert "undo with a name clash changes nothing, and a second undo restores the folder ($clash_out | $out)" '[ $write_rc = 0 ] && [ $clash_rc = 1 ] &&
-  printf "%s\n" "$clash_out" | grep -qF "will not move over $folder/zz-notes.md" && [ $clash_unchanged = yes ] && [ $rc = 0 ] && same_as_copy'
+  printf "%s\n" "$clash_out" | grep_all -F "will not move over $folder/zz-notes.md" && [ $clash_unchanged = yes ] && [ $rc = 0 ] && same_as_copy'
 
 new_world; mkdir -p "$folder/docs"; echo '# rules' >"$folder/docs/do-and-dont.md"; echo '# prd' >"$folder/PRD.md"; keep_copy
 run "$deliver" write "$task" "$CONTRACT" "$task_id"
@@ -106,7 +106,7 @@ assert "write with a list archives only the listed doc, with its subfolder ($out
 
 new_world; echo '# prd' >"$folder/PRD.md"; printf 'PRD.md\ndocs/gone.md\n' >"$task/docs-archive.txt"; keep_copy
 run "$deliver" write "$task" "$CONTRACT" "$task_id"
-assert "a listed missing path exits 1 and changes nothing ($out)" '[ $rc = 1 ] && printf "%s\n" "$out" | grep -qF "docs/gone.md" && [ ! -e "$archive" ] && same_as_copy'
+assert "a listed missing path exits 1 and changes nothing ($out)" '[ $rc = 1 ] && printf "%s\n" "$out" | grep_all -F "docs/gone.md" && [ ! -e "$archive" ] && same_as_copy'
 
 for bad_path in '../x' '/x' 'handover/a.md' 'decisions/a.md' 'diagrams/a.html' '_archive/a.md' 'docs/../../x'; do
   new_world; mkdir -p "$folder/handover"; echo a >"$folder/handover/a.md"; printf '%s\n' "$bad_path" >"$task/docs-archive.txt"; keep_copy
@@ -127,7 +127,7 @@ assert "undo of an old-style archive holding a whole docs/ merges into a live do
 
 new_world; mkdir -p "$archive/docs" "$folder/docs"; echo old >"$archive/docs/x.md"; echo live >"$folder/docs/x.md"; touch "$archive/.archived"; keep_copy
 run "$deliver" undo "$task" "$CONTRACT" "$task_id"
-assert "undo with a same-name file clash exits 1 and changes nothing ($out)" '[ $rc = 1 ] && printf "%s\n" "$out" | grep -qF "will not move over $folder/docs/x.md" && same_as_copy'
+assert "undo with a same-name file clash exits 1 and changes nothing ($out)" '[ $rc = 1 ] && printf "%s\n" "$out" | grep_all -F "will not move over $folder/docs/x.md" && same_as_copy'
 
 new_world; mkdir -p "$archive/docs"; echo old >"$archive/docs/x.md"; echo live >"$folder/docs"; touch "$archive/.archived"; keep_copy
 run "$deliver" undo "$task" "$CONTRACT" "$task_id"

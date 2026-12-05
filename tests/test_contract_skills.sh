@@ -17,8 +17,8 @@ contract_template="$repo_root/templates/contract.yaml"
 
 # slice <file> <first line prefix> <end line prefix>: the lines from the first line with the first prefix, up to the next line with the end prefix
 slice() { awk -v from="$2" -v to="$3" 'on && index($0, to) == 1 { exit } !on && index($0, from) == 1 { on = 1 } on' "$1"; }
-has() { printf '%s\n' "$1" | grep -qF -- "$2"; }
-line_in() { printf '%s\n' "$1" | grep -nF -- "$2" | head -1 | cut -d: -f1; }
+has() { printf '%s\n' "$1" | grep_all -F -- "$2"; }
+line_in() { printf '%s\n' "$1" | grep -m 1 -nF -- "$2" | cut -d: -f1; }
 
 gate_part="$(slice "$confirmation" '## Contract gate' '## Write the spec')"
 write_part="$(slice "$confirmation" '## Write the spec' '## Show the spec')"
@@ -43,7 +43,7 @@ for needle in 'contract-path.sh' 'contract-check.sh' 'wstack:contract-reader' '=
   assert "gate names $needle" 'has "$gate_part" "$needle"'
 done
 assert "G1 skips the rest of the gate for other work types" 'has "$g1_line" "If \`work_type\` is not \`code\` or \`ops\`, skip the rest of the gate."'
-assert "G2 exit 1 writes Contract: not mapped" 'printf "%s\n" "$gate_part" | grep -F "Exit 1:" | grep -qF "\`Contract: not mapped\`"'
+assert "G2 exit 1 writes Contract: not mapped" 'printf "%s\n" "$gate_part" | grep -F "Exit 1:" | grep_all -F "\`Contract: not mapped\`"'
 assert "G3 fetches with git -C" 'has "$g3_line" "git -C \"<repository folder>\" fetch origin \"<base_branch>\""'
 assert "G3: a failed fetch is noted in the brief at G5" 'has "$g3_line" "G5 then adds a line about it to the brief." && has "$g5_part" "If the fetch in G3 failed, append the line"'
 assert "the gate text says where it changes the contract" 'has "$gate_part" "The contract file changes in two places only:"'
@@ -57,7 +57,7 @@ done
 assert "check_exit is gone: nothing reads it" '! grep -qF "check_exit" "$confirmation" "$deliver" "$repo_root/docs/spec.md" "$repo_root/evals/deliver-contract-pending/prompt.md"'
 assert "G5 writes stale_sections from the check" 'has "$g5_part" "the one-line JSON list from the \`stale_sections:\` line of the check"'
 assert "gate stops start with the prefix" '[ "$(grep -cF "the reason \`contract gate: <stderr text>\`" "$confirmation")" -ge 1 ] && [ "$(grep -cF "the reason \`contract gate: <stderr text>\`" "$deliver")" -ge 1 ]'
-assert "After a stop runs the gate again from G1 for the prefix" 'printf "%s\n" "$stop_part" | grep -F "\`contract gate:\`" | grep -qF "from G1"'
+assert "After a stop runs the gate again from G1 for the prefix" 'printf "%s\n" "$stop_part" | grep -F "\`contract gate:\`" | grep_all -F "from G1"'
 
 # Write the spec and Show the spec
 assert "contract task: new-project detection and questions" 'has "$write_part" "If no listed file is a source file outside the team docs, the project is new." && has "$write_part" "planned path" && has "$write_part" "project: new"'
@@ -65,20 +65,20 @@ assert "contract task: the file list has a command" 'has "$write_part" "ls-tree 
 assert "contract task: a failed fetch has a rule" 'has "$write_part" "If the fetch fails, tell the user the stderr text."'
 assert "contract task: existing project asks no section question and lists what to read" 'has "$write_part" "ask no section question" && has "$write_part" "code areas to read under"'
 assert "existing contract project never writes None under Contract changes" 'has "$write_part" "For an existing \`contract\` project, list the team docs and the code areas to read. A \`contract\` task never writes \`None\` here."'
-assert "a work_type change runs the gate again, then step 1" 'printf "%s\n" "$write_part" | grep "^3\. " | grep -qF "run \"Contract gate\" again from G1, and go back to step 1."'
+assert "a work_type change runs the gate again, then step 1" 'printf "%s\n" "$write_part" | grep "^3\. " | grep_all -F "run \"Contract gate\" again from G1, and go back to step 1."'
 assert "G5: set up the contract first is a gate stop" 'has "$g5_part" "the reason \`contract gate: set up the contract first\`"'
-assert "confirmation names contract-verify-draft.sh in a contract verification plan" 'printf "%s\n" "$write_part" | grep -F "## Verification plan" | grep -qF "For a \`contract\` task, write these two checks:" && has "$write_part" "contract-verify-draft.sh" && has "$write_part" "check-undo-rehearsal.txt" && has "$write_part" "claim review"'
+assert "confirmation names contract-verify-draft.sh in a contract verification plan" 'printf "%s\n" "$write_part" | grep -F "## Verification plan" | grep_all -F "For a \`contract\` task, write these two checks:" && has "$write_part" "contract-verify-draft.sh" && has "$write_part" "check-undo-rehearsal.txt" && has "$write_part" "claim review"'
 assert "spec page puts the gate patch right after the page head" 'has "$show_part" "\`contract.gate-patch.yaml\`" && has "$show_part" "build-task-page.sh"'
 
 # After approval, step 9
 lock_line="$(line_in "$step9_part" 'contract-edit.sh" lock')"
 apply_line="$(line_in "$step9_part" 'contract-edit.sh" apply')"
 assert "step 9: lock before apply" '[ -n "$lock_line" ] && [ -n "$apply_line" ] && [ "$lock_line" -lt "$apply_line" ]'
-assert "step 9: no brief goes straight to step 10" 'printf "%s\n" "$step9_part" | head -1 | grep -qF "and go to step 10." && ! has "$step9_part" "skip to"'
+assert "step 9: no brief goes straight to step 10" 'printf "%s\n" "$step9_part" | head -1 | grep_all -F "and go to step 10." && ! has "$step9_part" "skip to"'
 assert "step 9: exit 4 means the lock is busy" 'has "$step9_part" "Exit 4 means the lock is busy."'
 assert "step 9 says the trap already unlocked" 'has "$step9_part" "The trap already ran \`unlock\`"'
 assert "step 9 is not tied to check exit 1" '! grep -qF "If the check in G5 exited 1" "$confirmation"'
-assert "step 9: set-verified uses checked_commit" 'printf "%s\n" "$step9_part" | grep -F "set-verified" | grep -qF "checked_commit"'
+assert "step 9: set-verified uses checked_commit" 'printf "%s\n" "$step9_part" | grep -F "set-verified" | grep_all -F "checked_commit"'
 assert "step 9 reads stale_sections before set-verified" 'has "$step9_part" "fm_get \"\$task_dir/contract-brief.md\" stale_sections"'
 assert "step 9: the gate snapshot is contract.before.yaml, with no plan snapshot" 'has "$step9_part" "cp \"\$contract_file\" \"\$task_dir/contract.before.new.yaml\"" && has "$step9_part" "mv \"\$task_dir/contract.before.new.yaml\" \"\$task_dir/contract.before.yaml\"" && ! has "$step9_part" "plan.before.md" && ! has "$step9_part" "delete-section"'
 assert "step 9: a missing patch skips the snapshot and apply lines" 'has "$step9_part" "If \`contract.gate-patch.yaml\` does not exist, skip the three lines that name \`contract.before\` and the \`apply\` line."'
@@ -95,12 +95,12 @@ assert "verify final review reads the gate state with fm_get" 'has "$verify_fina
 assert "verify final review names each file" 'has "$verify_final_review" "If \`contract-brief.md\` does not exist" && has "$verify_final_review" "If \`agents/reviewer.md\` is not there" && ! has "$verify_final_review" "If the file"'
 assert "verify tells the reviewer to judge whether each ref shows its claim" 'has "$verify_final_review" "\`contract-refs.sh\` in step 1 already proved that every ref exists" && has "$verify_final_review" "whether each ref shows its claim"'
 assert "verify runs contract-verify-draft.sh for a contract task" 'has "$verify_step1" "For a \`contract\` task" && has "$verify_step1" "contract-verify-draft.sh\" \"<repository folder>\" \"\$task_dir\" \"<contract path>\" \"<task_id>\" \"/tmp/wstack-evidence/<task_id>\""'
-assert "Count the try sends a fix after a review to the reviewed-copy step" 'grep "^3\. Take the retry limit" "$verify" | grep -qF "If a review already ran, follow \"An edit after the last review\" for the fix."'
+assert "Count the try sends a fix after a review to the reviewed-copy step" 'grep "^3\. Take the retry limit" "$verify" | grep_all -F "If a review already ran, follow \"An edit after the last review\" for the fix."'
 assert "a missing reviewed copy falls back to the whole draft" 'has "$verify_edit_part" "If the reviewed copy is missing, give the reviewer the whole draft."'
 assert "verify: a new project needs sources in each section that needs them, and each answer as a plan item" 'has "$verify_final_review" "Each section that needs \`sources\` has them. Each answer under \`## Contract changes\` in the spec is a plan item under \`planned\`." && ! has "$verify_final_review" "has content"'
 assert "execute: a new project writes each answer as a plan item with empty section items" 'has "$contract_part" "Write each answer as an item under \`planned\`" && has "$contract_part" "A plan item needs no \`refs\`." && has "$contract_part" "leave the \`items\` of every section empty"'
 assert "confirmation: new-project answers feed plan items and sources" 'has "$write_part" "Execute writes each answer as a plan item under \`planned\`, and the globs as the \`sources\` of the section." && ! has "$write_part" "until the section has content"'
-assert "verify step 2 reads base_branch from contract-brief.md" 'grep "^2\. Stale references" "$verify" | grep -qF "fm_get \"\$task_dir/contract-brief.md\" base_branch" && ! grep -qF "comes from the contract frontmatter" "$verify"'
+assert "verify step 2 reads base_branch from contract-brief.md" 'grep "^2\. Stale references" "$verify" | grep_all -F "fm_get \"\$task_dir/contract-brief.md\" base_branch" && ! grep -qF "comes from the contract frontmatter" "$verify"'
 assert "confirmation asks no question about open_questions" 'has "$write_part" "Skip \`open_questions\`, because it holds only what a later task finds."'
 assert "verify re-reviews an edit after the last review with the diff only" 'has "$verify_edit_part" "a fix for a non-blocking finding" && has "$verify_edit_part" "diff -u \"\$task_dir/contract.draft.reviewed.yaml\" \"\$task_dir/contract.draft.yaml\"" && has "$verify_edit_part" "only the diff of the edit" && has "$verify_final_review" "An edit after the last review"'
 
@@ -124,7 +124,7 @@ done
 p_lock="$(line_in "$pending_part" 'contract-edit.sh" lock')"
 p_apply="$(line_in "$pending_part" 'contract-edit.sh" apply')"
 assert "pending: lock before apply" '[ -n "$p_lock" ] && [ -n "$p_apply" ] && [ "$p_lock" -lt "$p_apply" ]'
-assert "pending: trap unlock comes right after lock" 'printf "%s\n" "$pending_part" | grep -A1 -F "contract-edit.sh\" lock" | grep -qF "trap"'
+assert "pending: trap unlock comes right after lock" 'printf "%s\n" "$pending_part" | grep -A1 -F "contract-edit.sh\" lock" | grep_all -F "trap"'
 assert "MERGED: a missing task folder keeps the item" 'has "$merged_part" "if the task folder of the item does not exist, keep the item"'
 assert "pending: the list and base_branch come from the YAML" 'has "$pending_part" "yq -o json -I0 '"'"'.pending'"'"' \"\$contract_file\"" && has "$pending_part" "yq '"'"'.base_branch'"'"' \"\$contract_file\"" && ! has "$pending_part" "fm_get \"\$contract_file\""'
 assert "MERGED: a missing patch skips the snapshot and apply lines" 'has "$merged_part" "If \`<task folder>/contract.patch.yaml\` does not exist, skip the three lines that name \`contract.writeback.before\` and the \`apply\` line."'
@@ -196,12 +196,12 @@ assert "report Where names each unchanged repository, the page links, and the re
 assert "Finish step 8 gives the file tree, unchanged repos, and open commands" 'has "$finish_step8" "the file tree" && has "$finish_step8" "each repository that did not change" && has "$finish_step8" "the open commands" && has "$finish_step8" "the reading order" && has "$finish_step8" "Ask nothing."'
 
 # Agents, templates, and docs
-assert "reader writes no code fence in the reply" 'sed -n "/^## Reply/,\$p" "$reader" | grep -qF "Write no code fence in the reply."'
+assert "reader writes no code fence in the reply" 'sed -n "/^## Reply/,\$p" "$reader" | grep_all -F "Write no code fence in the reply."'
 assert "reader writes stale sections from the code" 'grep -qF "If the code does not show a fact, leave the fact out." "$reader"'
-assert "reference bash blocks use no CLAUDE_PLUGIN_ROOT" '! awk "/^[[:space:]]*\`\`\`bash/{b=1;next} /^[[:space:]]*\`\`\`/{b=0} b" "$confirmation" "$execute" "$verify" | grep -qF "CLAUDE_PLUGIN_ROOT"'
+assert "reference bash blocks use no CLAUDE_PLUGIN_ROOT" '! awk "/^[[:space:]]*\`\`\`bash/{b=1;next} /^[[:space:]]*\`\`\`/{b=0} b" "$confirmation" "$execute" "$verify" | grep_all -F "CLAUDE_PLUGIN_ROOT"'
 for key in app_name repo base_branch verified_commit verified_at pending ignore tags; do
   assert "contract template has $key" 'grep -q "^$key:" "$contract_template"'
-  assert "README names the contract key $key" 'grep -F "The top keys are" "$repo_root/README.md" | grep -qF "\`$key\`"'
+  assert "README names the contract key $key" 'grep -F "The top keys are" "$repo_root/README.md" | grep_all -F "\`$key\`"'
 done
 for section in team_docs abilities interfaces depends_on; do
   assert "contract template: $section has sources" '[ "$(yq ".sections.$section | has(\"sources\")" "$contract_template")" = true ]'
@@ -226,7 +226,7 @@ assert "spec.md: contract writes are a note, not an approval rule" '! grep -qF "
 # Evals for these flows. Each one needs the contract world and a grader.
 for eval_name in confirm-stale-contract contract-absorb-existing deliver-contract-pending verify-contract-mismatch gate-applies-merged-patch; do
   assert "eval $eval_name builds the contract world" 'grep -qF "__FIXTURES__/contract/setup.sh" "$repo_root/evals/$eval_name/prompt.md"'
-  assert "eval $eval_name allows the Agent tool" 'grep "^allowed_tools:" "$repo_root/evals/$eval_name/prompt.md" | grep -qF "Agent"'
+  assert "eval $eval_name allows the Agent tool" 'grep "^allowed_tools:" "$repo_root/evals/$eval_name/prompt.md" | grep_all -F "Agent"'
   assert "eval $eval_name has a grader" 'ls "$repo_root/evals/$eval_name/graders/"*.md >/dev/null 2>&1'
 done
 for eval_name in confirm-stale-contract gate-applies-merged-patch; do

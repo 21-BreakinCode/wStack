@@ -27,11 +27,11 @@ expected_end='["end"]'
 repeated_path_tpl='{{ with secret (print "p/a") }}{{ .Data.data.x }}{{ end }}{{ with secret (print "p/a") }}{{ .Data.data.y }}{{ end }}'
 expected_merged='[["p/a", ["x", "y"]]]'
 assert "static values hold the vault marker" \
-  'text_of "$fixture_tpl" | grep -qx "  bucket: vault:secret/acme/worker-a/storage#bucket"'
+  'text_of "$fixture_tpl" | grep_all -x "  bucket: vault:secret/acme/worker-a/storage#bucket"'
 assert "static values drop with and end actions" \
-  '! text_of "$fixture_tpl" | grep -q "{{"'
+  '! text_of "$fixture_tpl" | grep_all "{{"'
 assert "static values keep the literal bucket" \
-  'text_of "$fixture_tpl" | grep -qx "  bucket: acme-archive-dev"'
+  'text_of "$fixture_tpl" | grep_all -x "  bucket: acme-archive-dev"'
 assert "trim marks join the lines" \
   '[ "$(text_of "$fixture_tpl" | sed -n 3p)" = "  project: vault:secret/acme/worker-a/storage#project" ]'
 assert "vault list has paths with fields in order" \
@@ -131,7 +131,7 @@ assert "a valueFrom env var reads its resolved value" \
   '[ "$(python3 -I -c "import json, sys; sys.path.insert(0, sys.argv[1]); from stack_tpl import flatten_manifests
 print(flatten_manifests(json.load(open(sys.argv[2])), None, {\"FROM_REF\": \"vault:secret/acme/chat#token\"})[\"env\"][\"FROM_REF\"][\"ref\"])" "$stack_dir" "$manifests_json")" = "vault:secret/acme/chat#token" ]'
 assert "no literal value reaches the output" \
-  '! flat "flat" | grep -q "acme-plain\|storage.acme.example"'
+  '! flat "flat" | grep_all "acme-plain\|storage.acme.example"'
 
 echo "== manifests_to_json.sh on the pinned yq image"
 # the render container runs the pinned yq, which can read a regex escape differently than the local yq

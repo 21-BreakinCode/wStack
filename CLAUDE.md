@@ -18,7 +18,9 @@ Run the test files that cover the change, for example `python3 tests/contract/te
 
 ## Before a merge to main
 
-Run `bash tests/run-all.sh` once. It runs every `tests/test_*.sh` file at the top level of `tests/`, and it takes about 7 minutes. It skips `tests/spikes/`.
+Run `bash tests/run-all.sh` once. It runs every `tests/test_*.sh` file at the top level of `tests/`, 8 at a time, and it takes about 5 minutes. It skips `tests/spikes/`.
+
+A test that binds a port it chose first gets the line `# test-lane: serial`. A pipe into a quiet grep uses `grep_all`, and a wall-clock limit uses `time_limit_ms`. Both are in `tests/_assert.sh`.
 
 ## Test rules
 

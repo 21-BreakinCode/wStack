@@ -27,7 +27,7 @@ expect_one_error() {  # <slice name> <rule text>
   out="$(lint_slice "$fixture_dir/bad-slices/$1" 2>&1)" || status=$?
   assert "bad slice $1 exits 1" '[ "$status" = 1 ]'
   assert "bad slice $1 has exactly one error" '[ "$(echo "$out" | wc -l | tr -d " ")" = 1 ]'
-  assert "bad slice $1 names its rule" 'echo "$out" | grep -q ": $rule:"'
+  assert "bad slice $1 names its rule" 'echo "$out" | grep_all ": $rule:"'
 }
 expect_one_error container-name "container_name"
 expect_one_error fixed-port "fixed host port"

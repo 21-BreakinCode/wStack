@@ -118,7 +118,7 @@ FAKE_CF_LIST="[{\"key\":\"evidence/$task_id/a.webp\"},{\"key\":\"evidence/$task_
 assert "delete lists the prefix" 'grep -q "^cf r2 objects list --bucket-name bkt --prefix evidence/$task_id/ " "$FAKE_LOG"'
 assert "delete sends a key list" 'grep -q "^cf r2 objects bulk-delete --bucket-name bkt --body \[\"evidence/$task_id/a.webp\",\"evidence/$task_id/b.mp4\"\] --force$" "$FAKE_LOG"'
 assert "delete skips keys outside the prefix" '! grep -q "evidence/other" <(grep bulk-delete "$FAKE_LOG")'
-assert "delete never uses --prefix on bulk-delete" '! grep "bulk-delete" "$FAKE_LOG" | grep -q -- "--prefix"'
+assert "delete never uses --prefix on bulk-delete" '! grep "bulk-delete" "$FAKE_LOG" | grep_all -- "--prefix"'
 assert "delete never makes a job" '! grep -q "jobs" "$FAKE_LOG"'
 
 fresh_log

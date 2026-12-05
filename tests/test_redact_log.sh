@@ -98,7 +98,7 @@ done
 printf 'GET /a?page=1\nx-api-key: k9\nok line\n{"token":"zz2"}\n' >"$work_dir/dirty.log"
 assert "--check exits 1 on a secret with a value" '! bash "$script" --check "$work_dir/dirty.log" >/dev/null'
 assert "--check prints the line numbers" '[ "$(bash "$script" --check "$work_dir/dirty.log" || true)" = "$(printf "2\n4")" ]'
-assert "--check never prints the secret" '! bash "$script" --check "$work_dir/dirty.log" 2>&1 | grep -q "k9\|zz2"'
+assert "--check never prints the secret" '! bash "$script" --check "$work_dir/dirty.log" 2>&1 | grep_all "k9\|zz2"'
 assert "--check exits 0 on a redacted log" 'bash "$script" --check "$work_dir/out.log" >/dev/null'
 assert "--check on a missing file exits 1" '! bash "$script" --check "$work_dir/nope" 2>/dev/null'
 # RK7d: a name=value pair at the start of a line, as in a form-encoded reply body

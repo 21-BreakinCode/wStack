@@ -77,6 +77,6 @@ assert "any row that is not ok exits 1, one line per row" '[ $rc = 1 ] && [ "$(p
 assert "the check changes nothing" '[ "$(snapshot)" = "$before" ]'
 
 run "$VAULT" NoSuchOrg
-assert "a missing initiation file exits 2 and names the file" '[ $rc = 2 ] && printf "%s" "$err" | grep -qF "NoSuchOrg/handover_handler__initiation.md"'
+assert "a missing initiation file exits 2 and names the file" '[ $rc = 2 ] && printf "%s" "$err" | grep_all -F "NoSuchOrg/handover_handler__initiation.md"'
 
 finish

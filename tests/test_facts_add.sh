@@ -13,13 +13,13 @@ assert "first fact makes the file as F1" 'grep -qx -- "- F1 Run the full suite" 
 assert "it prints the first written line" '[ "$first_line" = "- F1 Run the full suite" ]'
 assert "the evidence line is written" 'grep -qx "  Confirmed 2026-11-30. Evidence: task-1" "$dir/app.facts.md"'
 bash "$script" "$dir/app.facts.md" fact 2026-11-30 task-2 "Ask before a migration" >/dev/null
-assert "second fact is F2 under Facts" 'awk "/^## Facts/{f=1} /^## Not facts/{f=0} f" "$dir/app.facts.md" | grep -q -- "- F2 "'
+assert "second fact is F2 under Facts" 'awk "/^## Facts/{f=1} /^## Not facts/{f=0} f" "$dir/app.facts.md" | grep_all -- "- F2 "'
 bash "$script" "$dir/app.facts.md" not 2026-11-30 "" "Never use tabs" >/dev/null
-assert "not goes under Not facts with the date" 'awk "/^## Not facts/{f=1} f" "$dir/app.facts.md" | grep -qx "  Rejected 2026-11-30."'
-assert "not text is under Not facts" 'awk "/^## Not facts/{f=1} f" "$dir/app.facts.md" | grep -qx -- "- Never use tabs"'
+assert "not goes under Not facts with the date" 'awk "/^## Not facts/{f=1} f" "$dir/app.facts.md" | grep_all -x "  Rejected 2026-11-30."'
+assert "not text is under Not facts" 'awk "/^## Not facts/{f=1} f" "$dir/app.facts.md" | grep_all -x -- "- Never use tabs"'
 bash "$script" "$dir/app.facts.md" fact 2026-11-30 task-3 'Use `jq` # not sed' >/dev/null
 assert "markdown text is kept as given" 'grep -qF -- "- F3 Use \`jq\` # not sed" "$dir/app.facts.md"'
-assert "a fact after a not still lands under Facts" 'awk "/^## Facts/{f=1} /^## Not facts/{f=0} f" "$dir/app.facts.md" | grep -q -- "- F3 "'
+assert "a fact after a not still lands under Facts" 'awk "/^## Facts/{f=1} /^## Not facts/{f=0} f" "$dir/app.facts.md" | grep_all -- "- F3 "'
 assert "the lock is released" '[ ! -e "$dir/app.contract.yaml.lock" ]'
 assert "a newline in the text exits 1" '! bash "$script" "$dir/app.facts.md" fact 2026-11-30 t1 "$(printf "a\nb")" 2>/dev/null'
 assert "a newline in the evidence exits 1" '! bash "$script" "$dir/app.facts.md" fact 2026-11-30 "$(printf "a\nb")" text 2>/dev/null'

@@ -25,7 +25,7 @@ assert "channel id" 'has_marker "C0123ABCD45" channel'
 assert "email" 'has_marker "dev@acme.example" email'
 assert "host with port" 'has_marker "db.acme.example:5432" host'
 assert "host fqdn" 'has_marker "api.acme.example" host'
-assert "vault flag" 'markers_of "x" vault | grep -q "\"vault\""'
+assert "vault flag" 'markers_of "x" vault | grep_all "\"vault\""'
 for plain in 30 hello true False /etc/app/config.yaml config.yaml 1.5; do
   assert "no marker: $plain" '[ "$(markers_of "$plain")" = "[]" ]'
 done

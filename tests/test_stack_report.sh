@@ -327,7 +327,7 @@ runner_line="$(grep -n "runner-" "$FAKE_LOG" | cut -d: -f1 | head -1 || true)"
 assert "R157: the run empties calls.jsonl, messages.jsonl, and fault.json before the runner starts" \
   '[ -n "$empty_line" ] && [ -n "$runner_line" ] && [ "$empty_line" -lt "$runner_line" ] && grep -q "fault.json" "$FAKE_LOG"'
 assert "stack.run: the runner mounts the jobs folder of the run at /jobs" \
-  'grep "runner-" "$FAKE_LOG" | grep -q -- "-v [^ ]*/jobs:/jobs "'
+  'grep "runner-" "$FAKE_LOG" | grep_all -- "-v [^ ]*/jobs:/jobs "'
 
 echo "== stack.run: the host side (stack_jobs.py watch and stack-job.sh)"
 echo '{"services": {"worker-api": {"labels": {"wstack.app": "worker-a"}}}}' > "$state_dir/compose/worker-a.json"
@@ -362,7 +362,7 @@ assert "the host removes the request file after it writes the result" '[ ! -e "$
 assert "the job is docker compose run --rm --no-deps -T of the slice service, with the stack compose files" \
   'grep -q "^docker compose -p wstack-$stack_id --project-directory $state_dir/compose -f $state_dir/compose/infra.json -f $state_dir/compose/worker-a.json run --rm --no-deps -T --name wstack-$stack_id-job-abcd1234-1 worker-api yarn op:gen$" "$FAKE_LOG"'
 assert "R119: the job compose call gets the resolver IP and no host variable" \
-  'grep -q "^run: .*WSTACK_RESOLVER_IP=172.18.0.53" "$env_log" && grep "^run: " "$names_log" | grep -qv MADE_UP_HOST_TOKEN'
+  'grep -q "^run: .*WSTACK_RESOLVER_IP=172.18.0.53" "$env_log" && grep "^run: " "$names_log" | grep_all -v MADE_UP_HOST_TOKEN'
 assert "the watcher prints one line per job, with no command text" \
   'grep -qxF "stack-run: job abcd1234-1: worker-a exit 3" "$work_dir/watch.out" && ! grep -q "op:gen" "$work_dir/watch.out"'
 : > "$FAKE_LOG"

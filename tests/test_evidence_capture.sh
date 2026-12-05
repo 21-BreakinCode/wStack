@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# test-lane: serial (it binds the fixed port 18765)
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 if ! command -v playwright-cli >/dev/null 2>&1; then
   echo "SKIP test_evidence_capture: playwright-cli not installed"

@@ -2,6 +2,7 @@
 # The cdn proxy on the host: a fake gcs upstream (python http.server), stack_cdn.py in front of it with its own CA,
 # and GET, HEAD, and 404 over HTTPS that trusts only the written CA. No Docker. openssl must be on the PATH.
 set -euo pipefail
+# test-lane: serial (it picks free ports, then binds them later)
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
 cdn_py="$repo_root/scripts/stack/stack_cdn.py"

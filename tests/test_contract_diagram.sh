@@ -24,7 +24,7 @@ assert "subject prints the hash first" '[ "$(printf "%s\n" "$out" | head -n 1)" 
 assert "subject prints the JSON" 'printf "%s\n" "$out" | tail -n +2 | "$py" -c "import json,sys; json.load(sys.stdin)"'
 
 set +e; err="$(bash "$script" subject "$CONTRACT" nosuch 2>&1 >/dev/null)"; rc=$?; set -e
-assert "an unknown subject exits 1 and lists the subjects" '[ $rc = 1 ] && printf "%s\n" "$err" | grep -qx "subjects: flow, sequence:create, states:item-status, architecture"'
+assert "an unknown subject exits 1 and lists the subjects" '[ $rc = 1 ] && printf "%s\n" "$err" | grep_all -x "subjects: flow, sequence:create, states:item-status, architecture"'
 
 out="$(bash "$script" install "$CONTRACT" flow "$drawn")"
 assert "install prints the path" '[ "$out" = "installed: $flow_html" ]'
@@ -44,7 +44,7 @@ assert "--backup-dir without --record exits 2" '[ $rc = 2 ]'
 bash "$script" install "$CONTRACT" flow "$work_dir/tagged.html" --backup-dir "$backups" --record "$record" >/dev/null
 sed 's/FIRST/SECOND/' "$drawn" >"$work_dir/second.html"
 out="$(bash "$script" install "$CONTRACT" flow "$work_dir/second.html" --backup-dir "$backups" --record "$record")"
-assert "a second install prints no new backup" '! printf "%s\n" "$out" | grep -q "^backup:"'
+assert "a second install prints no new backup" '! printf "%s\n" "$out" | grep_all "^backup:"'
 assert "a second install keeps the first backup" 'grep -q "charset" "$backups/flow.html"'
 assert "the record has one line for the path" '[ "$(wc -l <"$record" | tr -d " ")" = 1 ]'
 
@@ -62,8 +62,8 @@ set +e; bash "$script" restore "$record" >/dev/null 2>&1; rc=$?; set -e
 assert "restore with a missing backup exits 1 and changes nothing" '[ $rc = 1 ] && grep -q SECOND "$flow_html" && [ -f "$folder/diagrams/architecture.html" ] && [ -f "$record" ]'
 mv "$work_dir/flow.backup" "$backups/flow.html"
 out="$(bash "$script" restore "$record")"
-assert "restore puts back the backup" '! grep -q SECOND "$flow_html" && grep -q charset "$flow_html" && printf "%s\n" "$out" | grep -qx "restored: $flow_html"'
-assert "restore removes a new deep dive" '[ ! -e "$folder/diagrams/architecture.html" ] && printf "%s\n" "$out" | grep -qx "removed: $folder/diagrams/architecture.html"'
+assert "restore puts back the backup" '! grep -q SECOND "$flow_html" && grep -q charset "$flow_html" && printf "%s\n" "$out" | grep_all -x "restored: $flow_html"'
+assert "restore removes a new deep dive" '[ ! -e "$folder/diagrams/architecture.html" ] && printf "%s\n" "$out" | grep_all -x "removed: $folder/diagrams/architecture.html"'
 assert "restore moves the backup, so it is gone" '[ ! -e "$backups/flow.html" ]'
 assert "restore removes the used list" '[ ! -e "$record" ]'
 
@@ -75,7 +75,7 @@ assert "restore removes the empty diagrams folder" '[ ! -d "$folder/diagrams" ]'
 twice_backups="$work_dir/twice-backups"; twice_record="$work_dir/twice-record.txt"
 bash "$script" install "$CONTRACT" flow "$drawn" --backup-dir "$twice_backups" --record "$twice_record" >/dev/null
 twice_out="$(bash "$script" install "$CONTRACT" flow "$drawn" --backup-dir "$twice_backups" --record "$twice_record")"
-assert "a second install of a new subject makes no backup" '[ ! -e "$twice_backups" ] && ! printf "%s\n" "$twice_out" | grep -q "^backup:"'
+assert "a second install of a new subject makes no backup" '[ ! -e "$twice_backups" ] && ! printf "%s\n" "$twice_out" | grep_all "^backup:"'
 bash "$script" restore "$twice_record" >/dev/null
 
 mkdir "$CONTRACT.lock"
