@@ -263,13 +263,13 @@ assert "launch: no file writes no file" '[ ! -e "$launch_repo/wStack.yaml" ]'
 (cd "$launch_repo" && bash "$repo_root/scripts/wstack-mode.sh" init >/dev/null)
 task_dir="$(new_task first-run)"
 bash "$repo_root/scripts/launch-task.sh" --task-dir "$task_dir" --repo-path "$launch_repo" >/dev/null
-assert "launch: laptop is not mobile" '[ "$(fm_get "$task_dir/spec.md" mobile)" = false ]'
+assert "launch: laptop writes no mobile key" '! grep -q "^mobile:" "$task_dir/spec.md"'
 
 printf 'device: mobile\n' >"$launch_repo/wStack.yaml"
 task_dir="$(new_task phone-run)"
 bash "$repo_root/scripts/launch-task.sh" --task-dir "$task_dir" --repo-path "$launch_repo" >/dev/null
 assert "launch: keeps a user file" 'grep -qx "device: mobile" "$launch_repo/wStack.yaml"'
-assert "launch: mobile sets the spec" '[ "$(fm_get "$task_dir/spec.md" mobile)" = true ]'
+assert "launch: device mobile writes no mobile key either" '! grep -q "^mobile:" "$task_dir/spec.md"'
 
 # The value reader: quotes, a comment, spaces, and a CRLF line end drop. The first key line counts.
 raw_file="$work_dir/raw.yaml"
