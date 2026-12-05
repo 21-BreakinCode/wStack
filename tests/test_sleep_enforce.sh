@@ -96,6 +96,14 @@ assert "Stop: bad input is logged in errors.log, so it is not swallowed" 'grep -
 rm -f "$HOME/.wstack/errors.log"
 ghost_output="$(jq -n --arg cwd "$work_dir/no such folder" '{tool_name:"AskUserQuestion", tool_input:{}, cwd:$cwd, session_id:"s-task"}' | bash "$repo_root/scripts/guard.sh")"
 assert "guard: a status that cannot run lets the ask through and logs why" '[ -z "$ghost_output" ] && grep -q "guard.sh: sleep check failed" "$HOME/.wstack/errors.log"'
+assert "guard: the log line names the reason, not an empty colon" '! grep -q ": $" "$HOME/.wstack/errors.log" && grep -qi "no such file\|not a directory\|cannot" "$HOME/.wstack/errors.log"'
+rm -f "$HOME/.wstack/errors.log"
+read_only_home="$work_dir/ro home"; mkdir -p "$read_only_home"; chmod 500 "$read_only_home"
+ro_rc=0; ro_err="$(printf 'not json' | HOME="$read_only_home" python3 "$repo_root/scripts/sleep_stop.py" 2>&1 >/dev/null)" || ro_rc=$?
+assert "Stop: an unwritable error log gives exit 0 and no traceback" '[ "$ro_rc" = 0 ] && [[ "$ro_err" != *Traceback* && "$ro_err" == *"cannot write"* ]]'
+ro_out="$(jq -n --arg cwd "$work_dir/no such folder" '{tool_name:"AskUserQuestion", tool_input:{}, cwd:$cwd, session_id:"s-task"}' | HOME="$read_only_home" bash "$repo_root/scripts/guard.sh" 2>/dev/null)"; ro_rc=$?
+assert "guard: an unwritable error log still lets the ask through with exit 0" '[ "$ro_rc" = 0 ] && [ -z "$ro_out" ]'
+chmod 700 "$read_only_home"
 rm -f "$HOME/.wstack/errors.log"
 assert "hooks.json runs the Stop hook" \
   '[ "$(jq -r '"'"'.hooks.Stop[0].hooks[0].command'"'"' "$repo_root/hooks/hooks.json")" = "python3 \"\${CLAUDE_PLUGIN_ROOT}/scripts/sleep_stop.py\"" ]'

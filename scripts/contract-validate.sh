@@ -115,7 +115,7 @@ findings="$(printf '%s' "$contract_json" | jq -r '
   | def section_items($k): $c.sections | if type == "object" then .[$k] else null end
       | if type == "object" then (.items // []) else [] end | if type == "array" then to_entries[] else empty end
       | select(.value | type == "object");
-  ($c.planned // [] | if type == "array" then map(.id // empty) else [] end) as $planned_ids
+  ($c.planned // [] | if type == "array" then map(objects | .id // empty) else [] end) as $planned_ids
   | (
     (if ($c.summary | type) == "string" and ($c.summary | length) > 0 then empty
      else "E missing or empty summary: summary" end),
@@ -132,8 +132,9 @@ findings="$(printf '%s' "$contract_json" | jq -r '
            else ($section.items // []) | to_entries[] | select(.value | type != "object") | "E item must be a map: \($k)[\(.key)]"
            end),
        (with_sources[] as $k | select($c.sections | has($k)) | select(($c.sections[$k] | type) == "object")
-         | select(($c.sections[$k].sources | type) != "array")
-         | "E missing sources: sections.\($k).sources"),
+         | if ($c.sections[$k].sources | type) != "array" then "E missing sources: sections.\($k).sources"
+           elif all($c.sections[$k].sources[]; type == "string") then empty
+           else "E sources must be a list of strings: sections.\($k).sources" end),
        (section_items("risk")
          | . as $e | $e.value as $item | "risk[\($e.key)]" as $where
          | (if ($item.paths | type) == "array" and ($item.paths | length) > 0 and all($item.paths[]; type == "string" and length > 0)
@@ -163,11 +164,15 @@ findings="$(printf '%s' "$contract_json" | jq -r '
      end),
     (if ($c.planned // []) | type == "array" then
        ($c.planned // []) | to_entries[] | . as $e | "planned[\($e.key)]" as $where
-       | (if ($e.value.id | type) == "string" and ($e.value.id | test("^[a-z0-9]+(-[a-z0-9]+)*$")) then empty
+       | if ($e.value | type) != "object" then "E plan item must be a map: \($where)"
+         else
+         (if ($e.value.id | type) == "string" and ($e.value.id | test("^[a-z0-9]+(-[a-z0-9]+)*$")) then empty
           else "E plan id not kebab case: \($where): \($e.value.id)" end),
          (if ($e.value.title | type) == "string" then empty else "E plan item without title: \($where)" end),
          (if ($e.value.why | type) == "string" then empty else "E plan item without why: \($where)" end),
+         (if ($e.value | has("refs")) and (($e.value.refs | type) != "array") then "E refs must be a list: \($where).refs" else empty end),
          (($e.value.refs // []) | .[]? | select((type == "string" and valid_ref) | not) | "E bad ref form: \($where): \(.)")
+         end
      else "E planned must be a list: planned" end),
     (if ($c.diagrams // {} | type) == "object" then ($c.diagrams // {} | diagram_findings)
      else "E diagrams must be a map: diagrams" end)

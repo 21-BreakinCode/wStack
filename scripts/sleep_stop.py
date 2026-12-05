@@ -68,9 +68,12 @@ def log_error(message: str) -> None:
     print(message, file=sys.stderr)
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     log_dir = Path.home() / ".wstack"
-    log_dir.mkdir(parents=True, exist_ok=True)
-    with open(log_dir / "errors.log", "a", encoding="utf-8") as log:
-        log.write(f"{stamp} {' '.join(message.splitlines())}\n")
+    try:
+        log_dir.mkdir(parents=True, exist_ok=True)
+        with open(log_dir / "errors.log", "a", encoding="utf-8") as log:
+            log.write(f"{stamp} {' '.join(message.splitlines())}\n")
+    except OSError as error:  # the hook fails open: the stderr lines carry the error when the log cannot
+        print(f"sleep_stop.py: cannot write {log_dir / 'errors.log'}: {error}", file=sys.stderr)
 
 
 def block_reason(task_id: str) -> str:
@@ -98,7 +101,9 @@ def main() -> int:
         if task_status(vault, tasks_dir, task_id) not in RUNNING_STATUSES:
             return 0
     except Exception as error:  # fail open: a broken hook must never trap the session, so it logs the error instead
-        log_error(f"sleep_stop.py: let the stop through: {type(error).__name__}: {error}")
+        detail = getattr(error, "stderr", "") or ""
+        reason = f"{type(error).__name__}: {error}" + (f" stderr: {detail.strip().splitlines()[-1]}" if detail.strip() else "")
+        log_error(f"sleep_stop.py: let the stop through: {reason}")
         return 0
     print(json.dumps({"decision": "block", "reason": block_reason(task_id)}))
     return 0

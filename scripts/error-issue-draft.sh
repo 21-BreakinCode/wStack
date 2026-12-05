@@ -2,9 +2,10 @@
 # Usage: error-issue-draft.sh
 # Prints a GitHub issue draft from ~/.wstack/errors.log: a "title: " line, then the body.
 # It only drafts. docs/runbook-errors.md says how to scrub it, get the user's yes, and post it.
-# Exit 0 drafted, 1 no errors to report.
+# Exit 0 drafted, 1 no errors to report, 2 a tool is missing.
 set -euo pipefail
 
+command -v jq >/dev/null || { echo "error-issue-draft.sh: jq is required: brew install jq" >&2; exit 2; }
 error_log="$HOME/.wstack/errors.log"
 plugin_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 [ -s "$error_log" ] || { echo "error-issue-draft.sh: no errors in $error_log, nothing to report" >&2; exit 1; }
@@ -13,6 +14,7 @@ version="$(jq -r '.version // "unknown"' "$plugin_root/.claude-plugin/plugin.jso
 first_source="$(head -1 "$error_log" | awk '{print $2}')"
 error_count="$(wc -l < "$error_log" | tr -d ' ')"
 home_pattern="$(printf '%s' "$HOME" | sed 's/[][\.*^$/]/\\&/g')"
+dashed_home_pattern="$(printf '%s' "${HOME//\//-}" | sed 's/[][\.*^$/]/\\&/g')"  # a Claude scratchpad path holds the home folder with - for /
 os_version="$(sw_vers -productVersion 2>/dev/null || uname -r)"  # sw_vers exists only on macOS: uname is the fallback
 
 printf 'title: harness error: %s (%s lines in errors.log)\n\n' "${first_source%:}" "$error_count"
@@ -24,7 +26,7 @@ cat <<EOF
 ## Error log
 
 \`\`\`
-$(sed "s/$home_pattern/~/g" "$error_log")
+$(sed -e "s/$home_pattern/~/g" -e "s/$dashed_home_pattern/-~/g" "$error_log")
 \`\`\`
 
 ## Environment

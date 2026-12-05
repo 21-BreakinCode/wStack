@@ -103,6 +103,13 @@ for field in '.paths = "db/**"' '.paths = [3]' '.level = 3' '.undo = ["x"]'; do
 done
 yq '.sections = []' "$valid" > "$work_dir/shape.yaml"; run_case "$work_dir/shape.yaml"
 assert "shape: sections as a list is a finding" '[ "$rc" = "1" ] && echo "$err" | grep -q "sections must be a map"'
+for shape_case in '.sections.abilities.sources = ["app/core/**", 123]' '.sections.abilities.sources = ["app/core/**", null]' \
+    '.sections.abilities.items[0].refs = "app/config.py:1"' '.planned = ["x"]' '.planned[0].refs = "app/a.py:1"'; do
+  yq "$shape_case" "$valid" > "$work_dir/shape.yaml"; run_case "$work_dir/shape.yaml"
+  validate_rc="$rc"
+  shape_rc=0; yq -o=json "." "$work_dir/shape.yaml" | python3 "$repo_root/scripts/contract_shape.py" >/dev/null || shape_rc=$?
+  assert "shape parity: $shape_case is an error for both the validator and contract_shape.py" '[ "$validate_rc" = 1 ] && [ "$shape_rc" = 1 ]'
+done
 
 mutate nosources 'del(.sections.abilities.sources)'; run_case "$work_dir/nosources.yaml"
 assert "abilities without sources exits 1" '[ "$rc" = "1" ] && echo "$err" | grep -q abilities'

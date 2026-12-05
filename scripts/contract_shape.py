@@ -2,7 +2,7 @@
 """Usage: contract_shape.py < contract.json
 
 The shape errors of a contract: the parts that every contract reader needs to be maps, lists, or strings.
-contract_render.py, risk_rate.py, and contract-refs.sh stop on any of them, so a broken contract never passes in silence.
+contract_render.py, risk_rate.py, contract-refs.sh, and contract-ref-shift.sh stop on any of them, so a broken contract never passes in silence.
 contract-validate.sh names the same parts, with the content rules on top.
 Prints one error per line. Exit 0 no error, 1 errors, 2 bad input.
 """
@@ -31,15 +31,36 @@ def risk_item_errors(where: str, item: dict) -> list:
     return errors
 
 
+def refs_errors(where: str, entry: dict) -> list:
+    refs = entry.get("refs")
+    if refs is None or (isinstance(refs, list) and all(isinstance(ref, str) for ref in refs)):
+        return []
+    return [f"{where}.refs is not a list of strings"]
+
+
+def planned_errors(planned) -> list:
+    if planned is None:
+        return []
+    if not isinstance(planned, list):
+        return ["planned is not a list"]
+    errors = []
+    for index, plan in enumerate(planned):
+        if not isinstance(plan, dict):
+            errors.append(f"planned[{index}] is not a map")
+        else:
+            errors += refs_errors(f"planned[{index}]", plan)
+    return errors
+
+
 def shape_errors(contract) -> list:
     if not isinstance(contract, dict):
         return ["the contract is not a map"]
+    errors = planned_errors(contract.get("planned"))
     sections = contract.get("sections")
     if sections is None:
-        return []
+        return errors
     if not isinstance(sections, dict):
-        return ["sections is not a map"]
-    errors = []
+        return errors + ["sections is not a map"]
     for key, section in sections.items():
         where = f"sections.{key}"
         if not isinstance(section, dict):
@@ -57,7 +78,9 @@ def shape_errors(contract) -> list:
         for index, item in enumerate(items):
             if not isinstance(item, dict):
                 errors.append(f"{where}.items[{index}] is not a map")
-            elif key == "risk":
+                continue
+            errors += refs_errors(f"{where}.items[{index}]", item)
+            if key == "risk":
                 errors += risk_item_errors(f"{where}.items[{index}]", item)
     return errors
 

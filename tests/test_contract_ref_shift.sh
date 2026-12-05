@@ -134,5 +134,8 @@ run "$repo" "$contract" "$commit_a"
 assert "missing argument exits 2" '[ $rc = 2 ] && [[ "$err" == contract-ref-shift:* ]]'
 run "$repo" "$work_dir/none.yaml" "$commit_a" "$commit_b"
 assert "missing contract exits 2" '[ $rc = 2 ] && [[ "$err" == contract-ref-shift:* ]]'
+printf 'sections:\n  gotchas:\n    items: "x"\n' > "$work_dir/bad.contract.yaml"
+run "$repo" "$work_dir/bad.contract.yaml" "$commit_a" "$commit_b"
+assert "shape: a badly shaped contract exits 2 and names the part" '[ $rc = 2 ] && [[ "$err" == *"sections.gotchas.items"* && "$err" == *contract-validate.sh* ]]'
 
 finish

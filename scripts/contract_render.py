@@ -291,8 +291,6 @@ def main():
             print("contract_render.py: %s" % error, file=sys.stderr)
         print("contract_render.py: %s" % contract_shape.FIX_HINT, file=sys.stderr)
         sys.exit(2)
-    if not isinstance(data, dict):
-        sys.exit("contract is not a mapping")
     deep_dives = contract_diagrams.read_deep_dives(
         os.path.dirname(os.path.abspath(note_path)), data.get("diagrams") or {})
     note_text = render_note(data, contract_name, deep_dives)

@@ -64,10 +64,11 @@ hold_for_consent() {  # <command> <category> <reason>
 if [ "$tool_name" = "AskUserQuestion" ]; then
   session_id="$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null || true)"
   # Fail open: a sleep check that cannot run lets the ask through, but it logs why, so the band shows it.
-  if ! mode_status="$(cd "$cwd" && CLAUDE_CODE_SESSION_ID="${session_id:-${CLAUDE_CODE_SESSION_ID:-}}" \
-      bash "$scripts_dir/wstack-mode.sh" status 2>&1)"; then
+  if ! mode_status="$({ cd "$cwd" && CLAUDE_CODE_SESSION_ID="${session_id:-${CLAUDE_CODE_SESSION_ID:-}}" \
+      bash "$scripts_dir/wstack-mode.sh" status; } 2>&1)"; then
     source "$scripts_dir/lib/error_log.sh"
-    wstack_log_error "guard.sh: sleep check failed in $cwd: $(printf '%s' "$mode_status" | tail -1)"
+    reason="guard.sh: sleep check failed in $cwd: $(printf '%s' "$mode_status" | tail -1)"
+    wstack_log_error "$reason" || echo "$reason (cannot write ~/.wstack/errors.log)" >&2  # logging must not block the ask
     exit 0
   fi
   if grep -qx "enforce: on" <<<"$mode_status"; then
