@@ -22,7 +22,6 @@ export const STEPS_CSS = read('./themes/steps.css');
 export const STEPS_JS = read('./runtime/steps.js');
 export const UPDATE_CSS = '';
 export const UPDATE_JS = '';
-export const LIVE_JS = read('./runtime/live.js');
 export const CLOSE_AFTER_CSS = read('./themes/close-after-reply.css');
 export const CLOSE_AFTER_JS = read('./runtime/close-after-reply.js');
 export const VIDEO_CSS = '';

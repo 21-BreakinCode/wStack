@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
-# Usage: build-task-page.sh --task-dir <work> --work-dir <tmp> --page <out> --active design|develop|review [--ask <draft.md>]
+# Usage: build-task-page.sh --task-dir <work> --work-dir <tmp> --page <out> --active design|develop|review
 # Builds the one task page at <page> from the files in <task-dir> (the work/ folder). Working files go in <work-dir>. Neither goes in the vault.
 # Sections in order, each under a "## <label>" marker panel: Design (always), Develop details (review.md has a result
 # or a finding), Review points (audit.md exists), Decisions (sleep-decisions.md has a row). The active section is
-# always shown and is the only one with an ask. --ask appends that ask panel at the end of the active section.
-# With no --ask, the newest open <task-dir>/ask-<n>.md is the ask. An answered one is renamed ask-<n>.done.md.
-# Develop details ends with the ship ask, unless the spec status is in-review or delivered (Deliver is done).
+# always shown. The page holds no ask: inbox-post.sh asks each question in the Plannotator Inbox, with this page attached.
+# With --active develop, Develop details ends with the ship table, unless the spec status is in-review or delivered.
 # Exit 0 built and fits at 375 px, 1 broken diagram or page too wide, 2 infrastructure failure.
 # A diagram that cannot render because of the network or the browser (render-excalidraw exit 2)
 # becomes "Diagram not rendered: <reason>" in the page and a warning. The build still succeeds.
@@ -15,30 +14,24 @@ script_dir="${BASH_SOURCE[0]:-$0}"; script_dir="${script_dir%/*}"; [ "$script_di
 plugin_root="$(dirname "$script_dir")"
 source "$script_dir/lib/frontmatter.sh"
 fail() { echo "build-task-page: $1" >&2; exit "${2:-2}"; }
-usage="usage: build-task-page.sh --task-dir <work> --work-dir <tmp> --page <out> --active design|develop|review [--ask <draft.md>]"
+usage="usage: build-task-page.sh --task-dir <work> --work-dir <tmp> --page <out> --active design|develop|review"
 
-task_dir="" work_dir="" page_out="" active="" ask_file=""
+task_dir="" work_dir="" page_out="" active=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --task-dir|--work-dir|--page|--active|--ask) [ "$#" -ge 2 ] || fail "missing value for $1" ;;
+    --task-dir|--work-dir|--page|--active) [ "$#" -ge 2 ] || fail "missing value for $1" ;;
   esac
   case "$1" in
     --task-dir) task_dir="$2"; shift 2 ;;
     --work-dir) work_dir="$2"; shift 2 ;;
     --page) page_out="$2"; shift 2 ;;
     --active) active="$2"; shift 2 ;;
-    --ask) ask_file="$2"; shift 2 ;;
     *) fail "unknown argument: $1" ;;
   esac
 done
 [ -f "$task_dir/spec.md" ] || fail "no spec.md in task dir: $task_dir"
 [ -n "$work_dir" ] && [ -n "$page_out" ] || fail "$usage"
 case "$active" in design|develop|review) ;; *) fail "$usage" ;; esac
-[ -z "$ask_file" ] || [ -f "$ask_file" ] || fail "no ask draft: $ask_file"
-if [ -z "$ask_file" ]; then
-  open_ask="$(ls "$task_dir" | grep -E '^ask-[0-9]+\.md$' | sort -t- -k2 -n | tail -n 1)" || open_ask=""
-  [ -z "$open_ask" ] || ask_file="$task_dir/$open_ask"
-fi
 mkdir -p "$work_dir" "$(dirname "$page_out")"
 review_file="$task_dir/review.md" audit_file="$task_dir/audit.md" sleep_file="$task_dir/sleep-decisions.md"
 
@@ -54,7 +47,6 @@ body_of() {  # <file> [new name of its "## Decisions" heading]: the file without
   ' "$1"
 }
 without_ask() { awk '/^```ask/ { skip = 1 } !skip { print } skip && /^```$/ { skip = 0 }'; }
-ask_panel() { [ -z "$ask_file" ] || { echo; cat "$ask_file"; }; }
 # <marker>: renames the first "## " heading of stdin to "## <marker>", so the marker heading carries content and is no empty card.
 # Content with no "## " heading gets the marker line on top.
 as_section() { awk -v marker="## $1" '!done && /^## / { $0 = marker; done = 1 } { lines[NR] = $0 } END { if (!done) print marker; for (i = 1; i <= NR; i++) print lines[i] }'; }
@@ -95,10 +87,9 @@ draft="$work_dir/task-draft.md"
 {
   bash "$script_dir/page-head.sh" task "$task_dir"
   echo
-  if [ "$active" = design ]; then bash "$script_dir/page-head.sh" spec "$task_dir"; else bash "$script_dir/page-head.sh" spec "$task_dir" | without_ask; fi | as_section Design
+  bash "$script_dir/page-head.sh" spec "$task_dir" | without_ask | as_section Design
   echo
   body_of "$task_dir/spec.md" "Spec choices"
-  [ "$active" != design ] || ask_panel
   if $develop_shown; then
     echo
     bash "$script_dir/page-head.sh" review "$task_dir" | as_section "Develop details"
@@ -107,14 +98,13 @@ draft="$work_dir/task-draft.md"
     if [ "$active" = develop ]; then
       case "$(fm_get "$task_dir/spec.md" status)" in
         in-review|delivered) ;;
-        *) echo; bash "$script_dir/page-head.sh" ship "$task_dir" ;;
+        *) echo; bash "$script_dir/page-head.sh" ship "$task_dir" | without_ask ;;
       esac
-      ask_panel
     fi
   fi
   if $review_shown; then
     echo
-    { [ ! -f "$audit_file" ] || body_of "$audit_file" "Audit decisions"; [ "$active" != review ] || ask_panel; } | as_section "Review points"
+    { [ ! -f "$audit_file" ] || body_of "$audit_file" "Audit decisions"; } | as_section "Review points"
   fi
   [ -z "$decision_rows" ] || printf '\n## Decisions\n\n| Topic | Decision | Options with pros and cons | Impact scope |\n|---|---|---|---|\n%s\n' "$decision_rows"
 } > "$draft"

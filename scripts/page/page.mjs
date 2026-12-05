@@ -1,28 +1,24 @@
 #!/usr/bin/env node
-// wStack page CLI: render a Markdown draft into one HTML page, serve pages to a phone, or print the syntax of a component.
+// wStack page CLI: render a Markdown draft into one HTML page, or print the syntax of a component.
 // The renderer in src/ comes from answer-me-with-html 0.6.4 (MIT, see README.md and LICENSE in this folder).
+// The Plannotator Inbox shows the pages on a phone, so this CLI has no page server.
 //
 //   node page.mjs render <draft.md> -o <page.html> [--theme-file <theme.json>] [--template doc|sheet] [--mode light|dark|auto]
-//   node page.mjs serve [--port 8765] [--tailscale] [--secret-file <path>]
 //   node page.mjs help [<component>]
 //
 // render: exit 0 page written, 1 the draft has errors (each on stderr with its line), 2 a bad call, a missing draft or theme file, or a failed write.
-// serve: runs in the foreground. Its home is WSTACK_SERVE_HOME, else ~/.wstack/serve. It serves <home>/pages/*.html.
 import { parseArgs } from 'node:util';
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { homedir } from 'node:os';
+import { dirname, resolve } from 'node:path';
 import { renderDoc, RenderError, LintError } from './src/render.js';
 import { ParseError, DraftErrors, CHOICES } from './src/parse.js';
 import { formatWarning } from './src/lint/ste.js';
 import { COMPONENTS } from './src/components/index.js';
 import { loadThemes } from './src/themes/registry.js';
-import { runServe, DEFAULT_PORT } from './src/serve.js';
 
 const MAX_LISTED = 20;
 const USAGE = `usage:
   page.mjs render <draft.md> -o <page.html> [--theme-file <theme.json>] [--template doc|sheet] [--mode light|dark|auto]
-  page.mjs serve [--port ${DEFAULT_PORT}] [--tailscale] [--secret-file <path>]
   page.mjs help [${[...COMPONENTS.keys()].join('|')}]`;
 
 const out = (line = '') => process.stdout.write(`${line}\n`);
@@ -111,24 +107,6 @@ function render(draftPath, opts) {
   return 0;
 }
 
-function serve(opts) {
-  if (opts.port !== undefined && !(/^\d+$/.test(opts.port.trim()) && Number(opts.port) <= 65535)) {
-    return err('✗ --port needs a number from 0 to 65535 (0 picks a free port)'), 2;
-  }
-  const home = process.env.WSTACK_SERVE_HOME || join(homedir(), '.wstack', 'serve');
-  // Private to the user, as answer-me-with-html makes its own home: the pages can hold private code.
-  mkdirSync(join(home, 'pages'), { recursive: true, mode: 0o700 });
-  return runServe({
-    home,
-    port: opts.port === undefined ? DEFAULT_PORT : Number(opts.port),
-    tailscale: Boolean(opts.tailscale),
-    secretFile: opts['secret-file'] === undefined ? undefined : resolve(opts['secret-file']),
-    pagesDir: join(home, 'pages'),
-    print: out,
-    fail: err,
-  });
-}
-
 function help(name) {
   if (!name) return out(USAGE), 0;
   const component = COMPONENTS.get(name);
@@ -148,9 +126,6 @@ async function main(argv) {
         'theme-file': { type: 'string' },
         template: { type: 'string' },
         mode: { type: 'string' },
-        port: { type: 'string' },
-        tailscale: { type: 'boolean' },
-        'secret-file': { type: 'string' },
       },
     });
   } catch (e) {
@@ -159,7 +134,6 @@ async function main(argv) {
   const { values: opts, positionals: [command, arg] } = parsed;
   switch (command) {
     case 'render': return render(arg, opts);
-    case 'serve': return serve(opts);
     case 'help': return help(arg);
     default: return err(USAGE), 2;
   }

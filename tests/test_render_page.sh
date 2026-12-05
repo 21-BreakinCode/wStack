@@ -58,15 +58,15 @@ mkdir -p "$work_dir/no-theme/scripts"
 cp "$render" "$work_dir/no-theme/scripts/"
 no_default_exit=0
 no_default_output="$(WSTACK_PAGE_CLI="$work_dir/fail.mjs" bash "$work_dir/no-theme/scripts/render-page.sh" "$work_dir/draft.md" "$work_dir/x.html" 2>&1)" || no_default_exit=$?
-assert "missing default gate.json exits 2 and names it" '[ "$no_default_exit" -eq 2 ] && [[ "$no_default_output" == *"gate.json"* ]]'
+assert "missing default night-shift.json exits 2 and names it" '[ "$no_default_exit" -eq 2 ] && [[ "$no_default_output" == *"night-shift.json"* ]]'
 unknown_arg_exit=0
 WSTACK_PAGE_CLI="$work_dir/fail.mjs" bash "$render" "$work_dir/draft.md" "$work_dir/x.html" --bogus >/dev/null 2>&1 || unknown_arg_exit=$?
 assert "unknown third argument exits 2" '[ "$unknown_arg_exit" -eq 2 ]'
 
 theme_exit=0
-bash "$render" "$work_dir/draft.md" "$work_dir/themed.html" --theme-file "$repo_root/themes/gate.json" >/dev/null 2>&1 || theme_exit=$?
-assert "render with --theme-file carries the theme name" '[ "$theme_exit" -le 1 ] && [ -s "$work_dir/themed.html" ] && grep -qi "gate" "$work_dir/themed.html"'
+bash "$render" "$work_dir/draft.md" "$work_dir/themed.html" --theme-file "$repo_root/themes/night-shift.json" >/dev/null 2>&1 || theme_exit=$?
+assert "render with --theme-file carries the theme name" '[ "$theme_exit" -le 1 ] && [ -s "$work_dir/themed.html" ] && grep -q "data-theme=\"night-shift\"" "$work_dir/themed.html"'
 printf '# Pick\n\n## Choice\n\n```ask\nWhich one?\n* Alpha\n- Beta\n```\n' > "$work_dir/ask.md"
 bash "$render" "$work_dir/ask.md" "$work_dir/default.html" >/dev/null 2>&1 || true
-assert "a render with no theme file uses Gate" 'grep -q "Needs your answer" "$work_dir/default.html"'
+assert "a render with no theme file uses Night Shift" 'grep -q "data-theme=\"night-shift\"" "$work_dir/default.html"'
 finish

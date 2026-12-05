@@ -70,7 +70,7 @@ fake_build design "$design" --active design
 page="$(page_for design)"
 assert "page title is the task id" 'grep -q "<title>2026-01-01-sample</title>" "$page"'
 assert "design only: nav has one link" '[ "$(nav_anchors_of "$page")" = "design" ]'
-assert "design page holds the current approve question" 'grep -qF "$(bash "$repo_root/scripts/page-head.sh" question spec "$design")" "$page"'
+assert "design page holds no ask: the Inbox asks the approve question" '[ "$(ask_count "$page")" -eq 0 ] && ! grep -qF "$(bash "$repo_root/scripts/page-head.sh" question spec "$design")" "$page"'
 assert "spec.md Decisions heading renamed in the page" 'grep -q "<h2>Spec choices</h2>" "$page" && ! grep -q "<h2[^>]*>Decisions</h2>" "$page"'
 template="$(make_task template code template no)"
 fake_build template "$template" --active design
@@ -92,23 +92,23 @@ assert "review.md with a result adds Develop details" '[ "$(nav_anchors_of "$pag
 assert "review.md Decisions heading renamed in the page" 'grep -q "<h2>Choices and undo</h2>" "$page" && [ "$(grep -c "<h2[^>]*>Decisions</h2>" "$page")" -eq 1 ]'
 assert "sleep rows sort high before medium before low" '[ "$(line_of "$page" "| Retry limit")" -lt "$(line_of "$page" "| Timeout")" ] && [ "$(line_of "$page" "| Timeout")" -lt "$(line_of "$page" "| Cache time")" ] && [ "$(line_of "$page" "| Cache time")" -lt "$(line_of "$page" "| Log level")" ]'
 ship_question="$(bash "$repo_root/scripts/page-head.sh" question ship "$develop")"
-assert "only the active section has an ask" '[ "$(ask_count "$page")" -eq 1 ] && in_section "$page" "$(line_of "$page" "$ship_question")" develop-details decisions'
-assert "page has the current tagged ship question and the Result panel" 'grep -qF "$ship_question" "$page" && grep -qF "Ready to deliver" "$page"'
+assert "develop page holds no ask: the Inbox asks the ship question" '[ "$(ask_count "$page")" -eq 0 ] && ! grep -qF "$ship_question" "$page"'
+assert "develop page has the Result panel and the ship table" 'grep -qF "Ready to deliver" "$page" && grep -qF "open a pull request" "$page"'
 assert "offline diagram says it was not rendered and warns" 'grep -q "Diagram not rendered:" "$page" && [[ "$develop_output" == *"warning: diagram not rendered"* ]]'
 assert "vault folder has no svg" '[ -z "$(find "$develop" -name "*.svg")" ]'
 
-# review points: audit.md, --ask, a head-only sleep file
+# review points: audit.md, a head-only sleep file
 review="$(make_task review code yes no)"
 printf -- '---\ntask_id: 2026-01-01-sample\n---\n\n## Review points\n\nHead abc1234: 0 mismatches, 0 comments, 0 failed checks.\n\n## Alignment\n\nThe pull request matches the spec.\n\n## Mismatches\n\nNone.\n' > "$review/audit.md"
 printf '| Topic | Decision | Options with pros and cons | Impact scope |\n|---|---|---|---|\n' > "$review/sleep-decisions.md"
-printf '## Merge\n\n```ask\nMerge this pull request? (v123abc)\n* Merge | merge it\n- Hold | wait\n```\n' > "$work_root/ask.md"
-fake_build review "$review" --active review --ask "$work_root/ask.md"
+fake_build review "$review" --active review
 page="$(page_for review)"
 assert "audit.md adds Review points" '[ "$(nav_anchors_of "$page" | tr "\n" " ")" = "design develop-details review-points " ] && grep -q "The pull request matches the spec." "$page"'
 assert "audit.md keeps its Alignment and Mismatches labels under the Review points marker" '[ "$(grep -c "<h2[^>]*>Review points</h2>" "$page")" -eq 1 ] && in_section "$page" "$(line_of "$page" "<h2>Alignment</h2>")" review-points "" && grep -q "<h2>Mismatches</h2>" "$page"'
 assert "empty sleep-decisions.md: no Decisions link" '! grep -q "href=\"#decisions\"" "$page" && ! grep -q "<h2[^>]*>Decisions</h2>" "$page"'
-assert "--ask text lands in the active section" 'in_section "$page" "$(line_of "$page" "Merge this pull request?")" review-points ""'
-assert "only the active section has an ask, with --ask" '[ "$(ask_count "$page")" -eq 1 ]'
+assert "review page holds no ask" '[ "$(ask_count "$page")" -eq 0 ]'
+fake_build review-ask "$review" --active review --ask "$work_root/ask.md"
+assert "--ask is gone: the build exits 2" '[ "$build_exit" -eq 2 ]'
 missing_anchors=0
 for case_name in design develop review; do
   for anchor in $(nav_anchors_of "$(page_for "$case_name")"); do
@@ -134,16 +134,11 @@ for shipped_status in in-review delivered; do
   assert "status $shipped_status: develop build has no ship ask and shows the status" '[ "$build_exit" -eq 0 ] && [ "$(ask_count "$page")" -eq 0 ] && ! grep -q "Ship this task?" "$page" && grep -qF "Status: $shipped_status" "$page" && grep -qF "Ready to deliver" "$page"'
 done
 
-# an open interact question: a build with no --ask shows the newest open ask-<n>.md, never an answered .done.md
+# an open interact question goes to the Inbox, never onto the page
 asked="$(make_task asked code yes no)"
-printf '## Old topic\n\n```ask\nOld question answered?\n* Yes | done\n- No | not done\n```\n' > "$asked/ask-1.done.md"
-printf '## Retry path\n\n```ask\nWhich path does the retry take?\n* Worker | fast API\n- API | simpler\n```\n' > "$asked/ask-2.md"
+printf ':::question\nWhich path does the retry take?\n\n- [ ] Worker\n- [ ] API\n:::\n' > "$asked/ask-2.md"
 fake_build asked "$asked" --active develop
-page="$(page_for asked)"
-assert "no --ask: the open ask-2.md lands in the active section" 'in_section "$page" "$(line_of "$page" "Which path does the retry take?")" develop-details ""'
-assert "no --ask: the answered ask-1.done.md is not on the page" '! grep -q "Old question answered?" "$page"'
-fake_build asked-explicit "$asked" --active develop --ask "$work_root/ask.md"
-assert "--ask wins over an open ask-<n>.md" 'grep -q "Merge this pull request?" "$(page_for asked-explicit)" && ! grep -q "Which path does the retry take?" "$(page_for asked-explicit)"'
+assert "an open ask-<n>.md is not on the page" '[ "$build_exit" -eq 0 ] && ! grep -q "Which path does the retry take?" "$(page_for asked)"'
 
 # the bundled page CLI: the heading ids it makes, the diagram, and the layout at 375 and 1280 px
 if ! command -v playwright-cli >/dev/null 2>&1 || ! command -v node >/dev/null 2>&1; then
@@ -179,8 +174,10 @@ page_probe() {  # <page> <width> <js arrow function>...
 }
 # JS: count nav links that are cut off at the right edge or whose target id is missing.
 nav_problems_js='() => [...document.querySelectorAll(".wstack-nav a")].filter(a => a.getBoundingClientRect().right > innerWidth || !document.getElementById(a.getAttribute("href").slice(1))).length'
-# JS: count toolbar buttons in view whose center point is covered by another layer. Reply must be in view and uncovered.
-covered_js='() => { const inView = (r) => r.left >= 0 && r.right <= innerWidth; const topAt = (el) => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return hit === el || el.contains(hit); }; const reply = document.querySelector(".am-toolbar [data-am=reply]"); const replyBad = reply && inView(reply.getBoundingClientRect()) && topAt(reply) ? 0 : 1; return replyBad + [...document.querySelectorAll(".am-toolbar > *")].filter(el => { const r = el.getBoundingClientRect(); return r.width >= 4 && inView(r) && !topAt(el); }).length; }'
+# JS: count toolbar buttons in view whose center point is covered by another layer.
+covered_js='() => { const inView = (r) => r.left >= 0 && r.right <= innerWidth; const topAt = (el) => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return hit === el || el.contains(hit); }; return [...document.querySelectorAll(".am-toolbar > *")].filter(el => { const r = el.getBoundingClientRect(); return r.width >= 4 && inView(r) && !topAt(el); }).length; }'
+# JS: count visible Reply buttons. A page with no ask has none, because the Inbox carries the answer.
+reply_js='() => [...document.querySelectorAll("[data-am=reply]")].filter(el => el.getBoundingClientRect().width > 0).length'
 # JS: after each nav jump, count headings that sit above the toolbar's bottom edge or under another layer.
 jump_problems_js='() => { document.documentElement.style.scrollBehavior = "auto"; const toolbar = document.querySelector(".am-toolbar"); return [...document.querySelectorAll(".wstack-nav a")].filter(a => { location.hash = a.getAttribute("href"); const heading = document.getElementById(a.getAttribute("href").slice(1)); const r = heading.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + 4, r.top + r.height / 2); return r.top < toolbar.getBoundingClientRect().bottom || !(hit && (hit === heading || heading.contains(hit))); }).length; }'
 
@@ -188,7 +185,7 @@ real="$(make_task real code yes yes)"
 cp "$develop/sleep-decisions.md" "$real/"
 cp "$review/audit.md" "$real/"
 real_exit=0
-bash "$build" --task-dir "$real" --work-dir "$work_root/real/tmp" --page "$(page_for real)" --active review --ask "$work_root/ask.md" >/dev/null 2>"$work_root/real-build.err" || real_exit=$?
+bash "$build" --task-dir "$real" --work-dir "$work_root/real/tmp" --page "$(page_for real)" --active review >/dev/null 2>"$work_root/real-build.err" || real_exit=$?
 real_build_warnings="$(tr '\n' ' ' < "$work_root/real-build.err")"  # a failed diagram render prints its reason here
 page="$(page_for real)"
 assert "real build exits 0 and fits at 375 px" '[ "$real_exit" -eq 0 ] && [ -s "$page" ]'
@@ -196,11 +193,13 @@ assert "real page has all four nav links" '[ "$(nav_anchors_of "$page" | wc -l |
 assert "diagram holds a full-width inline svg in Develop details" '[ "$(line_of "$page" "<svg style=\"width:100%")" -gt "$(line_of "$page" "<h2 id=\"develop-details\"")" ] && [ "$(line_of "$page" "<svg style=\"width:100%")" -lt "$(line_of "$page" "<h2 id=\"review-points\"")" ]'
 assert "work dir has diagram.svg (build stderr: ${real_build_warnings:-none})" '[ -s "$work_root/real/tmp/diagram.svg" ]'
 for width in 375 1280; do
-  probe_results="$(page_probe "$page" "$width" "$nav_problems_js" "$covered_js" "$jump_problems_js")"
+  probe_results="$(page_probe "$page" "$width" "$nav_problems_js" "$covered_js" "$reply_js" "$jump_problems_js")"
   nav_result="$(sed -n 1p <<<"$probe_results" | tr -d ' ')"
   covered_result="$(sed -n 2p <<<"$probe_results" | tr -d ' ')"
-  jump_result="$(sed -n 3p <<<"$probe_results" | tr -d ' ')"
+  reply_result="$(sed -n 3p <<<"$probe_results" | tr -d ' ')"
+  jump_result="$(sed -n 4p <<<"$probe_results" | tr -d ' ')"
   assert "no layer covers a toolbar button at $width px ($covered_result)" '[ "$covered_result" = "0" ]'
+  assert "the page shows no Reply button at $width px ($reply_result)" '[ "$reply_result" = "0" ]'
   assert "nav jumps land below the toolbar at $width px ($jump_result)" '[ "$jump_result" = "0" ]'
   [ "$width" != 375 ] || assert "every nav link fits at 375 px and has a target id in the installed am ($nav_result)" '[ "$nav_result" = "0" ]'
 done

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.26.0 - 2026-12-06
+
+- **breaking:** Every task question goes to the [Plannotator Inbox](https://github.com/backnotprop/plannotator), with the task page attached. You answer "Approve this spec?", "Ship this task?", the interact questions, and the audit picks with one click on the laptop, in herdr, or on the phone. With the plannotator Claude Code plugin, the answer comes back to the session as its next turn. Without it, type `inbox`, and wStack reads the answer. A typed answer such as `approve` still works, and a missing plannotator never stops a task: each ask names the install command.
+- **feat:** `scripts/inbox-post.sh` posts the task page and one ask to the Inbox thread named after the task id. The ship ask also attaches the evidence files. A new ask closes the open cards of the thread first. `scripts/inbox-read.sh pick` reads the sent answer to the exact versioned question, so an answer to an older page gives `none`.
+- **change:** The task page is a read-only view. It has no ask panel, and it hides the Reply and Remark buttons.
+- **change:** Every page uses the Night Shift theme (`themes/night-shift.json`). `themes/gate.json` is gone.
+- **breaking:** The phone link and the page server are gone: `scripts/phone-link.sh`, `/wstack:mode phone`, and `page.mjs serve`. The Inbox over Tailscale (`plannotator inbox --tailscale`) shows the pages on the phone, for your own Tailscale account only.
+- **breaking:** R2 evidence is gone: the upload and delete scripts and the config keys `r2_bucket`, `evidence_domain`, and `evidence_retention_days`. Evidence stays on the Mac, and the Inbox keeps a copy of each attached file. `local_evidence_only_repos` still keeps media off pull requests. The guard still asks before the old delete script of an older plugin version runs.
+- **note:** The plannotator share link was checked and left out. It is a deprecated flow that uploads to plannotator.ai, expires after 7 days, and never sends the answer back to the session. `docs/decisions.md` (S-inbox) has the facts.
+- **note:** The retro page keeps its pasted Reply in this release, because the retro work in another branch changes `run-retro`.
 ## 0.25.1 - 2026-12-06
 
 - **feat:** `docs/why-and-how.md` maps each wStack part to the failure of a long-running agent that it stops, how it works, and the model weakness it bets on. It also lists the bets to test again at a model release. `CLAUDE.md` asks each change to a part to update it.

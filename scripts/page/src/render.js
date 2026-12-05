@@ -249,7 +249,7 @@ function colophon(language) {
 const withColophon = (body, language) => body.replace('<header class="am-head">', (head) => `${head}${colophon(language)}`);
 
 // The new-version button and its popover (a native popover, so it opens, closes on Esc and on a click outside with no script). The
-// button starts hidden; src/runtime/update.js shows it where the browser has popovers. withoutUpdateNotice takes both out again.
+// button starts hidden; src/runtime/update.js shows it where the browser has popovers.
 function updateNotice(ui, update, labelKey) {
   if (!update) return { button: '', popover: '' };
   const t = ui.update;
@@ -295,14 +295,6 @@ ${item('pdf', t.pdf)}
 </div>
 `,
   };
-}
-
-// The page without its new-version button and popover, for a reader on another device (src/serve.js): the notice is for the person
-// who made the page. Both come before the body, so the first match is the one updateNotice wrote.
-export function withoutUpdateNotice(html) {
-  return html
-    .replace(/<button class="am-btn am-btn--update"[^]*?<\/button>\n/, '')
-    .replace(/<div class="am-update" id="am-update" popover>[^]*?\n<\/div>\n/, '');
 }
 
 // A diagram with change markers carries a count row; only then the page needs the delta styles and script.
@@ -360,7 +352,7 @@ function shell({ meta, language, body, source, embedded, update, closeAfter, col
 ${rootTag(root)}
 <head>
 <meta charset="utf-8">
-${cspMeta([script], { live: true })}
+${cspMeta([script])}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="wStack page renderer (from Answer me with HTML ${VERSION})">
 <title>${esc(meta.title || 'wStack page')}</title>

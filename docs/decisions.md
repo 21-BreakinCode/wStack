@@ -589,3 +589,23 @@ A step that writes still asks the user once. With `decision: sleep`, a question 
 Page links print as `file://` URLs from `scripts/page-url.sh`, because the Herdr terminal opens a `file://` link on Cmd-click but not a plain path with `#anchor`.
 
 Follow-up: the skill text is 248 KB, about 62k tokens. A code task loads about 116 KB of it: start-task, its confirmation, execute, verify, and decisions steps, deliver-task, build-task-page, and capture-evidence. A later task sets a size budget and rewrites the skills to fit it.
+
+## S-inbox: Can the Plannotator Inbox replace the page server, the phone link, the pasted Reply, and R2?
+
+Command: plannotator 0.29.19 (`plannotator-darwin-arm64` from the GitHub release, sha256 checked) in a throwaway HOME and data folder, with `PLANNOTATOR_INBOX_CONNECT=0`, `PLANNOTATOR_INBOX_NOTES=0`, and `PLANNOTATOR_BROWSER=none`. `plannotator inbox call send_message -` posted a wStack task page as an attachment with one `:::question` card. `playwright-cli` opened the thread at 390 px, picked Approve, and pressed Send. `plannotator inbox call read_thread -` read the thread back.
+
+Output (trimmed):
+```
+{"thread_id":"msg_…","questions":[{"key":"q-3630a993","prompt":"Approve this spec? (v1234)"}],"attachments":[{"kind":"html",…}],"url":"http://localhost:63961/#thread=msg_…"}
+"state": "sent", "answer": {"prompt": "Approve this spec? (v1234)", "selected": ["Approve"]}
+```
+
+Result: `inbox-carries-it`. The page renders inside the Inbox at phone width. The answer keeps the exact question text, so the version tag still rejects an answer to an older page. `supersedes` closes the open cards of the thread. An Inbox that was never turned on answers `inbox_not_running:` with exit 1.
+
+Other facts from the plannotator docs (2026-12-06):
+
+- The share link is a deprecated flow. An HTML share uploads to plannotator.ai, expires after 7 days, and comes back only through a manual "Import Review". It never wakes the agent, so it is no R2 replacement.
+- The Inbox binds 127.0.0.1. `plannotator inbox --tailscale` publishes it over the tailnet for the owner's Tailscale account only.
+- A reply wakes a Claude Code session only with the plannotator Claude Code plugin. Without it, the agent reads the thread with `read_thread`.
+
+Effect on plan: 0.26.0 asks every task question in the Inbox (`inbox-post.sh`, `inbox-read.sh`) and removes `phone-link.sh`, the page server, the pasted Reply of the task page, and the R2 evidence scripts. The retro page keeps its pasted Reply until the retro work in another branch lands.

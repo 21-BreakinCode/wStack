@@ -17,14 +17,14 @@ Set `$work_dir` to `/tmp/wstack-evidence/<task_id>/page/`. Run `mkdir -p "$work_
    - Structure changed: draw an architecture delta. Show the parts before and after the change.
    - Logic changed and structure did not: draw a sequence or a flowchart.
    - Keep the labels short. The page shows the diagram at phone width.
-3. Build the page. To put a question in the active section, write it as an ask panel into a file, and add `--ask <file>`.
+3. Build the page. The page holds no ask: `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/inbox.md` asks each question in the Plannotator Inbox, with the page attached.
 
    ```bash
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/build-task-page.sh" --task-dir "$task_dir" --work-dir "$work_dir" --page "$HOME/.wstack/pages/<task_id>/task.html" --active "$active"
    ```
 
 4. Read the exit code.
-   - Exit 0: the page is at `$HOME/.wstack/pages/<task_id>/task.html` and fits at 375 px. Give the user the link that `bash "${CLAUDE_PLUGIN_ROOT}/scripts/page-url.sh" "$HOME/.wstack/pages/<task_id>/task.html" <anchor>` prints, with the anchor of the active section: `design`, `develop-details`, or `review-points`. If `mobile` is `true` in `spec.md`, run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/phone-link.sh" "$HOME/.wstack/pages/<task_id>/task.html"`. Exit 0: put its `link:` line in the next reply. Exit 3: tell the user the last three lines of its output (why, the start command, and the Tailscale note), and go on. Any other exit: tell the user the stderr line, and go on. The task never stops because of the phone link.
+   - Exit 0: the page is at `$HOME/.wstack/pages/<task_id>/task.html` and fits at 375 px. Give the user the link that `bash "${CLAUDE_PLUGIN_ROOT}/scripts/page-url.sh" "$HOME/.wstack/pages/<task_id>/task.html" <anchor>` prints, with the anchor of the active section: `design`, `develop-details`, or `review-points`.
    - Exit 1 with a message about the diagram: `diagram.excalidraw` is broken. Fix the JSON and run step 3 again.
    - Exit 1 with a number on the last line: the page is wider than 375 px. Find the wide table or code block in the task files. Shorten it and run step 3 again.
    - Exit 2: a tool is missing or failed. Read the message, then stop with that reason, as in "Stop for the user" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/verify.md`.
@@ -34,4 +34,4 @@ Set `$work_dir` to `/tmp/wstack-evidence/<task_id>/page/`. Run `mkdir -p "$work_
 
 - Never write an `.svg` file into the vault. The build writes `diagram.svg` into `$work_dir`.
 - The page needs `playwright-cli` and network access to `cdn.jsdelivr.net` for the diagram.
-- The page title is `<task_id>`. Pass `"<task_id>"` as the title to `reply-pick.sh`.
+- The page title is `<task_id>`.

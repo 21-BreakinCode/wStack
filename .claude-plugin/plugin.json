@@ -1,7 +1,7 @@
 {
   "name": "wstack",
   "displayName": "wStack",
-  "version": "0.25.1",
+  "version": "0.26.0",
   "description": "A task workflow for Claude Code: confirm the spec, execute, verify with evidence, and deliver.",
   "types": "./types/index.d.ts",
   "userConfig": {
@@ -23,26 +23,10 @@
       "description": "Maximum fix-and-verify loops before the task waits for you.",
       "default": 3
     },
-    "r2_bucket": {
-      "type": "string",
-      "title": "R2 bucket",
-      "description": "R2 bucket name for evidence. Leave empty for local-only evidence."
-    },
-    "evidence_domain": {
-      "type": "string",
-      "title": "Evidence domain",
-      "description": "Custom domain protected by Cloudflare Access, for example evidence.example.com."
-    },
-    "evidence_retention_days": {
-      "type": "number",
-      "title": "Evidence retention days",
-      "description": "Days before the R2 lifecycle rule deletes evidence.",
-      "default": 30
-    },
     "local_evidence_only_repos": {
       "type": "string",
       "title": "Local-only evidence repos",
-      "description": "Repository names (owner/repo) whose evidence never leaves this Mac.",
+      "description": "Repository names (owner/repo) whose evidence never goes on a pull request.",
       "multiple": true
     },
     "pr_media_max_mb": {

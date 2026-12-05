@@ -6,7 +6,7 @@ wStack is a Claude Code plugin. It runs one fixed pipeline for development and e
 
 Type `/wstack:start-task <rough idea>`. The task goes through these steps:
 
-1. Confirmation: an agent turns your idea into a spec. You approve it on the task page or by typing `approve`.
+1. Confirmation: an agent turns your idea into a spec. You approve it in the Plannotator Inbox or by typing `approve`.
 2. Execute: an agent does the work and logs each step in `run-log.md`. It stops before a step that you cannot undo.
 3. Verify: an agent tests the work against the spec and records evidence. A reviewer agent then reviews the result.
 4. Ship: the task asks "Ship this task?". Pick Deliver, Fix first, or Hold.
@@ -17,7 +17,7 @@ A failed check sends the task back to Execute, up to `retry_limit` times. A wron
 
 ![The wStack pipeline with its fail loops](docs/diagrams/pipeline.svg)
 
-The task runs in the session where you type it. A `code` task gets a git worktree, and the session enters it. To run tasks in parallel, start another Claude session. If the repository has no `wStack.yaml`, start-task aligns it first. Add `--mobile` to the idea to get a phone link for the task page.
+The task runs in the session where you type it. A `code` task gets a git worktree, and the session enters it. To run tasks in parallel, start another Claude session. If the repository has no `wStack.yaml`, start-task aligns it first.
 
 ![The task launch sequence](docs/diagrams/launcher.svg)
 
@@ -32,7 +32,7 @@ The task runs in the session where you type it. A `code` task gets a git worktre
 | `/wstack:stack` | Build a local Docker stack of the service and its contract neighbors, then run the cross-service scenarios. `--down` stops it. `--forget` removes its state. |
 | `/wstack:handover [<topic>]` | With a topic, write a handover document under `./handover/`. With none, wrap up all active handovers in the vault. |
 | `/wstack:run-retro [list \| all]` | Find the patterns of the user in the finished tasks that no retro read yet. Each proposal becomes a project script or note, a contract fact, or a wStack change. Run it inside a project repository for that project and a drift check of the service contract of that repository. `list` shows the unread tasks per repository. `all` reads every project. |
-| `/wstack:mode` | Show or change away mode and quiet mode. `/wstack:mode phone [page]` prints a phone link for a page. |
+| `/wstack:mode` | Show or change away mode and quiet mode. |
 
 The agent uses three helper skills: `build-task-page`, `capture-evidence`, and `deliver-task`. Each skill file in `skills/` has the full arguments.
 
@@ -43,6 +43,21 @@ A service contract is one YAML file per mapped service, in the vault next to the
 The optional section `risk` is the risk map. Each item names the paths where a change is hard to undo. It has `paths`, a `level` of `low`, `medium`, or `high`, and an `undo` line. The contract reader proposes new items in the gate patch, and you approve them with the spec. Confirmation rates each task from the paths that it plans to change, and writes `Undo rating:` under `## Scope`. After the work, wStack rates the changed files again. If the rating rose, the task stops for you. Four facts let wStack approve a spec itself under `decision: sleep`: the rating is `low`, no step is non-undoable, the contract does not change, and no deliver target pushes or opens a pull request.
 
 A `code` or `ops` task runs the contract gate in Confirmation. The gate finds the stale sections and patches them after you approve the spec. Each write keeps an undo copy. The drift check of the retro writes `<retro>.contract-before.yaml` in the Retros folder. `docs/spec.md` describes the gate, the views, and the scripts.
+
+## Task pages and answers
+
+Each task has one page, `~/.wstack/pages/<task_id>/task.html`, in the Night Shift theme. wStack asks every question in the [Plannotator Inbox](https://github.com/backnotprop/plannotator) (Apache-2.0 or MIT), with the page attached. You answer with one click on the laptop, in herdr, or on the phone. With the plannotator Claude Code plugin, the answer comes back to the session as its next turn. Without it, type `inbox`, and wStack reads the answer. A typed answer such as `approve` always works.
+
+Install plannotator, then turn its Inbox on once:
+
+```
+curl -fsSL https://plannotator.ai/install.sh | bash
+claude plugin marketplace add backnotprop/plannotator
+claude plugin install plannotator@plannotator
+plannotator inbox
+```
+
+The plannotator plugin is optional: it only brings the answer back by itself. To open the Inbox on your phone, run `plannotator inbox --tailscale`, or turn on "Over your tailnet" in its Settings. Only your own Tailscale account can open it. If plannotator is missing, each ask names the install command, and the task goes on with typed answers.
 
 ## Install
 
@@ -78,19 +93,10 @@ When you install wStack, Claude Code asks for these values.
 | `vault_path` | none, required | Absolute path of your Obsidian vault. |
 | `tasks_dir` | `Workflow/Tasks` | Task folder root, relative to `vault_path`. |
 | `retry_limit` | `3` | Maximum fix-and-verify loops before the task waits for you. |
-| `r2_bucket` | empty | R2 bucket for evidence. Empty keeps evidence on your Mac. |
-| `evidence_domain` | empty | Domain behind Cloudflare Access that serves the evidence files. |
-| `evidence_retention_days` | `30` | Days before the R2 lifecycle rule deletes evidence. |
-| `local_evidence_only_repos` | empty list | Repositories (`owner/repo`) whose evidence never leaves your Mac. |
+| `local_evidence_only_repos` | empty list | Repositories (`owner/repo`) whose evidence never goes on a pull request. |
 | `pr_media_max_mb` | `10` | Size limit in MB for each pull request attachment. |
 
-If you set `r2_bucket` and `evidence_domain`, Verify uploads evidence to that bucket under `evidence/<task_id>/`. For the R2 lifecycle rule, keep the default multipart rule of the bucket:
-
-```
-cf r2 buckets lifecycle update <bucket> --rules '[{"id":"Default Multipart Abort Rule","enabled":true,"conditions":{},"abortMultipartUploadsTransition":{"condition":{"type":"Age","maxAge":604800}}},{"id":"expire-evidence","enabled":true,"conditions":{"prefix":"evidence/"},"deleteObjectsTransition":{"condition":{"type":"Age","maxAge":2592000}}}]'
-```
-
-Section 18 of `docs/spec.md` lists the other Cloudflare steps.
+Evidence stays on your Mac in `/tmp/wstack-evidence/<task_id>/`. The ship ask attaches it to the Plannotator Inbox message, and the Inbox keeps a copy.
 
 Each repository has a `wStack.yaml` with the keys `device`, `dev_mode`, and `decision`. A band above the prompt shows them. Press a value to switch it. With `decision: sleep`, wStack decides each question itself and logs the decision. In a task session, hooks enforce it, and the band shows `sleep enforced`. The band also shows `GUARD OFF`, `away: on`, `quiet: on`, and the count of held steps while each one applies. If a hook logged an error in `~/.wstack/errors.log`, it shows `errors: <n>` in red. `docs/runbook-errors.md` says how to report each error as a GitHub issue. Away mode, quiet mode, and the kill switch `~/.wstack/guard-off` are in section 14.1 of `docs/spec.md`.
 

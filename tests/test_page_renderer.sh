@@ -14,9 +14,9 @@ if ! command -v node >/dev/null 2>&1; then
 fi
 
 render_exit=0
-render_out="$(node "$page_cli" render "$fixture" -o "$work_dir/page.html" --template doc --theme-file "$repo_root/themes/gate.json" 2>&1)" || render_exit=$?
+render_out="$(node "$page_cli" render "$fixture" -o "$work_dir/page.html" --template doc --theme-file "$repo_root/themes/night-shift.json" 2>&1)" || render_exit=$?
 page="$work_dir/page.html"
-assert "the fixture renders with the Gate theme" '[ "$render_exit" -eq 0 ] && [[ "$render_out" == "✓ $page"* ]] && grep -q "data-theme=\"gate\"" "$page"'
+assert "the fixture renders with the Night Shift theme" '[ "$render_exit" -eq 0 ] && [[ "$render_out" == "✓ $page"* ]] && grep -q "data-theme=\"night-shift\"" "$page"'
 assert "the summary counts every component" '[[ "$render_out" == *"callout×1 kv×1 flow×1 ask×1 tree×1 sequence×1 state×1"* ]]'
 assert "callout, kv, and ask blocks" 'grep -q "class=\"am-callout" "$page" && grep -q "class=\"am-kv" "$page" && grep -q "class=\"am-ask" "$page"'
 assert "the sortable, filtered table" 'grep -q "data-am-table" "$page"'

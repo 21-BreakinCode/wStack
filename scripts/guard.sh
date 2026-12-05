@@ -253,6 +253,7 @@ judge_segment() {
     reason="an R2 bucket delete"
   elif [[ "$segment" =~ ${start}cf${cf_flags}${space}r2${cf_flags}${space}buckets${cf_flags}${space}jobs${cf_flags}${space}create ]]; then
     reason="an R2 bucket job (a prefixDelete job deletes objects or empties the bucket)"
+  # evidence-delete.sh left wStack in 0.26.0, but older plugin versions in the cache still hold it.
   elif [[ "$segment" =~ ${start}[^[:space:]]*evidence-delete\.sh${optional_quote}([[:space:]]|$) && "$segment" != *"--dry-run"* ]]; then
     reason="an R2 evidence delete (evidence-delete.sh runs cf delete commands)"
   else

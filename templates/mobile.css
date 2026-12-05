@@ -26,5 +26,9 @@
 @media (max-width: 420px) { .wstack-nav a { font-size: 14px; padding: 0 4px; } }
 h2[id] { scroll-margin-top: 100px; }
 /* The toolbar starts at the top of the page, under the nav. Move it below the nav.
-   html[data-theme] outranks the Gate phone rule, which sets top: 0. Gate keeps Reply in its bottom bar on a phone. */
+   html[data-theme] outranks the theme phone rule, which sets top: 0. */
 html[data-theme] body .am-toolbar { top: 56px; }
+/* The task page has no ask: the Plannotator Inbox carries the answer and its own comments. Hide Reply, Remark, and their phone bar. */
+html[data-theme] body [data-am="reply"], html[data-theme] body [data-am="remark"] { display: none !important; }
+html[data-theme] body .am-toolbar::after { display: none !important; }
+html[data-theme] body .am-doc { padding-bottom: 24px; }

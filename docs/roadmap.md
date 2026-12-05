@@ -22,10 +22,6 @@ The skill text is 248 KB. A code task loads about 116 KB of it. Set a size budge
 
 Today wStack judges the undo cost of a command, not of the files that it changes. A `risk` section in the service contract will name the paths that are hard to undo, each with a level, a reason, and an undo path. wStack proposes entries, and the user approves them in the contract gate. Confirmation then rates the task from the files that the spec plans to change. With `decision: sleep`, wStack approves the spec only for a low rating.
 
-## Page answers without a paste
-
-Today the user presses Reply on the task page and pastes the text into the chat. The plannotator plugin (MIT) sends the answer back to the session as a new prompt with `$.prompt.submit` from its mod. wStack has a mod (`hooks/register.tsx`) and a page server (`scripts/lib/serve_link.py`), so it can do the same. Then the paste step and most of the stale-reply checks go away.
-
 ## Gaps from the long-running harness research
 
 `docs/why-and-how.md` maps the parts that exist. These gaps have no part yet. They are ranked by the failure they stop and the cost to build. Test each one on real tasks before it becomes a rule.

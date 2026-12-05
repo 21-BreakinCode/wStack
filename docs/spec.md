@@ -33,7 +33,7 @@ wStack is a Claude Code plugin. It runs one fixed pipeline for most of the user'
 - The six pipeline steps: Trigger point, Confirmation, Execute, Verify, Ship, Deliver **(confirmed)**. Ship is the ship ask between Verify and Deliver, and every task stops there.
 - The task folder in the Obsidian vault **(confirmed)**.
 - A reviewer agent and one task page, `task.html` **(confirmed)**.
-- Evidence capture, compression, upload to Cloudflare R2, and pull request attachments **(confirmed)**.
+- Evidence capture, compression, and pull request attachments **(confirmed)**.
 - The weekly `/wstack:run-retro` command **(confirmed)**.
 - The handover steps, moved from obsidian-kit 2.3.1. Since 0.22.0 they live in `/wstack:align-contract` and `/wstack:handover`.
 
@@ -62,7 +62,6 @@ wStack is a Claude Code plugin. It runs one fixed pipeline for most of the user'
 | Contract | One YAML file in the vault for each mapped service (`<app_name>.contract.yaml`). A script renders a vault note and an HTML page from it. It states what the service does now: abilities, interfaces, dependencies, consumers, and gotchas. The optional `risk` section maps the paths that are hard to undo, and `scripts/risk_rate.py` rates a task from it. It describes `origin/<base_branch>`. |
 | Drift | The contract no longer matches the code. The check finds it by comparing `verified_commit` with `origin/<base_branch>`. |
 | Base branch | The branch that the contract describes, for example `main`. The contract frontmatter holds it as `base_branch`. |
-| Mobile mode | The user asks for mobile access. The task page then also gets a phone link from `scripts/phone-link.sh`. |
 
 ## 3. Runtime environment (confirmed)
 
@@ -84,7 +83,6 @@ wStack is a Claude Code plugin. It runs one fixed pipeline for most of the user'
 | Node.js | 20 or later | the page renderer `scripts/page/page.mjs` |
 | ffmpeg | any recent version with libx265 and libx264 | video compression |
 | cwebp or ffmpeg | any recent version | WebP screenshots |
-| wrangler | any recent version | upload to and delete from Cloudflare R2 |
 | Playwright | any recent version | browser screenshots and videos |
 | asciinema or VHS | any recent version | terminal recordings |
 
@@ -117,8 +115,7 @@ wstack/
 │   │   └── references/            build, run, slice
 │   ├── handover/                  user command: /wstack:handover [<topic>] (create, or daily wrap-up)
 │   │   └── references/            create, wrap-up
-│   ├── mode/                      user command: /wstack:mode (and mode phone)
-│   │   └── references/phone.md    phone link steps
+│   ├── mode/                      user command: /wstack:mode
 │   ├── run-retro/SKILL.md         user command: /wstack:run-retro
 │   ├── pause-work/SKILL.md        user command: /wstack:pause-work
 │   ├── build-task-page/SKILL.md   helper: build task.html
@@ -136,7 +133,7 @@ wstack/
 ├── types/
 │   └── index.d.ts                 state type of the settings band
 ├── themes/
-│   └── gate.json                  Gate theme of every wStack page
+│   └── night-shift.json           Night Shift theme of every wStack page
 ├── templates/
 │   ├── retro-note.md              exit note of a task
 │   ├── facts.md                   project facts file next to the contract
@@ -153,9 +150,9 @@ wstack/
 ├── scripts/
 │   ├── new-task-folder.sh         creates the task folder from templates
 │   ├── compress-media.sh          WebP, H.265, JPEG, H.264 conversion
-│   ├── evidence-upload.sh         uploads a folder to R2
-│   ├── evidence-delete.sh         deletes a task's evidence from R2
 │   ├── pr-attach.sh               makes GitHub copies and calls gh --attach
+│   ├── inbox-post.sh              asks a question in the Plannotator Inbox, with the task page attached
+│   ├── inbox-read.sh              reads the answer from the Plannotator Inbox thread of the task
 │   ├── contract-path.sh           prints the contract path of a repository
 │   ├── contract-check.sh          drift check, no network call
 │   ├── contract-edit.sh           the only editor of the contract YAML; renders after every write
@@ -183,7 +180,7 @@ wstack/
 │   ├── lib/repo.sh                main_checkout: finds the main checkout from a worktree
 │   ├── lib/frontmatter.sh         fm_get, fm_set, fm_append, fm_to_json: read and write frontmatter (fm_replace keeps the file mode)
 │   ├── lib/page_cli.sh            find_page_cli: the path of page/page.mjs, and a node check
-│   ├── page/                      the page renderer and page server, copied from answer-me-with-html 0.6.4 (MIT)
+│   ├── page/                      the page renderer, copied from answer-me-with-html 0.6.4 (MIT)
 │   └── handover/                  resolvers, exclude and symlink scripts, the mapping check, Python helpers
 ├── docs/
 │   └── decisions.md               changes to ASSUME rules, with reasons
@@ -199,13 +196,10 @@ Put these values in `userConfig` in `plugin.json`. When the user enables the plu
 | `vault_path` | directory | none, required | Absolute path of the Obsidian vault. |
 | `tasks_dir` | string | `Workflow/Tasks` | Task folder root, relative to `vault_path`. |
 | `retry_limit` | number | `3` | Maximum fix-and-verify loops before the task waits for the user. **(confirmed as a placeholder. The user can change it.)** |
-| `r2_bucket` | string | none | R2 bucket name for evidence. Empty means local-only evidence. |
-| `evidence_domain` | string | none | Custom domain protected by Cloudflare Access, for example `evidence.example.com`. |
-| `evidence_retention_days` | number | `30` | Days before the R2 lifecycle rule deletes evidence. **(confirmed)** |
 | `local_evidence_only_repos` | string, multiple | empty | Repository names (owner/repo) whose evidence must never leave the Mac. ASSUME: added for company-policy cases (section 15). |
 | `pr_media_max_mb` | number | `10` | Size limit for each pull request attachment. |
 
-Mark no value as `sensitive`, because wrangler and gh keep their own credentials.
+Mark no value as `sensitive`, because gh keeps its own credentials.
 
 ## 6. Task folder (confirmed)
 
@@ -324,7 +318,7 @@ task_id: 2026-11-18-fix-login-timeout
 result: pass               # pass | fail | waiting
 blocking_findings: 0
 non_blocking_findings: 0
-evidence_location: r2      # r2 | local only
+evidence_location: inbox   # inbox: the ship ask attaches the files
 ---
 ```
 
@@ -399,8 +393,8 @@ Purpose: turn the rough idea into one clear spec that the user approves.
    - Contract changes: the planned contract changes, or `None`.
    - Decisions: each choice between named options, with the options and the reason, or `None`.
 3. When the user's Obsidian notes are relevant, the agent reads them as context. The vault is the ground truth.
-4. The agent sets `status: awaiting-approval` and waits. The Design section of `task.html` ends with the ask "Approve this spec?" (Approve is suggested). A Reply pick of Approve or a typed `approve` approves. An untouched ask never approves. After the user approves, the agent sets `approved_at` and `status: executing`.
-5. Pages follow the layout rules in section 10.1. The default is a local HTML file on the Mac. In mobile mode, the agent also gives the phone link of the page (section 10.2).
+4. The agent sets `status: awaiting-approval` and waits. The Plannotator Inbox asks "Approve this spec?" (Approve is suggested), with `task.html` attached. An Inbox pick of Approve or a typed `approve` approves. An unanswered card never approves. After the user approves, the agent sets `approved_at` and `status: executing`.
+5. Pages follow the layout rules in section 10.1. The Plannotator Inbox shows the page and asks the question (section 10.2).
 
 Done when: `spec.md` has all its sections (eight, or nine for a `contract` task, with `## Vault docs`) and `approved_at` is set.
 
@@ -485,7 +479,7 @@ The user runs `/wstack:start-task --task <task_id>` after Deliver, often days la
 - The reviewer agent in audit mode compares the code at the head with the design. Each mismatch gets the picks "fix code to design" and "update design to code". Each comment gets the suggested action fix, reply, or skip. The run writes `work/audit.md`, which is the Review points section of the page. Its first heading is a `## Review points` summary, so the labels of the other sections stay on the page.
 - A fix runs the tests that cover it, then the reviewer, then rebuilds the page. The audit asks before the push and before each posted reply. A blocking finding in `review.md`, also one from an earlier run, stops the push and the merge ask. The audit lists each one as a mismatch, so a fix and its review can clear it. Sleep mode and quiet mode prepare the fixes and the reply drafts, and stop before anything leaves the Mac.
 - If every pick was sent, the run writes `audited_head` and `audited_at` (the value of `collected_at`) into `task.md`. If a pick waits, both keys stay, so the next run collects the same comments again.
-- All green: the pull request is open with no conflict, every check passed, and no review decision is `CHANGES_REQUESTED`. Also, no item waits, and the local branch has no commit that the pull request lacks. Then the audit asks "Merge now?". On yes, it runs `gh pr merge <n> --merge` and deletes the R2 evidence (section 12.5).
+- All green: the pull request is open with no conflict, every check passed, and no review decision is `CHANGES_REQUESTED`. Also, no item waits, and the local branch has no commit that the pull request lacks. Then the audit asks "Merge now?". On yes, it runs `gh pr merge <n> --merge`.
 - A merge sets `delivered`. A pull request closed without a merge sets `cancelled`.
 
 ## 8. Agents
@@ -608,12 +602,14 @@ Each task has one HTML page, `~/.wstack/pages/<task_id>/task.html`. Each stage b
 - The same page works on a phone and on a laptop.
 - ASSUME: maximum content width 760 px, body text at least 16 px, tap targets at least 44 px high.
 - Gate is the theme of every page that `scripts/render-page.sh` renders. `templates/page-guide.md` is the one page guide for every page.
-- A page opens with a callout that holds the answer. A page that needs an answer ends with an `ask` block. The Reply button collects the picks.
+- A page opens with a callout that holds the answer. The task page holds no ask: the Plannotator Inbox asks each question, with the page attached.
 
 ### 10.2 Where the page opens
 
-- Default: the local file `task.html`, opened on the Mac. The agent gives the path with the anchor of the active section, for example `task.html#develop-details`.
-- Mobile mode: the agent also runs `scripts/phone-link.sh <page>`. The script copies the page into `~/.wstack/serve/pages/` as `wstack-<task_id>-<page file name>`. If the page server runs on the Mac (`page.mjs serve --tailscale`), the script prints the link. The user opens it on the phone over Tailscale. If no server runs, the script prints the start command, and the agent tells the user once. The task never stops because of the phone link. The script never starts the server.
+- The agent asks each question in the Plannotator Inbox with `scripts/inbox-post.sh`. The message attaches `task.html` and holds one question card. The thread is named after the task id, so every ask of a task lands in one thread. A new ask closes the open cards of the thread first.
+- The user answers on the laptop, in herdr, or on the phone. With the plannotator Claude Code plugin, the answer comes back to the session as its next turn. `scripts/inbox-read.sh` reads the answer from the thread.
+- The phone opens the Inbox over Tailscale (`plannotator inbox --tailscale`), and only the Tailscale account that owns the Mac gets in.
+- With `device: laptop`, the agent also gives the local link of `task.html`. A typed answer in the chat always works, so a missing plannotator never stops a task.
 
 ### 10.3 Page sections, in order
 
@@ -632,13 +628,13 @@ Each task has one HTML page, `~/.wstack/pages/<task_id>/task.html`. Each stage b
 - Develop details shows once `review.md` has a result or a finding. It holds these parts in order: the Result callout with the verdict, Findings, the choices and undo steps, Evidence, the Diagram, and the Guided diff. Findings list the blocking ones first. Evidence has one item per check, with its evidence link and pass or fail. The Diagram is an architecture delta, or a sequence or flowchart. The Guided diff groups the changes by purpose, each with a one-line reason. For blog posts and videos, the last part is a before-and-after view. While Verify waits, it ends with the ship ask "Ship this task?" (Deliver, Fix first, Hold). For the status `in-review` or `delivered`, the page leaves the ship ask out. Deliver builds the page again after it sets the status.
 - Review points shows once `audit.md` exists. It holds the alignment result, the mismatches, the review comments, and the CI checks, with one pick per mismatch and per comment.
 - Decisions shows once `sleep-decisions.md` has a row. It is one table with the columns Topic, Decision, Options with pros and cons, and Impact scope, high impact first.
-- The active section is the section of the current stage. Only the active section holds an ask. In interact mode, a decision question goes into the active section. It is the file `work/ask-<n>.md`, and an answered one becomes `ask-<n>.done.md`. A build with no ask file shows the newest open `ask-<n>.md`.
-- The questions "Approve this spec?" and "Ship this task?" end with a version tag. So a Reply to an older page gives `none`.
+- The active section is the section of the current stage. In interact mode, a decision question is the file `work/ask-<n>.md` with `:::question` blocks. The Inbox asks it, and an answered one becomes `ask-<n>.done.md`.
+- The questions "Approve this spec?" and "Ship this task?" end with a version tag. So an Inbox answer to an older version gives `none`.
 
 ### 10.4 Build method
 
 - `build-task-page.sh` writes one Markdown draft from `spec.md`, `review.md`, `audit.md`, and `sleep-decisions.md`. `scripts/render-page.sh` renders it with the wStack page renderer (`scripts/page/page.mjs`) and the `doc` template. Then the build adds an id to each section heading and a sticky navbar of anchor links. The pages set a Content-Security-Policy that blocks an injected script, so the navbar has no script. A test pins the heading ids that the renderer makes.
-- The ask panel collects the picks. The user presses Reply on the page and pastes the Reply into the Claude Code session.
+- The page hides the Reply and Remark buttons of the renderer (`templates/mobile.css`). The Inbox carries the answer and its own comments.
 - The build writes the page to `~/.wstack/pages/<task_id>/task.html`, outside the vault. Its working files go to `/tmp/wstack-evidence/<task_id>/page/`.
 - The Diagram section is `diagram.excalidraw` from the work folder. `scripts/render-excalidraw.sh` turns it into an SVG:
   - Default for code changes: the "architecture delta" type (before and after).
@@ -680,7 +676,7 @@ For API behavior, the text log is the main evidence, because the user can read t
 
 | Use | Screenshots | Videos | Logs |
 |---|---|---|---|
-| R2 (and local working copy) | WebP | H.265: `ffmpeg -i in.mov -c:v libx265 -preset veryfast -crf 28 -tag:v hvc1 out.mp4` | text |
+| Local copy, attached to the Inbox | WebP | H.265: `ffmpeg -i in.mov -c:v libx265 -preset veryfast -crf 28 -tag:v hvc1 out.mp4` | text |
 | Pull request attachment | JPEG | H.264 MP4: `ffmpeg -i in.mov -c:v libx264 -preset veryfast -crf 28 -movflags +faststart out.mp4` | text in the PR body |
 
 Reasons, from GitHub's documentation:
@@ -693,23 +689,12 @@ If a pull request file is larger than `pr_media_max_mb`, the agent shortens the 
 
 ### 12.3 Storage
 
-- Working folder: `/tmp/wstack-evidence/<task_id>/`. Used only during capture and upload.
-- Permanent storage: the private R2 bucket `r2_bucket`, under `evidence/<task_id>/`.
+- Working folder: `/tmp/wstack-evidence/<task_id>/`. The ship ask attaches each file at its top level to the Inbox message, and the Inbox keeps a copy under `~/.plannotator/inbox/blobs/`.
+- No evidence leaves the Mac, except the pull request copies of section 12.6.
 - Never in the Obsidian vault.
 - `review.md` lists each evidence file by name with its check and its pass or fail result.
 
-If the repository is in `local_evidence_only_repos`, or if `r2_bucket` is empty, evidence stays in `/tmp/wstack-evidence/<task_id>/`. macOS can delete files in `/tmp` after a restart, so `review.md` notes "local only".
-
-### 12.4 Viewing
-
-- The task page links to `https://<evidence_domain>/evidence/<task_id>/<file>`.
-- Cloudflare Access protects the domain. Only allowed emails can view the files. Login uses a one-time PIN sent by email, or a Google login.
-- Do not use presigned URLs. A presigned URL works for anyone who has the link.
-
-### 12.5 Deletion
-
-- An R2 lifecycle rule deletes objects under `evidence/` after `evidence_retention_days` days.
-- After `/wstack:start-task --task <task_id>` merges a pull request, it deletes `evidence/<task_id>/` with `scripts/evidence-delete.sh`. Wrangler deletes one object at a time, so the script loops over the files.
+macOS can delete files in `/tmp` after a restart. The Inbox copy stays until the user deletes the thread.
 
 ### 12.6 Pull request attachments
 
@@ -721,7 +706,7 @@ gh pr create --title "<title>" --body-file /tmp/wstack-evidence/<task_id>/pr-bod
   --attach /tmp/wstack-evidence/<task_id>/gh/flow.mp4
 ```
 
-If an upload fails, the agent keeps the R2 copy and writes the failure in `review.md`.
+If an upload fails, the agent keeps the local copy and writes the failure in `review.md`.
 
 ## 13. /wstack:run-retro (confirmed)
 
@@ -755,7 +740,7 @@ The name is `retro`, not `review`, because "review" already means the final revi
 
 ### 13.1 Page theme
 
-- `render-page.sh` takes an optional `--theme-file <path>`. Without it, every page uses the Gate theme.
+- `render-page.sh` takes an optional `--theme-file <path>`. Without it, every page uses the Night Shift theme.
 
 ## 14. Approval rules, in one place
 
@@ -771,7 +756,7 @@ The agent asks the user before these actions, and never otherwise:
 
 A contract write needs no new approval. The approved spec covers the gate's contract update, and the write after a merge. A `contract` task covers `write the contract files` as a deliver target. Every write takes the lock folder `<contract>.lock`. A busy lock stops the task, and the agent never writes without the lock.
 
-The user approves in the Claude Code session, in the terminal or in the Claude app. The Reply text of the task page is one way to give that answer.
+The user approves in the Claude Code session, in the terminal or in the Claude app. An answer in the Plannotator Inbox is one way to give that answer.
 
 ## 14.1 Away and quiet modes
 
@@ -785,9 +770,6 @@ The quiet mode has limits. The guard reads one command text, not files or shell 
 
 ## 15. Security and privacy
 
-- The R2 bucket stays private. Keep the r2.dev development URL turned off. Access controls do not work on the r2.dev URL.
-- Create the Cloudflare Access application before you connect the custom domain to the bucket. A custom domain makes the bucket public until Access protects it.
-- Company work: the user must check company policy before Acme evidence goes to a personal Cloudflare account. Until then, add Acme repositories to `local_evidence_only_repos`.
 - GitHub Enterprise Server: its docs say uploaded attachment URLs can be viewed without authentication, even for private repositories. If a repository is on GitHub Enterprise Server, do not attach evidence to its pull requests until the user approves.
 - Never put secrets, tokens, or personal data in evidence. Before upload, the agent removes `Authorization` headers, cookies, and API keys from API logs.
 
@@ -805,10 +787,10 @@ Build in this order. Each step must pass its done check before the next step sta
 | 6 | Reviewer agent | On a sample change with one planted bug, the reviewer agent reports it as a blocking finding. |
 | 7 | Task page | `~/.wstack/pages/<task_id>/task.html` has its sections in order, a sticky top navbar, and no horizontal scroll at 375 px width. |
 | 8 | Evidence capture and compression | One API check produces a text log. One UI check produces a WebP screenshot and an H.265 video. |
-| 9 | R2 upload, Access links, deletion | Files appear under `evidence/<task_id>/`. A link opens only after an allowed-email login. `evidence-delete.sh` removes the folder. |
+| 9 | Inbox asks | `inbox-post.sh` posts the page and a question; an answer at 390 px comes back through `inbox-read.sh pick`. |
 | 10 | Pull request attachments | `gh pr create --attach` shows a JPEG and an H.264 video inline in the PR description, each under 10 MB. |
 | 11 | Deliver and audit | Undoable targets ship without asking. A pull request sets `in-review`. `/wstack:start-task --task <task_id>` asks "Merge now?", then merges and deletes evidence. `report.md` lists undo steps. |
-| 12 | Mobile mode | With `--mobile`, the task page gets a phone link that the wStack page server serves. |
+| 12 | Phone answers | The Inbox over Tailscale shows the task page and its question card on the phone. |
 | 13 | `/wstack:run-retro` | On a week of sample task folders, it lists at least one proposal with task ids and numbers. |
 
 ## 17. Check first (not verified)
@@ -819,20 +801,14 @@ Build in this order. Each step must pass its done check before the next step sta
 | 2 | Whether the rendered pages work at phone width | Layout rules in 10.1 | Open a sample page at 375 px. If the layout breaks, write `templates/mobile.css`. |
 | 3 | Whether Obsidian Sync runs only while Obsidian is open | Phone edits reaching the Mac | Edit a note on the phone with Obsidian closed on the Mac, then check the file on disk. |
 | 4 | Whether the phone can open a local HTML file through Remote Control | Mobile mode design | Assumed no. Test once. |
-| 5 | One-command prefix delete in R2 | `evidence-delete.sh` | Read the wrangler docs. If none exists, loop over the files. |
-| 6 | Cloudflare Zero Trust free plan user limit | Granting access to other people | Check Cloudflare's pricing page. |
 | 7 | Whether a plugin skill can run as `/start-task` without the `wstack:` prefix | Command name the user types | Install the plugin and test. If not, use `/wstack:start-task`. |
 
 ## 18. Setup to-dos for the user
 
-1. Get a domain on Cloudflare. Cloudflare Access needs it for the evidence subdomain.
-2. Create the R2 bucket.
-3. Add the lifecycle rule: prefix `evidence/`, delete after 30 days.
-4. Create the Cloudflare Access application and an Allow policy with your email.
-5. Connect the custom domain to the bucket. Do this after step 4.
-6. Check company policy for Acme evidence. Until then, list Acme repositories in `local_evidence_only_repos`.
-7. Update gh to v2.99.0 or later.
-8. Install wStack and fill in the `userConfig` values.
+1. Install plannotator and run `plannotator inbox` once. The plannotator Claude Code plugin is optional: it brings each answer back by itself.
+2. For phone answers, run Tailscale on the Mac and the phone, and turn on "Over your tailnet" in the Inbox Settings.
+3. Update gh to v2.99.0 or later.
+4. Install wStack and fill in the `userConfig` values.
 
 ## 19. Later (not in version 1)
 
@@ -844,7 +820,6 @@ Build in this order. Each step must pass its done check before the next step sta
 - Claude Code plugin manifest reference: https://code.claude.com/docs/en/plugins-reference
 - Claude Code Remote Control: https://code.claude.com/docs/en/remote-control.md
 - answer-me-with-html, the source of `scripts/page/`: https://github.com/QingYunA/answer-me-with-html
+- Plannotator Inbox: https://plannotator.ai/docs/reference/inbox/
 - GitHub CLI `--attach`: https://github.blog/changelog/2026-09-01-github-cli-media-in-issues-pull-requests-and-comments
 - GitHub attachment types and limits: https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/attaching-files
-- Cloudflare R2 object lifecycles: https://developers.cloudflare.com/r2/buckets/object-lifecycles
-- Protect an R2 bucket with Cloudflare Access: https://developers.cloudflare.com/r2/tutorials/cloudflare-access/

@@ -3,10 +3,10 @@
 # Prints a part of the task page as page draft Markdown: task prints the draft frontmatter (title <task_id>) and a status callout.
 # goal prints the first sentence of "## Goal" in spec.md (the callout of the spec panel), or nothing.
 # spec, review, and ship print one panel each, without a frontmatter, for build-task-page.sh.
-# The title and the ask questions are the strings that reply-pick.sh reads. Do not reword them.
+# The approval and ship questions are the strings that inbox-read.sh pick compares (the retro ask: reply-pick.sh). Do not reword them.
 # The approval and ship questions end with a version tag "(v<6 hex>)" from the files that the ask approves (see version_tag).
 # The page restores a pick by page path and question text, so a new tag keeps a rebuilt page from showing the last round's pick.
-# question prints the current question for reply-pick.sh. A Reply to an older version of the page then gives none.
+# question prints the current question for inbox-read.sh pick. An answer to an older version of the page then gives none.
 # retro prints the "## Apply proposals" panel for the "### P<n> <title>" headings of the retro note, and nothing for 0 proposals.
 # Exit 0 with the Markdown on stdout. Exit 2 on a bad call, a missing spec.md or review.md, or a failed hash.
 set -euo pipefail
@@ -99,7 +99,7 @@ lang: en
 ---
 
 \`\`\`callout info Status: $(fm_get "$spec_file" status)
-This page holds every step of the task. Only the current step asks you a question.
+This page holds every step of the task. The Plannotator Inbox asks each question, with this page attached.
 \`\`\`
 EOF
 }
