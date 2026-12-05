@@ -111,7 +111,7 @@ def _list_repos(apps: list, mapping: dict):
         try:
             trees = list_trees(repo_path)
             common_dir = _git(repo_path, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()
-        except (subprocess.CalledProcessError, OSError):
+        except (subprocess.CalledProcessError, OSError):  # handled: appends a named error line
             errors.append("%s: repo: cannot list the trees of %s" % (app, repo_path))
             continue
         if not trees:
@@ -196,11 +196,11 @@ def _diff_line(env_tree: str, ref, values: str) -> str:
         return "ref missing"
     try:
         commit = _git(env_tree, "rev-parse", "--verify", "--quiet", "%s^{commit}" % ref).strip()
-    except subprocess.CalledProcessError:
+    except subprocess.CalledProcessError:  # handled: returns the named reason ref missing
         return "ref missing"
     try:
         stat = _git(env_tree, "diff", "--no-color", "--stat", commit, "--", values).strip()
-    except subprocess.CalledProcessError:
+    except subprocess.CalledProcessError:  # handled: returns the named reason diff failed
         return "diff failed"
     return stat.splitlines()[-1].strip() if stat else ""
 

@@ -33,7 +33,7 @@ done
 [ -n "$task_dir" ] && [ -n "$repo_path" ] || fail "$usage"
 task_md="$(task_root_of "$task_dir")/task.md"
 [ -f "$task_md" ] || fail "no task.md for $task_dir"
-git -C "$repo_path" rev-parse --git-dir >/dev/null 2>&1 || fail "not a git repository: $repo_path"
+git -C "$repo_path" rev-parse --git-dir >/dev/null 2>&1 || fail "not a git repository: $repo_path"  # handled: fail names the folder
 
 pr="$(fm_get "$task_md" pr)"
 since="$(fm_get "$task_md" audited_head)"

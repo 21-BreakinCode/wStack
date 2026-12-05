@@ -33,11 +33,11 @@ def _head(tree_path: str):
     """(branch, sha) of the tree. The branch is None on a detached HEAD. Both are None if git fails."""
     try:
         sha = _git(tree_path, "rev-parse", "--verify", "HEAD").strip()
-    except (subprocess.CalledProcessError, OSError):
+    except (subprocess.CalledProcessError, OSError):  # expected: a tree that git cannot read has no head
         return None, None
     try:
         branch = _git(tree_path, "symbolic-ref", "--short", "-q", "HEAD").strip()
-    except subprocess.CalledProcessError:
+    except subprocess.CalledProcessError:  # expected: a detached HEAD has no branch
         branch = ""
     return branch or None, sha
 
@@ -47,7 +47,7 @@ def _read_record(path):
     try:
         with open(path, encoding="utf-8") as handle:
             fields = handle.read().rstrip("\n").split("\t")
-    except (OSError, ValueError):
+    except (OSError, ValueError):  # expected: a missing or malformed record is none
         return None
     return fields if len(fields) == 4 else None
 

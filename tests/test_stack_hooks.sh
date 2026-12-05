@@ -135,6 +135,12 @@ assert "a delete with a 64-zero sha passes (R127)" '[ "$status" -eq 0 ]'
 status=0; run_hook "$work_dir/repo-a" "refs/heads/feature-a 1234567890123456789012345678901234567890 refs/heads/feature-a $zero_sha" || status=$?
 assert "a git error in the hook exits 1 with its own message (R127)" '[ "$status" -eq 1 ] && grep -qF "wstack pre-push:" <<< "$hook_output"'
 
+# an unreadable index.json is named on stderr, and the push still passes (fail open)
+printf 'not json' > "$stacks/index.json"
+status=0; run_hook "$work_dir/repo-a" "$(ref_line "$work_dir/repo-a" feature-a)" || status=$?
+assert "a corrupt index.json is named, and the push passes" '[ "$status" -eq 0 ] && grep -qF "wstack pre-push: cannot read" <<< "$hook_output" && grep -qF index.json <<< "$hook_output"'
+printf '{"%s": {"example-service-1": "feature-a"}}' "$common_a" > "$stacks/index.json"
+
 # --- installer ---
 make_plan() {  # <stack id> then triples: <app> <repo> <branch> (default branch main)
   local stack_id="$1" services="" app repo branch sep=""

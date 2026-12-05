@@ -6,7 +6,7 @@ set -euo pipefail
 
 contract="${1:-}"
 [ -f "$contract" ] || { echo "contract-render: no such file: $contract" >&2; exit 2; }
-command -v yq >/dev/null 2>&1 || { echo "contract-render: yq not found" >&2; exit 2; }
+command -v yq >/dev/null 2>&1 || { echo "contract-render: yq not found" >&2; exit 2; }  # handled: prints the reason and exits 2
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 contract_dir="$(cd "$(dirname "$contract")" && pwd)"

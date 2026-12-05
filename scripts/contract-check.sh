@@ -30,10 +30,10 @@ max_listed_files=10
 
 fail() { echo "contract-check.sh: $1" >&2; exit 2; }
 json_list() { jq -Rn '[inputs | select(length > 0)]' -c; }  # newline-separated stdin to one-line JSON
-command -v jq >/dev/null 2>&1 || fail "jq is required but not installed"
-command -v yq >/dev/null 2>&1 || fail "yq is required but not installed"
+command -v jq >/dev/null 2>&1 || fail "jq is required but not installed"  # handled: fail names the tool
+command -v yq >/dev/null 2>&1 || fail "yq is required but not installed"  # handled: fail names the tool
 [ -f "$contract_file" ] || { echo "contract-check.sh: no contract file: $contract_file" >&2; exit 3; }
-git -C "$repo_dir" rev-parse --git-dir >/dev/null 2>&1 || fail "not a git repository: $repo_dir"
+git -C "$repo_dir" rev-parse --git-dir >/dev/null 2>&1 || fail "not a git repository: $repo_dir"  # handled: fail names the folder
 
 contract_json="$(yq -o=json '.' "$contract_file")" || fail "contract is not valid YAML: $contract_file"
 # One line per fact: "E<TAB>error", "B<TAB>base_branch", "V<TAB>verified_commit", "P<TAB>pending JSON",
@@ -95,7 +95,7 @@ mark_section_stale() {  # <name>
   stale_sections="$stale_sections$1"$'\n'
 }
 mark_section_index_stale() {  # <index>
-  [ "${section_is_stale[$1]}" = 0 ] || return 0
+  [ "${section_is_stale[$1]}" = 0 ] || return 0  # expected: a section already stale needs no second mark
   section_is_stale[$1]=1
   mark_section_stale "${section_names[$1]}"
 }

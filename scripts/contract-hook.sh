@@ -7,21 +7,21 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # git [-C dir | -c key=val]... <verb>, anywhere in a compound command; the verb ends at a space or ; & |
 git_pattern='(^|[;&|[:space:]])((/?[^[:space:]"'"'"'/]+/)*git([[:space:]]+(-C|-c)[[:space:]]+[^[:space:]]+)*[[:space:]]+(pull|merge|rebase|switch|checkout|reset)|gh pr checkout)([[:space:];&|]|$)'
 
-vault="${WSTACK_VAULT_PATH:-${CLAUDE_PLUGIN_OPTION_VAULT_PATH:-}}"
-[ -n "$vault" ] || exit 0
-command -v jq >/dev/null 2>&1 || exit 0
-
 source "$script_dir/lib/error_log.sh"
 log_and_exit() {  # <message>: fail open, but the error lands in ~/.wstack/errors.log
   wstack_log_error "contract-hook.sh: $1" || echo "contract-hook.sh: $1" >&2  # logging must not block
   exit 0
 }
 
+vault="${WSTACK_VAULT_PATH:-${CLAUDE_PLUGIN_OPTION_VAULT_PATH:-}}"
+[ -n "$vault" ] || exit 0  # expected: no vault configured means no contract to check
+command -v jq >/dev/null 2>&1 || log_and_exit "jq not found, so the contract check did not run: install jq"  # fail open: never block
+
 # One jq call; fields are joined with the unit separator so empty fields stay empty.
 fields="$(jq -r '[.hook_event_name // "", .cwd // "", .tool_input.command // ""] | join("\u001f")' 2>&1)" \
   || log_and_exit "hook input is not JSON: $fields"  # fail open: the session goes on without the contract check
 IFS=$'\037' read -r -d '' event cwd command_text <<<"$fields" || true  # expected: read -d '' returns 1 at the end of its input
-[ -n "$event" ] && [ -n "$cwd" ] || exit 0
+[ -n "$event" ] && [ -n "$cwd" ] || exit 0  # expected: an input without an event or cwd is not one this hook checks (test A1-13)
 if [ "$event" = PostToolUse ] && ! [[ "$command_text" =~ $git_pattern ]]; then exit 0; fi
 
 path_rc=0
@@ -39,7 +39,8 @@ set -e
 
 field() { printf '%s\n' "$report" | sed -n "s/^$1: //p"; }
 app_name="$(basename "$contract" .contract.yaml)"
-sections="$(field stale_sections | jq -r 'join(", ")')" || exit 0
+sections="$(field stale_sections | jq -r 'join(", ")' 2>&1)" \
+  || log_and_exit "contract-check.sh printed stale_sections that is not a JSON array in $cwd: $sections"  # fail open: never block
 unclaimed_count="$(field unclaimed_count)"
 detail=""
 [ -z "$sections" ] || detail=" Stale: $sections."

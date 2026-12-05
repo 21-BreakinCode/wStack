@@ -27,11 +27,11 @@ def boot_time_ms():
     try:
         with open("/proc/uptime") as uptime_file:
             return (time.time() - float(uptime_file.read().split()[0])) * 1000
-    except (OSError, ValueError, IndexError):
+    except (OSError, ValueError, IndexError):  # expected: no /proc/uptime off Linux; sysctl below is the macOS way
         pass
     try:
         boottime_text = subprocess.run(["sysctl", "-n", "kern.boottime"], capture_output=True, text=True, timeout=5).stdout
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError):  # expected: no sysctl means the boot time is unknown (documented None)
         return None
     seconds_match = re.search(r"sec = (\d+)", boottime_text)
     return int(seconds_match.group(1)) * 1000 if seconds_match else None
@@ -51,7 +51,7 @@ def live_server(serve_json_path):
     try:
         with open(serve_json_path, encoding="utf-8") as serve_file:
             info = json.load(serve_file)
-    except (OSError, ValueError):
+    except (OSError, ValueError):  # expected: no or unreadable serve.json means no live server, as readServeInfo in serve.js
         return None
     if not isinstance(info, dict):
         return None
@@ -92,7 +92,7 @@ def main(argv):
         if server is None:
             return 1
         print(page_link(server, file_name))
-    except Exception as error:  # exit 1 means "no server", so an odd serve.json must not crash with exit 1
+    except Exception as error:  # handled: printed to stderr, exit 2; exit 1 means "no server", so an odd serve.json must not crash with exit 1
         print("serve_link: %s" % error, file=sys.stderr)
         return 2
     return 0

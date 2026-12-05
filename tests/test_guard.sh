@@ -390,6 +390,10 @@ check pass 'docker compose up -d'
 check pass 'docker compose down'
 assert "rule 6: the reason" '[ "$(guard_reason "docker logs abc")" = "wStack: a stack is up; use scripts/stack-logs.sh for redacted logs" ]'
 rm -rf "$HOME/.wstack/stacks/up-stack"
+mkdir -p "$HOME/.wstack/stacks/corrupt-up"; printf 'not json' > "$HOME/.wstack/stacks/corrupt-up/plan.json"; rm -f "$HOME/.wstack/errors.log"
+check pass 'docker logs abc'
+assert "rule 6: a plan.json that jq cannot read: errors.log names it" 'grep -q "guard.sh: cannot read .*corrupt-up/plan.json (jq exit 5)" "$HOME/.wstack/errors.log"'
+rm -rf "$HOME/.wstack/stacks/corrupt-up" "$HOME/.wstack/errors.log"
 
 # Review Focus 4: a separator inside quotes does not split the read-only check. Text that runs as code keeps today's split.
 check pass 'grep -nE "a|gh pr merge|b" file'
@@ -455,7 +459,10 @@ done
 assert "quiet: a step nobody else sees adds no held entry" '[ "$(quiet_entries)" = "$before" ]'
 check ask  'cf r2 buckets delete b'
 # A failed record still denies: a cwd that is not absolute makes risk-record.sh exit 2.
+rm -f "$HOME/.wstack/errors.log"
 assert "quiet: a failed record still denies" '[ "$(decide_in "not/absolute" Bash "git push")" = deny ]'
+assert "quiet: a failed record: errors.log names it" 'grep -q "guard.sh: risk-record.sh quiet record in not/absolute (exit 2): " "$HOME/.wstack/errors.log"'
+rm -f "$HOME/.wstack/errors.log"
 # Ruling RF2: quiet mode reads shell words, so quotes and comments hide no visible step. Each line is <command>|<category>.
 while IFS='|' read -r cmd category; do
   before="$(quiet_entries)"; actual="$(decide "$cmd")"
@@ -713,7 +720,10 @@ assert "rule 4: a cd from an unindexed repository into another one: pass (R153)"
 run_guard Bash 'cd "$X" && git push --no-verify origin x' "" "$main_repo"
 assert "rule 4: a cd to a folder that is not literal: ask (R132)" '[ "$decision" = ask ] && [[ "$reason" == *"a folder the guard cannot read"* ]]'
 cp "$HOME/.wstack/stacks/index.json" "$work_dir/index-kept"; printf 'not json' > "$HOME/.wstack/stacks/index.json"
+rm -f "$HOME/.wstack/errors.log"
 assert "rule 4: an index that jq cannot read: ask" '[ "$(decide_in "$main_repo" Bash "WSTACK_STACK_CHECK=skip git push origin wstack/x")" = ask ]'
+assert "rule 4: an index that jq cannot read: errors.log names it" 'grep -q "guard.sh: cannot read .*index.json (jq exit 5)" "$HOME/.wstack/errors.log"'
+rm -f "$HOME/.wstack/errors.log"
 cp "$work_dir/index-kept" "$HOME/.wstack/stacks/index.json"
 
 # Away mode (design "The guard in each mode", rulings RF3a-RF3d): the guard never asks. It allows or denies.
@@ -764,6 +774,10 @@ cp "$risk_contract" "$work_dir/contract-kept"; printf 'not json' > "$risk_contra
 away Bash 'gh pr merge 1'; assert "away: a corrupt contract: deny with the run-the-judge text, and the file stays (Review Focus 5)" '[ "$decision" = deny ] && [ "$reason" = "$no_judgment" ] && [ "$(cat "$risk_contract")" = "not json" ]'
 assert "away: a corrupt contract: errors.log names the lookup error" 'grep -q "guard.sh: risk-record.sh lookup in .*corrupt risk contract" "$HOME/.wstack/errors.log"'
 rm -f "$HOME/.wstack/errors.log"
+away Write "" "$HOME/.wstack/stacks/s1/stamp.json"
+assert "away: a consent record that moves a corrupt contract aside: deny, and errors.log names the move" \
+  '[ "$decision" = deny ] && grep -q "guard.sh: risk-record.sh consent record in .* (exit 0): risk-record: corrupt risk contract .*Moved it to" "$HOME/.wstack/errors.log"'
+rm -f "$HOME/.wstack/errors.log" "$risk_contract".corrupt-*
 cp "$work_dir/contract-kept" "$risk_contract"
 away Bash 'npm test'; assert "away: a step with no risk passes" '[ "$decision" = pass ]'
 # Rules 1, 2, and 5 are the user's own yes: deny, and one consent entry in the held list.

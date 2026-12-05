@@ -40,6 +40,9 @@ printf '#!/usr/bin/env bash\nexit 1\n' >"$work_dir/stub.sh"
 rc=0; WSTACK_REDACT="$work_dir/stub.sh" /bin/bash "$script" "$work_dir/other" "$work_dir/src/run.log" >/dev/null 2>&1 || rc=$?
 assert "a redaction failure exits 1" '[ "$rc" -eq 1 ]'
 assert "a redaction failure leaves no partial file" '[ -z "$(find "$work_dir/other" -type f)" ]'
+printf '#!/usr/bin/env bash\necho "redactor said boom" >&2\nexit 1\n' >"$work_dir/stub-reason.sh"
+reason_text="$(WSTACK_REDACT="$work_dir/stub-reason.sh" /bin/bash "$script" "$work_dir/other" "$work_dir/src/run.log" 2>&1 || true)"
+assert "a redaction failure names the redactor reason" '[[ "$reason_text" == *"redactor said boom"* ]]'
 
 rc=0; /bin/bash "$script" "$work_dir/job" >/dev/null 2>&1 || rc=$?
 assert "no file argument exits 2" '[ "$rc" -eq 2 ]'

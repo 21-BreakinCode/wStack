@@ -17,7 +17,7 @@ while [ "$#" -gt 0 ]; do
   esac
   shift 2
 done
-[ -d "$vault/$tasks_dir" ] || exit 0
+[ -d "$vault/$tasks_dir" ] || exit 0  # expected: no tasks folder means no candidates
 
 for folder in "$vault/$tasks_dir"/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-*/; do
   folder="${folder%/}"

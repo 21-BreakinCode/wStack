@@ -157,7 +157,7 @@ def apply_swaps(render_dir: str, swaps: dict) -> list:
         for swap in app_swaps:
             try:
                 reason = _swap_reason(render_dir, app, swap)
-            except (OSError, ValueError):  # the message can quote a rendered value, so only a fixed reason leaves
+            except (OSError, ValueError):  # handled: the message can quote a rendered value, so only a fixed reason leaves
                 reason = "cannot read or write the rendered file"
             errors = errors + ([f"{app}: {swap['group']}: {swap['path']}: {reason}"] if reason else [])
     return errors
@@ -203,7 +203,7 @@ def main(argv: list) -> int:
             return _plan(argv[1])
         if len(argv) == 3 and argv[0] == "apply":
             return _apply(argv[1], argv[2])
-    except (BadCall, ValueError) as error:
+    except (BadCall, ValueError) as error:  # handled: prints the error and returns 2
         print(f"stack-swap: {error}", file=sys.stderr)
         return 2
     print(USAGE, file=sys.stderr)

@@ -38,6 +38,6 @@ if [ -n "$spec" ] && [ -n "$skip_lines" ]; then
     skip_lines="$(printf '%s\n' "$skip_lines" | { grep -v -F -e "$allowed_text" || true; })"  # expected: all lines allowed leaves no output
   done <<<"$allowed_texts"
 fi
-[ -n "$skip_lines" ] || exit 0
+[ -n "$skip_lines" ] || exit 0  # expected: no skips is a clean result
 printf '%s\n' "$skip_lines"
 exit 1

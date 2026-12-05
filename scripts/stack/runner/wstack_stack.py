@@ -48,7 +48,7 @@ def _send(url: str, method: str = "GET", body: bytes | None = None, headers: dic
     try:
         with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT_S) as reply:
             return reply.status, reply.read()
-    except urllib.error.HTTPError as error:
+    except urllib.error.HTTPError as error:  # expected: an error status is an answer too
         with error:
             return error.code, error.read()
 

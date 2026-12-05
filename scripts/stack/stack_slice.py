@@ -75,7 +75,7 @@ def _lint_features(slice_dir: str) -> list:
         feature_file = os.path.relpath(feature_path, slice_dir)
         try:
             scenarios = parse_headers(feature_path)
-        except (SyntaxError, ValueError, OSError) as error:
+        except (SyntaxError, ValueError, OSError) as error:  # handled: appends a named error line
             errors.append("%s: syntax error: line %s: %s" % (feature_file, getattr(error, "lineno", None), getattr(error, "msg", error)))
             continue
         for scenario in scenarios:
@@ -119,7 +119,7 @@ def main(argv: list) -> int:
     try:
         with open(argv[2], encoding="utf-8") as compose_file, open(argv[3], encoding="utf-8") as stack_file:
             compose, stack_yaml = json.load(compose_file) or {}, json.load(stack_file) or {}
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError) as error:  # handled: prints the error and returns 2
         print("stack_slice.py: cannot read input: %s" % error, file=sys.stderr)
         return 2
     errors = lint(argv[1], compose, stack_yaml, set(argv[4].split(",")))

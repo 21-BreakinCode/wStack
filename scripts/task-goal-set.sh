@@ -16,7 +16,7 @@ fail() { echo "task-goal-set: $1" >&2; exit "${2:-1}"; }
 task_dir="$1"
 [ -f "$task_dir/spec.md" ] || fail "no spec.md in task dir: $task_dir" 2
 task_md="$(task_root_of "$task_dir")/task.md"
-[ -f "$task_md" ] || exit 0
+[ -f "$task_md" ] || exit 0  # expected: an old task with no task.md has nothing to update (see header)
 goal="$(bash "$script_dir/page-head.sh" goal "$task_dir")"
 [ -n "$goal" ] || fail "spec.md has no Goal sentence: $task_dir/spec.md"
 updated="$(mktemp "$task_md.XXXXXX")"

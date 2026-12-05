@@ -3,7 +3,7 @@
 set -euo pipefail
 
 emit() {  # <decision> <reason>
-  if [ "$1" = ask ] && command -v jq >/dev/null 2>&1; then emit_json "$@"; return; fi
+  if [ "$1" = ask ] && command -v jq >/dev/null 2>&1; then emit_json "$@"; return; fi  # expected: a probe for jq; without it the printf below emits
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"%s","permissionDecisionReason":"%s"}}\n' "$1" "$2"
 }
 
@@ -29,7 +29,7 @@ safe_git() {  # git that starts no program from the repo config (ruling R14)
   git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"
 }
 
-if ! command -v jq >/dev/null 2>&1; then
+if ! command -v jq >/dev/null 2>&1; then  # expected: a probe for jq; the branch names the missing tool
   # Away mode never asks. This tests the flag file itself: modes.sh needs dirname, which can be missing too.
   if [ -e "$HOME/.wstack/away" ]; then emit deny "wStack guard cannot parse the command: install jq"; exit 0; fi
   emit ask "wStack guard cannot parse the command: install jq"
@@ -58,10 +58,14 @@ held_note="It waits in the held list."
 
 # Away mode: a step that needs the user's own yes is recorded in the held list and denied.
 hold_for_consent() {  # <command> <category> <reason>
-  local reason="$3"
-  bash "$scripts_dir/risk-record.sh" --source consent --cwd "$cwd" --command "$1" --category "$2" \
-    --reason "away mode holds a step that needs the user's own yes" >/dev/null 2>&1 \
-    || reason="${reason//$held_note/The record in the held list failed, so note this step yourself.}"
+  local reason="$3" record_status=0 record_error
+  record_error="$(bash "$scripts_dir/risk-record.sh" --source consent --cwd "$cwd" --command "$1" --category "$2" \
+    --reason "away mode holds a step that needs the user's own yes" 2>&1 >/dev/null)" || record_status=$?  # fail open: stderr is logged below
+  [ "$record_status" = 0 ] || reason="${reason//$held_note/The record in the held list failed, so note this step yourself.}"
+  if [ -n "$record_error" ]; then  # a failed record, or a corrupt contract moved aside
+    wstack_log_error "guard.sh: risk-record.sh consent record in $cwd (exit $record_status): $record_error" \
+      || echo "guard.sh: risk-record.sh consent record: $record_error" >&2  # logging must not block
+  fi
   emit_json deny "${reason%$'\n'}"
 }
 
@@ -118,8 +122,8 @@ if [ "$tool_name" = "Write" ] || [ "$tool_name" = "Edit" ]; then
   esac
   exit 0
 fi
-[ "$tool_name" = "Bash" ] || exit 0
-[ -n "$command_text" ] || exit 0
+[ "$tool_name" = "Bash" ] || exit 0  # expected: the rules below judge only Bash commands
+[ -n "$command_text" ] || exit 0  # expected: an empty command runs nothing
 
 start='(^|[^[:alnum:]_.-])'
 space='[[:space:]]+'
@@ -350,7 +354,7 @@ stack_hooks_reason() {  # <segment>: prints the reason, or nothing for a call th
     if [ "$seen_script" = 0 ]; then [ "${word##*/}" = "stack-hooks.sh" ] && seen_script=1; continue; fi
     if [ -z "$action" ]; then action="$word"; else stack_id="$word"; break; fi
   done
-  [ "$action" != list ] || return 0
+  [ "$action" != list ] || return 0  # expected: list changes no hook
   if [ "$seen_script" = 1 ] && [ -z "$action" ]; then return 0; fi  # no arguments: the script prints its usage
   case "$action" in
     install|uninstall) ;;
@@ -398,9 +402,9 @@ add_cd_folder() {  # <segment>
 # Rule 4 (spec sections 14 and 15, rulings R129, R131, R153): a push that skips the stack pre-push check asks if any
 # folder the command visits is a stack repository: the hook cwd, each cd or pushd target ($push_dirs), and its own -C.
 bypass_push_reason() {  # <segment>: prints the reason, or nothing
-  local words_text word repo_dir="" seen_git=0 next="" is_push=0 folders="$push_dirs" folder common_dir status
+  local words_text word repo_dir="" seen_git=0 next="" is_push=0 folders="$push_dirs" folder common_dir status index_error
   local index="$HOME/.wstack/stacks/index.json" unknown="a folder the guard cannot read"
-  [ -f "$index" ] || return 0
+  [ -f "$index" ] || return 0  # expected: no stack index means no stack repository
   # Shell-quote-aware words, as rule 1 reads them. A segment that xargs cannot read asks, with an unknown folder.
   words_text="$(printf '%s\n' "$1" | xargs printf '%s\n' 2>/dev/null)" || unknown_folder=1  # expected: quotes xargs cannot read count as an unknown folder
   while IFS= read -r word; do
@@ -408,7 +412,7 @@ bypass_push_reason() {  # <segment>: prints the reason, or nothing
     if [ "$seen_git" = 0 ]; then [ "${word##*/}" = git ] && seen_git=1 && repo_dir=""; continue; fi
     case "$word" in -C) next=C ;; -c) next=value ;; -*) ;; push) is_push=1; break ;; *) seen_git=0 ;; esac
   done <<< "${words_text:-}"
-  [ "$is_push" = 1 ] || [ "$unknown_folder" = 1 ] || return 0
+  [ "$is_push" = 1 ] || [ "$unknown_folder" = 1 ] || return 0  # expected: not a push, so no reason
   case "$repo_dir" in
     "") ;;
     *'$'*|*'`'*) unknown_folder=1 ;;
@@ -418,7 +422,11 @@ bypass_push_reason() {  # <segment>: prints the reason, or nothing
   [ "$unknown_folder" = 0 ] || { echo "wStack: a push that skips the stack pre-push check in $unknown, a stack repository"; return 0; }
   while IFS= read -r folder; do  # only "not a key" passes, so an index that jq cannot read asks
     common_dir="$(safe_git -C "${folder:-/nonexistent}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || continue  # expected: a folder outside a repository is no stack repository
-    status=0; jq -e --arg dir "$common_dir" 'has($dir)' "$index" >/dev/null 2>&1 || status=$?
+    status=0; index_error="$(jq -e --arg dir "$common_dir" 'has($dir)' "$index" 2>&1 >/dev/null)" || status=$?  # handled: exit 1 is "not a key"; any other exit asks below and is logged
+    if [ "$status" != 0 ] && [ "$status" != 1 ]; then
+      wstack_log_error "guard.sh: cannot read $index (jq exit $status): $index_error" \
+        || echo "guard.sh: cannot read $index: $index_error" >&2  # logging must not block
+    fi
     [ "$status" = 1 ] || { echo "wStack: a push that skips the stack pre-push check in $common_dir, a stack repository"; return 0; }
   done <<< "$folders"
 }
@@ -443,7 +451,7 @@ if [ "$exemption_allowed" = 1 ]; then
   else
     exemption_allowed=0
   fi
-  [ "$exemption_allowed" = 0 ] || exit 0
+  [ "$exemption_allowed" = 0 ] || exit 0  # expected: every segment is read-only, so nothing to judge
 fi
 # Rulings RF3i and RF3j: only the wstack:risk-judge agent records a judgment, so Claude cannot write its own proceed.
 # Another caller passes only with a read-only call or a literal consent or quiet source, in the words the shell gives
@@ -485,9 +493,15 @@ if [ -n "$held_category" ]; then
     quiet_override=" Quiet comes from dev_mode in wStack.yaml (${quiet_source#* }). To let the step through, the user types /wstack-set dev_mode to_remote, or approves wstack-mode.sh set dev_mode to_remote. /wstack-set dev_mode default brings the schedule back."
   fi
   held_reason="wStack quiet mode: held $held_category. It waits in the held list: run wstack-mode.sh report.$quiet_override"
-  bash "$scripts_dir/risk-record.sh" --source quiet --cwd "$cwd" --command "$command_text" --category "$held_category" \
-    --reason "quiet mode holds a step that other people can see" >/dev/null 2>&1 \
+  quiet_record_status=0
+  quiet_record_error="$(bash "$scripts_dir/risk-record.sh" --source quiet --cwd "$cwd" --command "$command_text" --category "$held_category" \
+    --reason "quiet mode holds a step that other people can see" 2>&1 >/dev/null)" || quiet_record_status=$?  # fail open: stderr is logged below
+  [ "$quiet_record_status" = 0 ] \
     || held_reason="wStack quiet mode: held $held_category. The record in the held list failed, so note this step yourself."
+  if [ -n "$quiet_record_error" ]; then  # a failed record, or a corrupt contract moved aside
+    wstack_log_error "guard.sh: risk-record.sh quiet record in $cwd (exit $quiet_record_status): $quiet_record_error" \
+      || echo "guard.sh: risk-record.sh quiet record: $quiet_record_error" >&2  # logging must not block
+  fi
   emit deny "$held_reason"
   exit 0
 fi
@@ -600,7 +614,12 @@ if [[ "$text_outside_approvals" == *.wstack/stacks/* \
 fi
 if [ "$runs_raw_docker" = 1 ]; then
   while IFS= read -r plan_file; do
-    jq -e '.status == "up"' "$plan_file" >/dev/null 2>&1 || continue
+    plan_status=0; plan_error="$(jq -e '.status == "up"' "$plan_file" 2>&1 >/dev/null)" || plan_status=$?  # handled: exit 1 is "not up"; any other exit is logged
+    if [ "$plan_status" != 0 ]; then
+      [ "$plan_status" = 1 ] || wstack_log_error "guard.sh: cannot read $plan_file (jq exit $plan_status): $plan_error" \
+        || echo "guard.sh: cannot read $plan_file: $plan_error" >&2  # logging must not block
+      continue
+    fi
     docker_reason="wStack: a stack is up; use scripts/stack-logs.sh for redacted logs"$'\n'
     stack_reasons+="$docker_reason"
     break
@@ -627,7 +646,7 @@ away_decision() {
   if [ -n "$categories" ]; then hold_for_consent "$command_text" "$categories" "$consent_lines$mode_reasons$docker_reason"; exit 0; fi
   local other_lines="$mode_reasons$docker_reason"
   if [ -n "$other_lines" ]; then emit_json deny "${other_lines%$'\n'}"; exit 0; fi
-  [ -n "$reason" ] || exit 0
+  [ -n "$reason" ] || exit 0  # expected: no risky step found
   # A judgment is bound to the exact command text and folder. A failed or corrupt lookup counts as none.
   # lookup prints the decision only: a judge entry holds only at level 2 (in quiet mode) and stops only at level 3.
   # lookup prints the decision as its last line, after any stderr line that names a corrupt contract.
@@ -655,6 +674,6 @@ if [ -n "$stack_reasons$subs_reasons" ]; then  # stack rules (1, 2, 5, 6, 7) sho
   emit_json ask "${stack_reasons%$'\n'}"
   exit 0
 fi
-[ -n "$reason" ] || exit 0
+[ -n "$reason" ] || exit 0  # expected: no risky step found
 
 emit ask "wStack guard: $reason. This step cannot be undone. Ask the user first."

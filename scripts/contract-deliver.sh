@@ -46,11 +46,11 @@ is_vault_doc() {  # <path relative to the contract folder>
   esac
 }
 each_file_under() {  # <folder>: print the relative path of every file under it, sorted
-  [ -d "$1" ] || return 0
+  [ -d "$1" ] || return 0  # expected: a missing folder has nothing to do
   (cd "$1" && find . \( -type f -o -type l \) | sed 's|^\./||' | LC_ALL=C sort)
 }
 each_listed_doc() {  # the lines of docs-archive.txt, no blank lines
-  [ -f "$docs_list" ] || return 0
+  [ -f "$docs_list" ] || return 0  # expected: no docs list means nothing to do
   while IFS= read -r listed_rel || [ -n "$listed_rel" ]; do
     [ -z "$listed_rel" ] || printf '%s\n' "$listed_rel"
   done <"$docs_list"
@@ -93,8 +93,8 @@ case "$action" in
     mkdir -p "$archive_dir"
     if [ ! -e "$archive_dir/.archived" ]; then
       move_to_archive() {  # <relative path>
-        [ -e "$contract_folder/$1" ] || return 0
-        [ ! -e "$archive_dir/$1" ] || return 0
+        [ -e "$contract_folder/$1" ] || return 0  # expected: a file not in the contract folder is skipped
+        [ ! -e "$archive_dir/$1" ] || return 0  # expected: a file already archived is skipped
         mkdir -p "$(dirname "$archive_dir/$1")"
         mv "$contract_folder/$1" "$archive_dir/$1"
         local emptied; emptied="$(dirname "$contract_folder/$1")"

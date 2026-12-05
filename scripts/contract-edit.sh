@@ -71,7 +71,7 @@ case "$subcommand" in
 
   unlock)
     lock_dir="${1:?usage: contract-edit.sh unlock <contract_file>}.lock"
-    [ -e "$lock_dir" ] || exit 0
+    [ -e "$lock_dir" ] || exit 0  # expected: no lock folder means nothing to release
     rmdir "$lock_dir" || { echo "contract-edit.sh: cannot remove the lock folder: $lock_dir" >&2; exit 1; } ;;
 
   apply)
@@ -181,7 +181,7 @@ case "$subcommand" in
     require_pr "$PENDING_PR"
     require_file "$contract_file"
     require_pending_list "$contract_file"
-    [ "$(yaml_query '[.pending[]? | select(.pr == env(PENDING_PR))] | length' "$contract_file")" -eq 0 ] || exit 0
+    [ "$(yaml_query '[.pending[]? | select(.pr == env(PENDING_PR))] | length' "$contract_file")" -eq 0 ] || exit 0  # expected: the pending item is already there, so nothing to add
     stage "$contract_file"
     edit_staged '.pending += [{"pr": env(PENDING_PR), "task": strenv(PENDING_TASK)}]'
     commit_staged "$contract_file" ;;

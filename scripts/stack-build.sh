@@ -80,7 +80,7 @@ for path in sorted(glob.glob(os.path.join(glob.escape(sys.argv[1]), "*", "plan.j
         with open(path, encoding="utf-8") as handle:
             plan = json.load(handle)
         chosen = plan["services"][plan["root"]]["chosen_tree"]
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError): # expected: a plan that is unreadable or odd names no stack, so skip it
         continue
     if os.path.realpath(chosen) == tree:
         print(os.path.basename(os.path.dirname(path)))
@@ -92,12 +92,12 @@ if [ "$is_id" = yes ]; then
   exit 0
 fi
 [ -n "$vault" ] || usage
-docker info >/dev/null 2>&1 || bad_call "Docker is not running"
+docker info >/dev/null 2>&1 || bad_call "Docker is not running" # handled: bad_call names the problem
 
 next_lines=()
 # stop_for_approvals: prints the next lines and exits 3, if there are any
 stop_for_approvals() {
-  [ "${#next_lines[@]}" -gt 0 ] || return 0
+  [ "${#next_lines[@]}" -gt 0 ] || return 0 # expected: no next lines means nothing to stop for
   printf 'next: %s\n' "${next_lines[@]}"
   exit 3
 }
@@ -137,7 +137,8 @@ if [ -n "$stack_id" ]; then
       echo "stack-build: cannot compute the table sha of stack $stack_id (see the error above), so it counts as not up to date" >&2
       live_table_sha=""
     }
-    if [ "$holder_state" = true ] && python3 "$stack_dir/stack_report.py" stale "$stack_id" >/dev/null 2>&1 \
+    # A stale report means the stack is not up to date, so it is rebuilt. stderr stays visible, so a crash of the check shows.
+    if [ "$holder_state" = true ] && python3 "$stack_dir/stack_report.py" stale "$stack_id" >/dev/null \
       && python3 "$stack_dir/stack_records.py" subs-approved "$stack_id" "$live_table_sha"; then
       add_tree_lines
       stop_for_approvals

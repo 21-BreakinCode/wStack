@@ -34,7 +34,10 @@ def load(path):
     try:
         with open(path, encoding="utf-8") as handle:
             return json.load(handle)
-    except (OSError, ValueError):
+    except FileNotFoundError:  # expected: no index file means no stack
+        return {}
+    except (OSError, ValueError) as error:  # handled: names the file on stderr, then fails open
+        print("wstack pre-push: cannot read %s, so it checks no stack: %s" % (path, error), file=sys.stderr)
         return {}
 stack_ids = sorted(s for s, b in load(os.path.join(root, "index.json")).get(common_dir, {}).items() if b == branch)
 if not stack_ids:
@@ -72,7 +75,7 @@ if [ "${#pushed_branches[@]}" -eq 0 ]; then
   exit 0
 fi
 
-command -v python3 >/dev/null 2>&1 || fail "python3 is missing, so the stack check cannot run. Bypass with WSTACK_STACK_CHECK=skip"
+command -v python3 >/dev/null 2>&1 || fail "python3 is missing, so the stack check cannot run. Bypass with WSTACK_STACK_CHECK=skip" # handled: fail names python3 and the bypass
 common_dir="$(git rev-parse --path-format=absolute --git-common-dir)" || fail "git rev-parse failed for the common dir"
 default_branch="$(git symbolic-ref -q --short refs/remotes/origin/HEAD || true)" # expected: no origin/HEAD is normal
 default_branch="${default_branch#origin/}"
@@ -92,6 +95,8 @@ for branch in "${pushed_branches[@]}"; do
     echo "$report" >&2
   elif [ "$status" -ne 0 ]; then
     fail "the stack check failed with status $status: $report"
+  elif [ -n "$report" ]; then
+    echo "$report" >&2 # a pass can still carry a warning from the check
   fi
 done
 

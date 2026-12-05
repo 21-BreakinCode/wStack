@@ -12,7 +12,7 @@ scene_file="${1:-}" svg_file="${2:-}"
 svg_file="$(cd "$(dirname "$svg_file")" && pwd)/$(basename "$svg_file")"
 scene_json="$(jq -c . "$scene_file")" || { echo "render-excalidraw: not valid JSON: $scene_file" >&2; exit 1; }
 [ "$(jq -r '.elements | type' <<<"$scene_json")" = "array" ] || { echo "render-excalidraw: no elements array: $scene_file" >&2; exit 1; }
-command -v playwright-cli >/dev/null 2>&1 || { echo "render-excalidraw: playwright-cli not found. install: npm i -g @playwright/cli@0.1.24" >&2; exit 2; }
+command -v playwright-cli >/dev/null 2>&1 || { echo "render-excalidraw: playwright-cli not found. install: npm i -g @playwright/cli@0.1.24" >&2; exit 2; }  # handled: prints the install hint and exits 2
 
 bundle_url="${WSTACK_EXCALIDRAW_BUNDLE_URL:-https://cdn.jsdelivr.net/npm/@excalidraw/utils@0.1.8/dist/prod/index.js}"
 session="wstack-excalidraw-$$"

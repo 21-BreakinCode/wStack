@@ -50,7 +50,7 @@ def _topics(base: str) -> list:
 def _create_tap(base: str, project: str, topic: str) -> None:
     try:
         _call(f"{base}/subscriptions/{TAP_PREFIX}{topic}", "PUT", {"topic": f"projects/{project}/topics/{topic}"})
-    except urllib.error.HTTPError as error:
+    except urllib.error.HTTPError as error:  # handled: 409 means the tap exists; every other code re-raises
         if error.code != 409:  # 409: the tap exists from an earlier run of this script
             raise
 
@@ -82,7 +82,7 @@ def tap_once(emulator: str, project: str, out: str, taps: dict) -> dict:
     base = f"http://{emulator}/v1/projects/{project}"
     try:
         topics = _topics(base)
-    except PASS_ERRORS as error:
+    except PASS_ERRORS as error:  # handled: prints the error type and status to stderr
         print(f"stack_tap: cannot list topics: {type(error).__name__} {getattr(error, 'code', '')}", file=sys.stderr)
         return taps
     new_taps = taps
@@ -93,7 +93,7 @@ def tap_once(emulator: str, project: str, out: str, taps: dict) -> dict:
                 new_taps = {**new_taps, topic: _now()}
                 print(f"stack_tap: tap on {topic}")
             count = _drain(base, topic, new_taps[topic], out)
-        except PASS_ERRORS as error:
+        except PASS_ERRORS as error:  # handled: prints the error type and status to stderr
             print(f"stack_tap: {topic}: {type(error).__name__} {getattr(error, 'code', '')}", file=sys.stderr)
             if getattr(error, "code", None) == 404:  # the tap is gone (emulator restart): the next pass creates it
                 new_taps = {name: started for name, started in new_taps.items() if name != topic}

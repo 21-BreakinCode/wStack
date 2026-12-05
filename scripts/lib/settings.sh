@@ -70,7 +70,7 @@ settings_default() {  # <key>: the value for a key that wStack.yaml leaves unset
 # The old dev_mode names still read: work as to_remote, and quiet or local_only (0.16.0) as only_local, with a rename note in the source.
 project_setting_with_source() {
   local key="$1" file raw
-  file="$(settings_file "${2:-$PWD}")" || return 0
+  file="$(settings_file "${2:-$PWD}")" || return 0  # expected: no wStack.yaml prints nothing, as documented above
   raw="$(settings_raw_value "$file" "$key")"
   case "$key:$raw" in
     *:) echo "$(settings_default "$key") default" ;;

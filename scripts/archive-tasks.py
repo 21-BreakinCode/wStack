@@ -51,13 +51,13 @@ def precheck_failure(vault):
     try:
         with open(app_json, encoding="utf-8") as app_file:
             always_update = json.load(app_file).get("alwaysUpdateLinks")
-    except (OSError, ValueError) as unreadable:
+    except (OSError, ValueError) as unreadable:  # handled: returns the reason as the precheck failure
         return "cannot read %s: %s" % (app_json, unreadable)
     if always_update is not True:
         return "alwaysUpdateLinks is not true in %s, so links would break" % app_json
     try:
         open_vault = run_cli("vault", "info=path")
-    except ObsidianCliError as cli_error:
+    except ObsidianCliError as cli_error:  # handled: returns the reason as the precheck failure
         return "Obsidian is not running or not reachable: %s" % cli_error
     if os.path.realpath(open_vault) != os.path.realpath(vault):
         return "Obsidian has another vault open: %s" % open_vault
@@ -106,7 +106,7 @@ def move_entry(kind, vault, from_rel, to_rel):
     if kind == "raw":
         try:
             os.rename(os.path.join(vault, from_rel), os.path.join(vault, to_rel))
-        except OSError as rename_error:
+        except OSError as rename_error:  # handled: re-raised as ObsidianCliError
             raise ObsidianCliError(str(rename_error))
         return
     cli_move(from_rel, to_rel)
@@ -146,7 +146,7 @@ def archive_task(vault, tasks_dir, week, task_id):
         for kind, name in [("note", name) for name in notes] + [("raw", name) for name in raw]:
             try:
                 move_entry(kind, vault, "/".join([tasks_dir, task_id, name]), "/".join([dest_rel, name]))
-            except ObsidianCliError as move_error:
+            except ObsidianCliError as move_error:  # handled: recorded as the failure and the moves are rolled back
                 failure = "%s: %s" % (name, move_error)
                 break
             moved.append((kind, name))
@@ -165,7 +165,7 @@ def archive_task(vault, tasks_dir, week, task_id):
     for kind, name in reversed(moved):
         try:
             move_entry(kind, vault, "/".join([dest_rel, name]), "/".join([tasks_dir, task_id, name]))
-        except Exception as move_back_error:
+        except Exception as move_back_error:  # handled: returns a split report that names the file
             return split_report(vault, task_id, "move back failed (%s: %s)" % (name, move_back_error), task_folder, dest_folder), True
     remove_empty_folders(dest_folder)
     for empty_parent in (os.path.dirname(dest_folder), os.path.join(vault, tasks_dir, "_archive")):  # the week folder, then _archive
@@ -204,7 +204,7 @@ def main():
         try:
             with open(args.allowed_file, encoding="utf-8") as allowed:
                 allowed_ids = {line.strip() for line in allowed}
-        except (OSError, ValueError) as unreadable:
+        except (OSError, ValueError) as unreadable:  # handled: exits with a named message
             sys.exit("archive-tasks: cannot read --allowed-file: %s" % unreadable)
         for task_id in args.task_ids:
             if task_id not in allowed_ids:

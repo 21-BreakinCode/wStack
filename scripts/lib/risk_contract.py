@@ -69,7 +69,7 @@ def load() -> list:
             entries = json.load(handle)
     except FileNotFoundError:  # expected: no contract yet means no entries
         return []
-    except ValueError as error:
+    except ValueError as error:  # handled: re-raised as a ContractError that names the file
         raise ContractError(f"corrupt risk contract {contract_path()}: {error}") from error
     if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
         raise ContractError(f"corrupt risk contract {contract_path()}: not a JSON array of entries")
@@ -209,7 +209,7 @@ def main(argv: list[str]) -> int:
     if args.action == "report" and args.since:
         try:
             parse_time(args.since)
-        except ValueError:
+        except ValueError:  # handled: parser.error names the bad --since and exits 2
             parser.error(f"--since is not an ISO time: {args.since}")
     if args.action == "lookup":
         try:
@@ -226,7 +226,7 @@ def main(argv: list[str]) -> int:
             print(report_md(args.since))
         else:
             print(sum(1 for e in load() if e.get("decision") in ("hold", "stop")))
-    except ContractError as error:
+    except ContractError as error:  # handled: printed to stderr, exit 1
         print(f"risk-record: {error}", file=sys.stderr)
         return 1
     return 0

@@ -21,9 +21,9 @@ def run_cli(*args: str) -> str:
     try:
         completed = subprocess.run([os.environ.get("WSTACK_OBSIDIAN_BIN", "obsidian"), *args], capture_output=True, text=True,
                                    timeout=CLI_TIMEOUT_SECONDS)
-    except FileNotFoundError as missing_cli:
+    except FileNotFoundError as missing_cli:  # handled: re-raised as ObsidianCliError
         raise ObsidianCliError("`obsidian` CLI not found on PATH") from missing_cli
-    except subprocess.TimeoutExpired as timeout:
+    except subprocess.TimeoutExpired as timeout:  # handled: re-raised as ObsidianCliError
         raise ObsidianCliError(f"`obsidian {args[0]}` timed out after {CLI_TIMEOUT_SECONDS}s") from timeout
     if completed.returncode != 0:
         raise ObsidianCliError(completed.stderr.strip() or f"`obsidian {args[0]}` exited {completed.returncode}")

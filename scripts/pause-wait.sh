@@ -14,7 +14,7 @@ missing_files() {
 waited_seconds=0
 while :; do
   still_missing="$(missing_files "$@")"
-  [ -n "$still_missing" ] || exit 0
+  [ -n "$still_missing" ] || exit 0  # expected: nothing missing means nothing to wait for
   if [ "$waited_seconds" -ge "$limit_seconds" ]; then printf '%s\n' "$still_missing"; exit 1; fi
   sleep 2; waited_seconds=$((waited_seconds + 2))
 done

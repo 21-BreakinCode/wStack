@@ -18,10 +18,10 @@ fail() { echo "contract-ref-shift: $1" >&2; exit 2; }
   && [ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] && [ -n "$4" ] \
   || fail "usage: contract-ref-shift.sh <repo_dir> <contract.yaml> <old_commit> <new_commit> [--mapping-from <path>]"
 repo_dir="$1"; contract_file="$2"; old_commit="$3"; new_commit="$4"; mapping_from="${6:-$2}"
-command -v jq >/dev/null 2>&1 || fail "jq is required but not installed"
-command -v yq >/dev/null 2>&1 || fail "yq is required but not installed"
+command -v jq >/dev/null 2>&1 || fail "jq is required but not installed"  # handled: fail names the tool
+command -v yq >/dev/null 2>&1 || fail "yq is required but not installed"  # handled: fail names the tool
 [ -f "$contract_file" ] || fail "no contract file: $contract_file"
-git -C "$repo_dir" rev-parse --git-dir >/dev/null 2>&1 || fail "not a git repository: $repo_dir"
+git -C "$repo_dir" rev-parse --git-dir >/dev/null 2>&1 || fail "not a git repository: $repo_dir"  # handled: fail names the folder
 for commit in "$old_commit" "$new_commit"; do
   git -C "$repo_dir" cat-file -e "$commit^{commit}" 2>/dev/null || fail "unknown commit: $commit"  # expected: an unknown commit is the handled outcome
 done

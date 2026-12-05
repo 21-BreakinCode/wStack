@@ -39,7 +39,8 @@ evidence_init() {
   { [ -f "$compose_dir/infra.json" ] && [ -f "$compose_dir/env" ]; } \
     || fail "no compose files for stack $stack_id: run stack-up.sh $stack_id first"
   # docker run would create a missing volume as a new empty one
-  docker volume inspect "$volume" >/dev/null 2>&1 || fail "stack $stack_id is not up: no volume $volume"
+  volume_error="$(docker volume inspect "$volume" 2>&1 >/dev/null)" \
+    || fail "stack $stack_id is not up: no volume $volume ($volume_error)"  # handled: fail names the volume and the docker reason
   tools_image="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["services"]["tools"]["image"])' \
     "$compose_dir/infra.json")"
   # logs, stop, start, and ps create no container, so the dns key needs no resolver IP. A set value keeps Compose from

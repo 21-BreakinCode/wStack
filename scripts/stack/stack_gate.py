@@ -159,7 +159,7 @@ def main(argv: list[str]) -> int:
     try:
         all_keys = _load_json(keys_path)
         stack_yaml_keys = _load_json(stack_path)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError) as error:  # handled: prints the error and returns 2
         print(f"stack_gate: cannot read input: {error}", file=sys.stderr)
         return 2
     if not isinstance(all_keys, dict) or app not in all_keys or not isinstance(stack_yaml_keys, dict):

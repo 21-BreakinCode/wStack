@@ -81,4 +81,19 @@ git -C "$REPO" add -A; git -C "$REPO" commit -q -m "readme"; git -C "$REPO" push
 out="$(WSTACK_VAULT_PATH="$VAULT" hook SessionStart "$REPO" "")"
 context="$(printf '%s' "$out" | jq -r .hookSpecificOutput.additionalContext)"
 assert "A1-14 unclaimed only: says so" '[[ "$context" == *"1 unclaimed file changed."* ]] && [[ "$context" != *"Stale:"* ]]'
+# Fail open, but loud: a missing jq and a stale_sections line that is not JSON land in errors.log.
+no_jq_bin="$work_dir/no-jq-bin"; mkdir -p "$no_jq_bin"
+for tool in bash dirname mkdir date; do ln -s "$(command -v "$tool")" "$no_jq_bin/$tool"; done
+rm -f "$HOME/.wstack/errors.log"
+out="$(printf '{}' | WSTACK_VAULT_PATH="$VAULT" PATH="$no_jq_bin" "$BASH" "$script")"; status=$?
+assert "no jq: exit 0, no output, and errors.log names it" \
+  '[ "$status" = 0 ] && [ -z "$out" ] && grep -q "contract-hook.sh: jq not found" "$HOME/.wstack/errors.log"'
+stub_dir="$work_dir/stub-scripts"; mkdir -p "$stub_dir/lib"
+cp "$script" "$stub_dir/contract-hook.sh"; cp "$repo_root/scripts/lib/error_log.sh" "$stub_dir/lib/"
+printf '#!/usr/bin/env bash\necho /v/svc.contract.yaml\n' > "$stub_dir/contract-path.sh"
+printf '#!/usr/bin/env bash\necho "stale_sections: not json"\nexit 1\n' > "$stub_dir/contract-check.sh"
+rm -f "$HOME/.wstack/errors.log"
+out="$(jq -nc --arg c "$REPO" '{hook_event_name:"SessionStart",cwd:$c}' | WSTACK_VAULT_PATH="$VAULT" bash "$stub_dir/contract-hook.sh")"; status=$?
+assert "stale_sections that is not JSON: exit 0, no output, and errors.log names it" \
+  '[ "$status" = 0 ] && [ -z "$out" ] && grep -q "contract-hook.sh: contract-check.sh printed stale_sections that is not a JSON array" "$HOME/.wstack/errors.log"'
 finish

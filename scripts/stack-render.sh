@@ -43,7 +43,7 @@ if [ "$mode" = real ]; then
     exit 3
   fi
 fi
-docker info >/dev/null 2>&1 || bad_call "Docker is not running"
+docker info >/dev/null 2>&1 || bad_call "Docker is not running" # handled: bad_call names the problem
 
 run_id="$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
 stack_label="wstack.stack=$stack_id"
@@ -100,9 +100,9 @@ in_container() {
 local_image() {
   local dockerfile="$stack_dir/images/$1.Dockerfile" tag="${2:-}"
   [ -n "$tag" ] || tag="wstack-$1:$(shasum -a 256 "$dockerfile" | cut -c1-12)"
-  docker image inspect "$tag" >/dev/null 2>&1 \
-    || docker build -q -t "$tag" -f "$dockerfile" "$stack_dir/images" >/dev/null 2>&1 \
-    || { echo "stack-render: cannot build image $tag" >&2; return 1; }
+  docker image inspect "$tag" >/dev/null 2>&1 || # expected: no image yet means build it
+    docker build -q -t "$tag" -f "$dockerfile" "$stack_dir/images" >/dev/null 2>&1 || # handled: the next line names the image
+    { echo "stack-render: cannot build image $tag" >&2; return 1; }
   echo "$tag"
 }
 pinned_image() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$stack_dir/images.json" "$1"; }
@@ -110,7 +110,7 @@ pinned_image() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1])
 docker_step() {
   local step="$1"
   shift
-  docker "$@" >/dev/null 2>&1 || { echo "stack-render: docker error: $step"; exit 1; }
+  docker "$@" >/dev/null 2>&1 || { echo "stack-render: docker error: $step"; exit 1; } # handled: names the step and exits 1
 }
 
 start_volume() {
@@ -130,7 +130,7 @@ start_static_vault() {
   in_container --network "$network" -v "$volume:/render" -v "$work_dir:/in:ro" \
     -e "VAULT_ADDR=http://$vault_name:8200" -e "VAULT_TOKEN=$dev_root_token" --entrypoint sh "$vault_image" -c '
       set -e
-      for attempt in $(seq 1 30); do vault status >/dev/null 2>&1 && break; sleep 1; done
+      for attempt in $(seq 1 30); do vault status >/dev/null 2>&1 && break; sleep 1; done # expected: not ready yet means retry; seed.sh fails under set -e if Vault never comes up
       sh /in/seed.sh
       mkdir -p -m 1777 /render/.work
       printf %s "$VAULT_TOKEN" > /render/.work/dev-token'
@@ -147,8 +147,8 @@ if [ "$mode" = real ]; then
   volume_users="$(docker ps -a --filter "volume=$volume" --format '{{.Names}}' | grep -vx "$holder" || true)" # expected: no other volume user is normal
   [ -z "$volume_users" ] || bad_call "volume $volume is in use: stop the stack first"
   docker rm -f "$holder" >/dev/null 2>&1 || true # expected: cleanup of something that may not exist
-  if docker volume inspect "$volume" >/dev/null 2>&1; then
-    docker volume rm "$volume" >/dev/null 2>&1 || bad_call "volume $volume is in use: stop the stack first"
+  if docker volume inspect "$volume" >/dev/null 2>&1; then # expected: no volume means nothing to remove
+    docker volume rm "$volume" >/dev/null 2>&1 || bad_call "volume $volume is in use: stop the stack first" # handled: bad_call names the problem
   fi
 fi
 rm -f "$state_dir/$keys_file"

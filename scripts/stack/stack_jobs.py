@@ -113,7 +113,7 @@ def run_job(stack_id: str, request_id: str, log_dir: str, service: str, command:
     try:
         try:
             status_text, _ = process.communicate(timeout=timeout_s)
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired:  # expected: a timeout is a normal outcome, flagged by is_timed_out
             is_timed_out = True
             subprocess.run(["docker", "rm", "-f", container], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             status_text, _ = process.communicate()
@@ -156,7 +156,7 @@ def handle_request(stack_id: str, run_id: str, jobs_dir: str, log_dir: str, name
         service, command, timeout_s, env_args = check_request(request, stack_id)
         app = request["app"]
         result = run_job(stack_id, request_id, log_dir, service, command, timeout_s, env_args)
-    except (ValueError, OSError) as error:
+    except (ValueError, OSError) as error:  # handled: the refusal goes into the result file
         result = {"exit_code": None, "output": f"stack.run refused: {error}"}
     except Exception as error:  # expected: a bad request never stops the loop
         result = {"exit_code": None, "output": f"stack.run refused: {type(error).__name__}"}

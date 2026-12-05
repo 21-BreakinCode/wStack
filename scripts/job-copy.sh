@@ -32,9 +32,9 @@ for source_file in "$@"; do
   done
 
   temp_file="$(mktemp "$files_folder/.redacting.XXXXXX")"
-  if ! bash "$redactor" "$source_file" "$temp_file" >/dev/null 2>&1; then
+  if ! redactor_output="$(bash "$redactor" "$source_file" "$temp_file" 2>&1)"; then
     rm -f "$temp_file"
-    echo "redaction failed: $source_file" >&2
+    echo "redaction failed: $source_file: $redactor_output" >&2
     exit 1
   fi
   mv "$temp_file" "$files_folder/$target_name"

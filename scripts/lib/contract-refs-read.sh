@@ -25,7 +25,7 @@ load_clone_mapping() {
     org_dir="$(dirname "$org_dir")"
   done
   mapping_rows=""; workspace_root=""
-  [ -n "$initiation_file" ] || return 0
+  [ -n "$initiation_file" ] || return 0  # expected: a folder outside a handover org has no service mapping
   mapping_rows="$(bash "$refs_lib_dir/../handover/parse-mapping.sh" "$initiation_file")" || fail "cannot read the service mapping in $initiation_file"
   workspace_root="$(expand_home "$(fm_get "$initiation_file" workspace_root)")"
 }
@@ -38,7 +38,7 @@ clone_for() {  # <owner/repo>: print the local clone path, or nothing
     remote_url="$(git -C "$mapped_repo_path" remote get-url origin 2>/dev/null)" || continue  # expected: a mapped path that is not a clone with an origin is no match
     case "$remote_url" in *[/:]"$slug" | *[/:]"$slug.git") echo "$mapped_repo_path"; return ;; esac
   done <<<"$mapping_rows"
-  [ -n "$workspace_root" ] || return 0
+  [ -n "$workspace_root" ] || return 0  # expected: no workspace_root means no fallback clone path
   local candidate
   for candidate in "$workspace_root/$slug" "$workspace_root/${slug#*/}"; do  # <owner>/<repo> or <repo>
     if [ -e "$candidate/.git" ]; then echo "$candidate"; return; fi  # a worktree has a .git file

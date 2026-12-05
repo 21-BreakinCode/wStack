@@ -6,6 +6,6 @@ set -euo pipefail
 # The caller defines fail <message>, which exits.
 find_page_cli() {
   page_cli="${WSTACK_PAGE_CLI:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/page/page.mjs}"
-  command -v node >/dev/null 2>&1 || fail "node not found: install Node.js 20 or later"
+  command -v node >/dev/null 2>&1 || fail "node not found: install Node.js 20 or later"  # handled: fail names the missing tool and exits
   [ -f "$page_cli" ] || fail "page CLI not found: $page_cli"
 }

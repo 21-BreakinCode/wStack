@@ -32,7 +32,7 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 state_dir="$(python3 "$script_dir/stack/stack_state.py" state-dir "$stack_id")"
 [ -f "$state_dir/plan.json" ] || fail "no plan.json for stack $stack_id"
 jq -e --arg tree "$tree" '[(.services // {})[].chosen_tree, .env_repo.chosen_tree] | any(. == $tree)' \
-  "$state_dir/plan.json" >/dev/null 2>&1 || fail "$tree is not a chosen tree in the plan of stack $stack_id"
+  "$state_dir/plan.json" >/dev/null 2>&1 || fail "$tree is not a chosen tree in the plan of stack $stack_id" # handled: fail names the tree and the stack
 
 scope=commit
 if [ -n "$task_id" ] || [ -n "$task_dir" ]; then

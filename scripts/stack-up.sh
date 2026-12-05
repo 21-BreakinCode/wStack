@@ -50,9 +50,9 @@ read_compose_env() {
   local line
   compose_env=()
   secret_env_names=()
-  [ -f "$compose_dir/env" ] || return 0
+  [ -f "$compose_dir/env" ] || return 0 # expected: a stack without a compose env has none to read
   while IFS= read -r line; do compose_env+=("$line"); done < "$compose_dir/env"
-  [ -f "$compose_dir/secret-env-names" ] || return 0 # a stack started before ruling R119
+  [ -f "$compose_dir/secret-env-names" ] || return 0 # expected: a stack started before ruling R119 has no secret names
   while IFS= read -r line; do secret_env_names+=("$line"); done < "$compose_dir/secret-env-names"
 }
 # compose/infra.json first, then each compose/<app>.json
@@ -82,9 +82,9 @@ remove_stack() {
   local failed=0
   collect_compose_files
   compose ${compose_files[@]+"${compose_files[@]}"} down -v --remove-orphans >/dev/null 2>&1 \
-    || { echo "stack-up: docker error: compose down"; failed=1; }
-  docker rm -f "$holder" >/dev/null 2>&1 || { echo "stack-up: docker error: holder remove"; failed=1; }
-  if ! docker volume rm "$volume" >/dev/null 2>&1 && docker volume inspect "$volume" >/dev/null 2>&1; then
+    || { echo "stack-up: docker error: compose down"; failed=1; } # handled: names the step and returns 1
+  docker rm -f "$holder" >/dev/null 2>&1 || { echo "stack-up: docker error: holder remove"; failed=1; } # handled: names the step and returns 1
+  if ! docker volume rm "$volume" >/dev/null 2>&1 && docker volume inspect "$volume" >/dev/null 2>&1; then # handled: a volume that stays names the step and returns 1
     echo "stack-up: docker error: volume remove"
     failed=1
   fi
@@ -134,7 +134,7 @@ case "$status" in
   1) printf '%s\n' "$missing_trees"; exit 3 ;;
   *) exit 2 ;;
 esac
-docker info >/dev/null 2>&1 || { echo "stack-up: Docker is not running"; exit 1; }
+docker info >/dev/null 2>&1 || { echo "stack-up: Docker is not running"; exit 1; } # handled: names Docker and exits 1
 python3 "$up_py" check "$stack_id" || exit $?
 echo "stack-up: hard checks passed"
 python3 "$up_py" files "$stack_id" || exit $?
@@ -155,11 +155,11 @@ recorder_uid="$(docker run --rm --network none --entrypoint id "$recorder_image"
 [[ "$recorder_uid" =~ ^[0-9]+$ ]] || docker_error "recorder user"
 docker run --rm --label "wstack.stack=$stack_id" --network none -v "$volume:/render" "$tools_image" \
   sh -c 'mkdir -p /render/recorder /render/taps && chown "$1" /render/recorder' sh "$recorder_uid" >/dev/null 2>&1 \
-  || docker_error "render folders"
+  || docker_error "render folders" # handled: docker_error names the step; stderr stays hidden because it can quote a value
 
 remove_on_exit=no
 on_exit() {
-  [ "$remove_on_exit" = yes ] || return 0
+  [ "$remove_on_exit" = yes ] || return 0 # expected: nothing to remove
   remove_on_exit=no
   if remove_stack; then
     echo "stack-up: removed the stack, the holder container, and the render volume"
@@ -172,7 +172,7 @@ trap on_exit EXIT
 trap 'exit 130' INT TERM
 remove_on_exit=yes
 
-compose "${infra[@]}" up -d --wait >/dev/null 2>&1 || docker_error "infra up"
+compose "${infra[@]}" up -d --wait >/dev/null 2>&1 || docker_error "infra up" # handled: docker_error names the step; stderr stays hidden because it can quote a value
 echo "stack-up: infra up"
 resolver_id="$(compose "${infra[@]}" ps -q resolver 2>/dev/null)" || docker_error "resolver ip" # expected: stderr dropped on purpose (it can quote a value), the handler names the step
 resolver_ip="$(docker inspect -f "{{(index .NetworkSettings.Networks \"$network\").IPAddress}}" "$resolver_id" \
@@ -202,7 +202,7 @@ python3 "$up_py" lint "$stack_id" || true # expected: a warning only: it never c
 tools_id="$(compose "${infra[@]}" ps -q tools 2>/dev/null)" || docker_error "tap" # expected: stderr dropped on purpose (it can quote a value), the handler names the step
 # Task 22 adds stack_tap.py. One tap reads every topic of the local project.
 docker exec -d "$tools_id" python3 /scripts/stack_tap.py --emulator "$pubsub_host" --project "$local_project" \
-  --out /render/taps/messages.jsonl --interval 5 >/dev/null 2>&1 || docker_error "tap"
+  --out /render/taps/messages.jsonl --interval 5 >/dev/null 2>&1 || docker_error "tap" # handled: docker_error names the step; stderr stays hidden because it can quote a value
 echo "stack-up: tap started"
 ps_json="$(compose "${compose_files[@]}" ps --format json 2>/dev/null)" || docker_error "ports" # expected: stderr dropped on purpose (it can quote a value), the handler names the step
 printf '%s\n' "$ps_json" | python3 "$up_py" ports "$stack_id"

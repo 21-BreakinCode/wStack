@@ -103,7 +103,7 @@ def main(argv=None):
     for source in arguments.sources:
         try:
             archive_one(vault, source)
-        except (ValueError, OSError, OrgUnresolved, ObsidianCliError) as failure:
+        except (ValueError, OSError, OrgUnresolved, ObsidianCliError) as failure:  # handled: prints the failure and the exit code is 1
             print(f"{source}: failed: {failure}")
             failures += 1
     return 1 if failures else 0

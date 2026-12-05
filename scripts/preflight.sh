@@ -26,7 +26,7 @@ missing() { echo "MISSING $1: $2"; failed=1; }
 # check <tool> <version command> <min version or empty> <install command>
 check() {
   local tool="$1" version_command="$2" min="$3" install="$4" found version_output version_ran=1
-  command -v "$tool" >/dev/null 2>&1 || { missing "$tool" "$install"; return; }
+  command -v "$tool" >/dev/null 2>&1 || { missing "$tool" "$install"; return; }  # handled: missing reports the tool
   version_output="$(eval "$version_command" 2>&1)" || version_ran=0
   found="$(printf '%s\n' "$version_output" | first_version)"
   # a printed version wins; a nonzero exit with no version means a broken binary
@@ -52,7 +52,7 @@ check_playwright_cli() { check playwright-cli 'playwright-cli --version' '' 'npm
 
 check_yq() {
   local yq_version
-  command -v yq >/dev/null 2>&1 || { missing yq 'brew install yq'; return; }
+  command -v yq >/dev/null 2>&1 || { missing yq 'brew install yq'; return; }  # handled: missing reports yq
   yq_version="$(yq --version 2>&1 || true)"  # expected: the case below reports a bad yq
   case "$yq_version" in
     # yq before 4.30.3 prints "version 4.x" with no "v". 4.30.8 is the oldest yq the full test suite passed on.
@@ -73,7 +73,7 @@ check_base() {
 
 check_video() {
   check ffmpeg 'ffmpeg -version' '' 'brew install ffmpeg'
-  command -v ffmpeg >/dev/null 2>&1 || return 0
+  command -v ffmpeg >/dev/null 2>&1 || return 0  # expected: check above already reported ffmpeg as MISSING
   local encoders encoder
   encoders="$(ffmpeg -encoders 2>/dev/null || true)"  # expected: no encoder list is reported as MISSING below
   for encoder in libx264 libx265; do
@@ -104,7 +104,7 @@ check_r2() {
   if [ -z "$node_found" ] || ! node_accepted_by_cf "$node_found"; then
     echo "OLD node ${node_found:-unknown} (need $CF_NODE_RANGE): mise use -g node@26"; failed=1
   fi
-  if command -v cf >/dev/null 2>&1; then
+  if command -v cf >/dev/null 2>&1; then  # expected: probe: no cf means the cf block is skipped
     # S4: logged-out `cf auth whoami` exits 0 and prints {"authenticated": false, ...}
     local whoami_json authenticated
     whoami_json="$(cf auth whoami 2>/dev/null || true)"  # expected: a failed whoami is reported as MISSING cf auth

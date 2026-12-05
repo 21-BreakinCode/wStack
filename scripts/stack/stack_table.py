@@ -343,7 +343,7 @@ def main(argv: list) -> int:
         return 2
     try:
         text = table_text(argv[1], static)
-    except (BadCall, ValueError) as error:
+    except (BadCall, ValueError) as error:  # handled: prints the error and returns 2
         print(f"stack-table: {error}", file=sys.stderr)
         return 2
     digest = _text_sha(text)

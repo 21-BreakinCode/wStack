@@ -73,7 +73,7 @@ def tree_id(tree_path: str) -> str:
 def _tree_id_or_none(tree_path):
     try:
         return tree_id(tree_path) if tree_path else None
-    except (RuntimeError, OSError):
+    except (RuntimeError, OSError):  # expected: a tree that git cannot read has no tree id
         return None
 
 

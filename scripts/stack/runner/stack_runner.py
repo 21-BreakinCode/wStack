@@ -93,7 +93,7 @@ def run(feature_dirs: list, stack_services: set, out_path: str, only_scenario=No
             spec = importlib.util.spec_from_file_location("wstack_feature_%d" % file_index, path)
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
-        except (Exception, SystemExit) as error:  # a feature file may fail to import for any reason
+        except (Exception, SystemExit) as error:  # handled: a feature file may fail to import for any reason; import_error becomes an error result
             import_error = error
         for scenario in scenarios:
             row = {
@@ -117,7 +117,7 @@ def run(feature_dirs: list, stack_services: set, out_path: str, only_scenario=No
                     getattr(module, scenario["name"])()
                 except AssertionError as error:  # expected: a failed assertion is the fail result
                     row["result"], failure = "fail", error
-                except (Exception, SystemExit) as error:  # any other exception is an error result
+                except (Exception, SystemExit) as error:  # handled: any other exception is an error result
                     row["result"], failure = "error", error
                 row["duration_s"] = round(time.monotonic() - begin, 1)
                 row["injected"] = bool(stack.injected)

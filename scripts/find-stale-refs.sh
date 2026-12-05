@@ -49,6 +49,6 @@ while IFS= read -r old_form; do
 done <"$old_forms_file"
 
 sorted_hits="$(sort -u "$hits_file")"
-[ -n "$sorted_hits" ] || exit 0
+[ -n "$sorted_hits" ] || exit 0  # expected: no hits is a clean result
 printf '%s\n' "$sorted_hits"
 exit 1

@@ -92,7 +92,7 @@ for dive in read_deep_dives(sys.argv[2], (json.load(sys.stdin) or {}).get("diagr
   restore)
     [ $# -eq 1 ] || usage
     list="$1"
-    [ -f "$list" ] || exit 0
+    [ -f "$list" ] || exit 0  # expected: no list means no diagrams to do
     while IFS="$tab" read -r installed backup; do
       [ -z "$backup" ] || [ -f "$backup" ] || { echo "contract-diagram: backup missing: $backup" >&2; exit 1; }
     done <"$list"

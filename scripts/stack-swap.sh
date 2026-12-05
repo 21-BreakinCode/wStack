@@ -31,14 +31,14 @@ case "$status" in
   *) echo "stack-swap: plan failed: exit $status"; exit 1 ;;
 esac
 
-docker info >/dev/null 2>&1 || { echo "stack-swap: Docker is not running"; exit 1; }
+docker info >/dev/null 2>&1 || { echo "stack-swap: Docker is not running"; exit 1; } # handled: names Docker and exits 1
 # docker run would create a missing volume as a new empty one
-docker volume inspect "$volume" >/dev/null 2>&1 || bad_call "no volume $volume: run stack-render.sh $stack_id first"
+docker volume inspect "$volume" >/dev/null 2>&1 || bad_call "no volume $volume: run stack-render.sh $stack_id first" # handled: bad_call names the problem
 tools_dockerfile="$stack_dir/images/tools.Dockerfile"
 tools_image="$(name_of tools_image)"
-docker image inspect "$tools_image" >/dev/null 2>&1 \
-  || docker build -q -t "$tools_image" -f "$tools_dockerfile" "$stack_dir/images" >/dev/null 2>&1 \
-  || { echo "stack-swap: cannot build image $tools_image"; exit 1; }
+docker image inspect "$tools_image" >/dev/null 2>&1 || # expected: no image yet means build it
+  docker build -q -t "$tools_image" -f "$tools_dockerfile" "$stack_dir/images" >/dev/null 2>&1 || # handled: the next line names the image
+  { echo "stack-swap: cannot build image $tools_image"; exit 1; }
 
 # stderr is dropped: a tool message can quote a rendered value. stdout holds only the lines of stack_swap.py.
 # The state folder is mounted, not swaps.json alone: Docker Desktop can serve an old copy of a single-file mount

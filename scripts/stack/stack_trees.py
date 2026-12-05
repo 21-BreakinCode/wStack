@@ -21,7 +21,7 @@ def _git(path: str, *args: str) -> str:
 def _default_branch(path: str):
     try:
         ref = _git(path, "symbolic-ref", "--short", "refs/remotes/origin/HEAD").strip()
-    except subprocess.CalledProcessError:
+    except subprocess.CalledProcessError:  # expected: no origin/HEAD is normal
         return None
     return ref[len("origin/"):] if ref.startswith("origin/") else ref
 
@@ -32,7 +32,7 @@ def _ahead_behind(path: str, default_branch, branch):
     try:
         counts = _git(path, "rev-list", "--left-right", "--count",
                       f"origin/{default_branch}...HEAD").split()
-    except subprocess.CalledProcessError:
+    except subprocess.CalledProcessError:  # expected: no origin branch means no ahead or behind counts
         return None, None
     behind, ahead = int(counts[0]), int(counts[1])
     return ahead, behind
@@ -72,7 +72,7 @@ def main(argv: list) -> int:
         return 2
     try:
         trees = list_trees(argv[0])
-    except (subprocess.CalledProcessError, OSError) as error:
+    except (subprocess.CalledProcessError, OSError) as error:  # handled: prints the reason and returns 2
         detail = getattr(error, "stderr", None) or str(error)
         print(f"stack_trees: not a git repository or git failed: {argv[0]}: {detail.strip()}",
               file=sys.stderr)

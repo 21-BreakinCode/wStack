@@ -63,14 +63,14 @@ def runtime_stub_response(path: str, runtime_file: str) -> tuple[int, bytes, str
             stubs = json.load(handle)
     except FileNotFoundError:  # expected: no stub file means no runtime stub
         return None
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError) as error:  # handled: logs a warning and returns no stub
         logger.warning("wstack: runtime stub file %s is unreadable, so no runtime stub: %s", runtime_file, error)
         return None
     entry = stubs.get(f"{parts[1]}/{parts[2]}") if isinstance(stubs, dict) else None
     try:
         status, content_type = entry["status"], entry["content_type"]
         body = base64.b64decode(entry["body_b64"], validate=True)
-    except (TypeError, KeyError, binascii.Error):
+    except (TypeError, KeyError, binascii.Error):  # expected: no entry or a bad entry means no runtime stub
         return None
     is_status = isinstance(status, int) and not isinstance(status, bool) and 200 <= status <= 599
     return (status, body, content_type) if is_status and isinstance(content_type, str) else None
@@ -113,7 +113,7 @@ def take_fault(fault_file: str, edge_port: int) -> dict | None:
             control = json.load(handle)
     except FileNotFoundError:  # expected: no fault file means no fault
         return None
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError) as error:  # handled: logs a warning and returns no fault
         logger.warning("wstack: fault file %s is unreadable, so no fault: %s", fault_file, error)
         return None
     fault, new_control = next_fault(control, edge_port)

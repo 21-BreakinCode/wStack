@@ -122,7 +122,7 @@ def _file_keys(content, fallback_key: str, key_entry) -> dict:
 def _decode_secret_value(encoded) -> str:
     try:
         return base64.b64decode(str(encoded), validate=True).decode("utf-8")
-    except (binascii.Error, UnicodeDecodeError):
+    except (binascii.Error, UnicodeDecodeError):  # expected: a value that is not base64 is kept as it is
         return str(encoded)
 
 

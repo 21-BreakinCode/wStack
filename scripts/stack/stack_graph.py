@@ -61,7 +61,7 @@ def main(argv: list) -> int:
     try:
         with open(argv[2]) as contracts_file:
             contracts = json.load(contracts_file)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError) as error:  # handled: prints the error and returns 2
         print("stack_graph.py: cannot read %s: %s" % (argv[2], error), file=sys.stderr)
         return 2
     if not isinstance(contracts, dict):

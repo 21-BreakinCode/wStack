@@ -81,7 +81,7 @@ case "$status" in 0) ;; 1) rebuild "$lines" ;; *) exit 2 ;; esac
 status=0
 lines="$(python3 "$report_py" stale "$stack_id")" || status=$?
 case "$status" in 0) ;; 1) printf '%s\n' "$lines"; exit 5 ;; *) exit 2 ;; esac
-docker info >/dev/null 2>&1 || { echo "stack-run: Docker is not running"; exit 1; }
+docker info >/dev/null 2>&1 || { echo "stack-run: Docker is not running"; exit 1; } # handled: names Docker and exits 1
 source "$script_dir/lib/stack-evidence.sh"
 evidence_init "$stack_id"
 
@@ -94,7 +94,7 @@ work_dir="$(cd "$(mktemp -d)" && pwd -P)"
 # job and keeps its redacted log in job-logs/ until the bundle exists. The runner gets no Docker access.
 jobs_dir="$work_dir/jobs" job_log_dir="$work_dir/job-logs" jobs_pid=""
 stop_jobs() {
-  [ -n "$jobs_pid" ] || return 0
+  [ -n "$jobs_pid" ] || return 0 # expected: no jobs process was started
   kill "$jobs_pid" 2>/dev/null || true # expected: the jobs process may be gone
   wait "$jobs_pid" 2>/dev/null || true # expected: the jobs process may be gone
   jobs_pid=""
@@ -103,7 +103,7 @@ is_clean=no is_pass=no is_full_run=yes
 [ -z "$feature$scenario" ] || is_full_run=no
 # Ruling R159: a full run that does not pass removes the old stamp, because the feature files sit outside the tree id.
 remove_stamp() {
-  [ "$is_full_run" = yes ] && [ "$is_pass" = no ] && [ -e "$state_dir/stamp.json" ] || return 0
+  [ "$is_full_run" = yes ] && [ "$is_pass" = no ] && [ -e "$state_dir/stamp.json" ] || return 0 # expected: a passing, partial, or stampless run keeps the stamp
   rm -f "$state_dir/stamp.json"
   echo "stamp removed: the last full run did not pass"
 }
@@ -113,10 +113,10 @@ trap 'docker rm -f "$runner_name" >/dev/null 2>&1 || true; stop_jobs; rm -rf "$w
 trap 'exit 130' INT TERM
 # Ruling R157: no fault, call line, tap line, or stack.stub entry of an earlier run carries over. Each file keeps its owner.
 docker run --rm --label "wstack.stack=$stack_id" --network none -v "$volume:/render" "$tools_image" sh -c \
-  'for f in /render/recorder/calls.jsonl /render/taps/messages.jsonl; do [ ! -e "$f" ] || : > "$f"; done
+  'for f in /render/recorder/calls.jsonl /render/taps/messages.jsonl; do [ ! -e "$f" ] || : > "$f"; done # expected: no file means nothing to empty
   [ ! -e /render/recorder/fault.json ] || echo "{}" > /render/recorder/fault.json
   rm -f /render/stubs/runtime.json' >/dev/null 2>&1 \
-  || { echo "stack-run: the recorder files of the last run could not be emptied"; exit 1; }
+  || { echo "stack-run: the recorder files of the last run could not be emptied"; exit 1; } # handled: names the problem and exits 1
 args_text="$(python3 "$report_py" runner "$stack_id" "$bundle_dir" "$run_id" "$runner_name" "$feature" "$scenario" \
   "$jobs_dir")" || exit 2
 runner_args=()

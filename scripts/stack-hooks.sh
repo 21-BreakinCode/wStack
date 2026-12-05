@@ -46,7 +46,7 @@ try:
     entry = json.load(open(hooks_json, encoding="utf-8")).get(common_dir) or {}
     with open(hook_file, "rb") as handle:
         is_recorded = entry.get("file") == hook_file and entry.get("sha256") == hashlib.sha256(handle.read()).hexdigest()
-except (OSError, ValueError, AttributeError):
+except (OSError, ValueError, AttributeError): # expected: no record or a bad record means not recorded
     is_recorded = False
 sys.exit(0 if is_recorded else 1)
 ' "$1" "$2" "$stacks_root/hooks.json"
@@ -138,7 +138,7 @@ install_hooks() {
     install_dirs+=("$common_dir")
     decisions+=("$decision")
   done
-  [ "${#install_dirs[@]}" -gt 0 ] || return 0
+  [ "${#install_dirs[@]}" -gt 0 ] || return 0 # expected: no install dirs means nothing to record
   local record_args=() index=0 action target
   for common_dir in "${install_dirs[@]}"; do
     action="${decisions[$index]%% *}"

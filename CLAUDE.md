@@ -9,7 +9,7 @@ This rule wins over every other rule in this file. An error in the wStack flow i
 - A script that finds a problem exits non-zero. Its message names the broken part and the fix. It never skips the problem in silence.
 - A skill or agent that gets a non-zero exit tells the user the stderr text in its reply. Inside a task, it also writes the text in `run-log.md`.
 - A hook that must not block the session (fail open) appends the error to `~/.wstack/errors.log`. The band shows the count until the user clears the file.
-- `2>/dev/null`, `|| true`, and a broad `except` are allowed only for an expected outcome, such as a probe that can find nothing. A one-line comment on the same line says why.
+- `2>/dev/null`, `>/dev/null 2>&1`, `|| true`, `|| exit 0`, and `except` need a same-line comment. `# expected: <why>` marks a normal outcome, such as a probe that can find nothing. `# handled: <how>` marks an error that is re-raised, printed, or turned into a named exit. `# fail open: <why>` marks a hook that logs the error to `~/.wstack/errors.log`. `tests/test_error_sites.sh` fails on any site without one.
 - To turn an error into a GitHub issue for the owner, follow `docs/runbook-errors.md`. It scrubs company names first, because the repository is public, and it asks the user before it posts.
 
 ## Before every commit

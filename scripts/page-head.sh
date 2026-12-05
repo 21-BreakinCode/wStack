@@ -259,7 +259,7 @@ retro_panel() {
   # One line per proposal: "P<n> <title>". A " | " in a title would split the option label.
   proposals="$(sed -n 's/^### \(P[0-9][0-9]*\) /\1 /p' "$retro_file" | sed 's/ | / - /g')"
   count="$(grep -c . <<<"$proposals" || true)"  # expected: no proposal is zero
-  [ "$count" -gt 0 ] || return 0
+  [ "$count" -gt 0 ] || return 0  # expected: nothing to report when the count is 0
   echo "## Apply proposals"
   if [ "$count" -eq 1 ]; then
     printf '\n```ask\nApply %s?\n* Apply | make the change of this proposal\n- Skip | leave it for a later retro\n```\n' "${proposals%% *}"

@@ -108,7 +108,7 @@ def main(argv):
         lines = [f"- continued at {now()} by {values[2]}", f"- job: {job}"]
     try:
         write_block(note, lines)
-    except (ValueError, OSError) as failure:
+    except (ValueError, OSError) as failure:  # handled: prints the failure to stderr and returns 1
         print(f"pause_link.py: {failure}", file=sys.stderr)
         return 1
     return 0

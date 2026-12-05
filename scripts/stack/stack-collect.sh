@@ -35,8 +35,8 @@ step_args=(-v "$bundle_dir:/bundle")
 # Ruling R90: only the test mode can switch the redact step off, so a test can prove that the scan catches a leak.
 if [ "${WSTACK_TEST:-}" = 1 ] && [ "${WSTACK_TEST_SKIP_REDACT:-}" = 1 ]; then step_args+=(-e WSTACK_SKIP_REDACT=1); fi
 
-evidence_compose stop recorder >/dev/null 2>&1 || step_failed "recorder stop"
-evidence_compose start recorder >/dev/null 2>&1 || step_failed "recorder start"
+evidence_compose stop recorder >/dev/null 2>&1 || step_failed "recorder stop" # handled: step_failed names the step
+evidence_compose start recorder >/dev/null 2>&1 || step_failed "recorder start" # handled: step_failed names the step
 # Docker gives a restarted container new host ports, so ports.json is written again.
 ps_json="$(evidence_compose ps --format json 2>/dev/null)" || step_failed "recorder ports" # expected: stderr dropped on purpose (it can quote a value), the handler names the step
 printf '%s\n' "$ps_json" | python3 "$script_dir/stack_up.py" ports "$stack_id" >/dev/null || step_failed "ports.json"

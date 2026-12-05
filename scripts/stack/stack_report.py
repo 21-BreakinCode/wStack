@@ -283,7 +283,7 @@ def _template_literals(path: str) -> list:
     try:
         with open(path, encoding="utf-8") as handle:
             raw_lines = handle.read().split("\n")
-    except (FileNotFoundError, UnicodeDecodeError):
+    except (FileNotFoundError, UnicodeDecodeError):  # expected: a missing or non-text template has no literals
         return []
     lines = [TEMPLATE_ACTION.sub("", line).strip() for line in raw_lines]
     vault_paths = [found for line in raw_lines for found in VAULT_PATH_ARG.findall(line)]
@@ -361,7 +361,7 @@ def stamp(stack_id: str, results_path: str) -> int:
     built = load_json(state_dir(stack_id) / "built.json", {})
     try:
         write_stamp(stack_id, plan, scopes, built if isinstance(built, dict) else {})
-    except (ValueError, RuntimeError) as error:
+    except (ValueError, RuntimeError) as error:  # handled: prints the reason and returns 1
         print(f"stack-run: no pass stamp: {error}")
         return 1
     repos = load_json(state_dir(stack_id) / "stamp.json", {}).get("repos") or {}
@@ -388,7 +388,7 @@ def main(argv: list) -> int:
         return 2
     try:
         return command()
-    except (BadCall, ValueError, OSError) as error:  # a yq error in a slice is a ValueError
+    except (BadCall, ValueError, OSError) as error:  # handled: prints the error and returns 2; a yq error in a slice is a ValueError
         print(f"stack-run: {error}", file=sys.stderr)
         return 2
 

@@ -19,10 +19,10 @@ plugin_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$plugin_root/scripts/lib/contract-refs-read.sh"
 
 fail() { echo "contract-refs.sh: $1" >&2; exit 2; }
-command -v jq >/dev/null 2>&1 || fail "jq is required but not installed"
-command -v yq >/dev/null 2>&1 || fail "yq is required but not installed"
+command -v jq >/dev/null 2>&1 || fail "jq is required but not installed"  # handled: fail names the tool
+command -v yq >/dev/null 2>&1 || fail "yq is required but not installed"  # handled: fail names the tool
 [ -f "$contract_file" ] || fail "no contract file: $contract_file"
-git -C "$repo_dir" rev-parse --git-dir >/dev/null 2>&1 || fail "not a git repository: $repo_dir"
+git -C "$repo_dir" rev-parse --git-dir >/dev/null 2>&1 || fail "not a git repository: $repo_dir"  # handled: fail names the folder
 
 contract_json="$(yq -o=json '.' "$contract_file")" || fail "contract is not valid YAML: $contract_file"
 

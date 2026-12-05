@@ -243,7 +243,7 @@ def tree_state(path: str) -> dict:
     try:
         return {"path": path, "branch": _git(path, "branch", "--show-current") or None,
                 "sha": _git(path, "rev-parse", "HEAD"), "dirty": bool(_git(path, "status", "--porcelain"))}
-    except (subprocess.CalledProcessError, OSError):
+    except (subprocess.CalledProcessError, OSError):  # expected: a tree that git cannot read gets nulls, so the bundle goes on
         return {"path": path, "branch": None, "sha": None, "dirty": None}
 
 
