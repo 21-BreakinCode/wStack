@@ -67,7 +67,7 @@ if [ "$tool_name" = "AskUserQuestion" ]; then
     bash "$scripts_dir/wstack-mode.sh" status 2>/dev/null || true)"
   if grep -qx "enforce: on" <<<"$mode_status"; then
     task_id="$(sed -n 's/^task: //p' <<<"$mode_status")"
-    emit_json deny "wStack sleep mode is on for task $task_id: do not ask the user. Pick the option by \"sleep\" in skills/start-task/references/decisions.md, and append a row to sleep-decisions.md. If the step needs the user's own yes, append a stop item and set status to waiting-user."
+    emit_json deny "wStack sleep mode is on for task $task_id: do not ask the user. Pick the option by \"sleep\" in skills/start-task/references/decisions.md, and append a row to sleep-decisions.md. If the step needs the user's own yes, append a stop item and set status to waiting-user. If you are at the keyboard, /wstack-set decision interact lifts this for the project."
   fi
   exit 0
 fi

@@ -15,27 +15,28 @@ from pathlib import Path
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 STATUS_TIMEOUT_S = 10
-LINES_TO_CHECK = 3
 # The statuses where the pipeline runs on its own. Every other status (the spec approval, a stop, the ship ask,
 # the deliver approval, the audit of in-review) waits for the user, so the stop goes through.
 RUNNING_STATUSES = {"drafting", "executing", "verifying"}
 FENCED_BLOCK = re.compile(r"```.*?(```|$)", re.DOTALL)
-TRAILING_DECORATION = "*_)]}\"'`」』 \t"
+TRAILING_DECORATION = "*_)]}\"'`」』）】 \t"
 OFFER_EN = re.compile(
     r"\b(shall i|should i|want me to|would you like|do you want|let me know|say the word|ok to proceed|can i proceed)\b",
     re.IGNORECASE,
 )
-OFFER_ZH = re.compile(r"要不要|要我|需要我|是否要|好嗎|可以嗎|請確認|請告訴我")
+# 要我 and 需要我 count only at the start of a clause and not before 們, so 主要我 and 不需要我們 stay reports.
+OFFER_ZH = re.compile(r"要不要|(?:^|[，,。；;：:\s])(?:需要我|要我)(?!們)|是否要|好嗎|可以嗎|請確認|請告訴我")
 
 
 def ends_with_ask(message: str) -> bool:
     prose = FENCED_BLOCK.sub("", message)
-    last_lines = [line.strip() for line in prose.splitlines() if line.strip()][-LINES_TO_CHECK:]
-    if not last_lines:
+    lines = [line.strip() for line in prose.splitlines() if line.strip()]
+    if not lines or lines[-1].startswith("#"):  # a heading closes a section, it does not ask
         return False
-    if last_lines[-1].rstrip(TRAILING_DECORATION).endswith(("?", "？")):
+    last_line = lines[-1]
+    if last_line.rstrip(TRAILING_DECORATION).endswith(("?", "？")):
         return True
-    return any(OFFER_EN.search(line) or OFFER_ZH.search(line) for line in last_lines)
+    return bool(OFFER_EN.search(last_line) or OFFER_ZH.search(last_line))
 
 
 def task_status(vault: str, tasks_dir: str, task_id: str) -> str:

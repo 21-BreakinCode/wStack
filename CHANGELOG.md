@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.23.1 - 2026-12-05
+
+- **fix:** The sleep Stop hook reads only the last line of a reply. It no longer treats a heading, a quoted "let me know" above the last line, `主要我`, or `需要我們` as a question. It now finds a question inside full-width brackets, such as `（要繼續嗎？）`.
+- **fix:** The sleep deny of `AskUserQuestion` names the way to lift it: `/wstack-set decision interact`.
+
 ## 0.23.0 - 2026-12-05
 
 - **feat:** Hooks enforce sleep and away mode in a task session. The guard denies `AskUserQuestion`, and a new Stop hook (`scripts/sleep_stop.py`) blocks a reply that ends with a question or an offer. It blocks only while the task runs on its own (`drafting`, `executing`, `verifying`). Every place where the task waits for you stays a stop. A session with no open task is never blocked.

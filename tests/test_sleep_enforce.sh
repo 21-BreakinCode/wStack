@@ -35,6 +35,7 @@ ask_reason() {
 
 assert "AskUserQuestion in a sleep task session is denied" '[ "$(ask_decision s-task)" = deny ]'
 assert "the deny reason names sleep-decisions.md and the task" '[[ "$(ask_reason s-task)" == *sleep-decisions.md* && "$(ask_reason s-task)" == *2026-12-05-alpha* ]]'
+assert "the deny reason names the way to lift it" '[[ "$(ask_reason s-task)" == *"/wstack-set decision interact"* ]]'
 assert "AskUserQuestion in another session passes" '[ "$(ask_decision s-other)" = pass ]'
 touch "$HOME/.wstack/guard-off"
 assert "AskUserQuestion with the kill switch passes" '[ "$(ask_decision s-task)" = pass ]'
@@ -59,6 +60,12 @@ assert "ends_with_ask: a Chinese question word" '[ "$(asks "這樣可以嗎")" =
 assert "ends_with_ask: a report is not a question" '[ "$(asks "Done. Tests pass.")" = no ]'
 assert "ends_with_ask: an early question with 4 result lines after it" \
   '[ "$(asks "$(printf "Why did it fail?\nThe lock was busy.\nI waited.\nThe retry passed.\nThe suite is green.")")" = no ]'
+assert "ends_with_ask: 需要我們 is a report" '[ "$(asks "這次不需要我們改 API。")" = no ]'
+assert "ends_with_ask: 主要我 is a report" '[ "$(asks "主要我改了 guard.sh。")" = no ]'
+assert "ends_with_ask: an offer phrase above the last line" '[ "$(asks "$(printf "The old text said let me know.\nAll tests pass.")")" = no ]'
+assert "ends_with_ask: a heading that ends with ?" '[ "$(asks "$(printf "Fixed it.\n## What changed?")")" = no ]'
+assert "ends_with_ask: a question in full-width brackets" '[ "$(asks "完成（要繼續嗎？）")" = yes ]'
+assert "ends_with_ask: 要我 at the start of a clause" '[ "$(asks "測試都過了，要我直接合併")" = yes ]'
 assert "ends_with_ask: a question inside a closing code block" '[ "$(asks "$(printf "Ran it:\n\`\`\`\nok?\n\`\`\`")")" = no ]'
 
 stop_output() {  # <session id> [<stop_hook_active>] [<message>]: what the Stop hook prints
