@@ -14,7 +14,7 @@
 #          (a task approved before the lock) or a missing spec.md prints a warning and is not a failure.
 #        review-check.sh lock <task_dir>
 #          Sets plan_sha in spec.md: the sha256 of the non-blank, non-comment lines under "## Verification plan".
-#          Confirmation runs it when it sets approved_at, so the gate grades against the plan the user approved.
+#          Confirmation runs it at the spec approval, before it sets approved_at, so the gate grades against the plan the user approved.
 #          Exit 1: the section is empty. Nothing is set.
 # Exit codes: 0 ok, 1 a check failed (each failure is on stderr), 2 bad call.
 set -euo pipefail
