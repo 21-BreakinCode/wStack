@@ -8,7 +8,7 @@ This rule covers a question that has options, a question about an unclear spec, 
 
 ## sleep
 
-Do not ask. Answer the question yourself:
+Do not ask. Hooks enforce this in a task session: the guard denies `AskUserQuestion`, and the Stop hook blocks a reply that ends with a question, except at the stops above. Answer the question yourself:
 
 1. Pick the option that the spec, the contract brief, and the code already favor. If none favors one, pick the option that keeps the work local and easy to undo.
 2. Append one row to `$task_dir/sleep-decisions.md`. If the file is missing, write the table head first:
