@@ -111,7 +111,11 @@ findings="$(printf '%s' "$contract_json" | jq -r '
               then empty else "E implements needs an adapter and a port: \($pair.where)" end)),
          node_count_warning("diagrams.architecture"; $components | length));
   . as $c
-  | ($c.planned // [] | if type == "array" then map(.id // empty) else [] end) as $planned_ids
+  # The entries of the map items of one section, or nothing when the section, its list, or an item has the wrong shape.
+  | def section_items($k): $c.sections | if type == "object" then .[$k] else null end
+      | if type == "object" then (.items // []) else [] end | if type == "array" then to_entries[] else empty end
+      | select(.value | type == "object");
+  ($c.planned // [] | if type == "array" then map(.id // empty) else [] end) as $planned_ids
   | (
     (if ($c.summary | type) == "string" and ($c.summary | length) > 0 then empty
      else "E missing or empty summary: summary" end),
@@ -121,10 +125,16 @@ findings="$(printf '%s' "$contract_json" | jq -r '
      else
        (section_keys[] | select(. as $k | $c.sections | has($k) | not) | "E missing section: sections.\(.)"),
        ($c.sections | keys[] | select(. as $k | section_keys + optional_keys | index($k) | not) | "E unknown section: sections.\(.)"),
-       (with_sources[] as $k | select($c.sections | has($k))
+       # Shape first: every later check reads only the sections, item lists, and items that have the right type.
+       ((section_keys + optional_keys)[] as $k | select($c.sections | has($k)) | $c.sections[$k] as $section
+         | if ($section | type) != "object" then "E section must be a map with an items list: sections.\($k)"
+           elif ($section | has("items")) and (($section.items | type) != "array") then "E items must be a list: sections.\($k).items"
+           else ($section.items // []) | to_entries[] | select(.value | type != "object") | "E item must be a map: \($k)[\(.key)]"
+           end),
+       (with_sources[] as $k | select($c.sections | has($k)) | select(($c.sections[$k] | type) == "object")
          | select(($c.sections[$k].sources | type) != "array")
          | "E missing sources: sections.\($k).sources"),
-       (($c.sections.risk.items // []) | if type == "array" then to_entries[] else empty end
+       (section_items("risk")
          | . as $e | $e.value as $item | "risk[\($e.key)]" as $where
          | (if ($item.paths | type) == "array" and ($item.paths | length) > 0 and all($item.paths[]; type == "string" and length > 0)
             then empty else "E risk item without paths: \($where)" end),
@@ -132,8 +142,7 @@ findings="$(printf '%s' "$contract_json" | jq -r '
             else "E bad risk level: \($where): \($item.level) (use low, medium, or high)" end),
            (if ($item.undo | type) == "string" and ($item.undo | length) > 0 then empty
             else "E risk item without undo: \($where)" end)),
-       ((section_keys + optional_keys)[] as $k | select($c.sections | has($k)) | select($k != "team_docs")
-         | ($c.sections[$k].items // []) | to_entries[]
+       ((section_keys + optional_keys)[] as $k | select($k != "team_docs") | section_items($k)
          | . as $e | $e.value as $item
          | "\($k)[\($e.key)]" as $where
          | (if ($item.text | type) == "string" and ($item.text | length) > 0 then empty

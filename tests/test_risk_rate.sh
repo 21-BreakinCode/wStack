@@ -46,6 +46,11 @@ assert "patch: its risk items replace the contract items" '[ "$(rate --patch "$p
 assert "patch: a patch without risk keeps the contract items" \
   '[ "$(printf "sections:\n  gotchas:\n    items: []\n" > "$work_dir/p2.yaml"; rate --patch "$work_dir/p2.yaml" "$contract" db/migrations/1.sql | head -1)" = "rating: high" ]'
 assert "patch: risk items make a plain contract rated" '[ "$(rate --patch "$patch" "$no_risk" docs/a.md | head -1)" = "rating: medium" ]'
+bad="$work_dir/bad.contract.yaml"
+printf 'sections:\n  risk:\n    items:\n      - x\n      - text: Auth.\n        paths: [app/auth.py]\n        level: medium\n        undo: revert\n' > "$bad"
+assert "shape: a string item is skipped, not a crash" '[ "$(rate "$bad" app/auth.py | head -1)" = "rating: medium" ]'
+printf 'sections:\n  risk:\n    items:\n      - text: Odd.\n        paths: db/**\n        level: 3\n        undo: x\n' > "$bad"
+assert "shape: odd paths and level do not crash" 'rate "$bad" db/a.sql >/dev/null'
 assert "Python 3.9 syntax" 'python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read(), feature_version=(3,9))" "$repo_root/scripts/risk_rate.py"'
 
 finish

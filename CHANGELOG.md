@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.24.1 - 2026-12-05
+
+- **fix:** `contract-validate.sh` names a badly shaped contract instead of a jq crash. Each of these is now an error that names the section: a section that is not a map, an `items` that is not a list, and an item that is not a map. This holds for every section, not only `risk`.
+- **fix:** `contract-refs.sh` no longer prints a jq error and exits 0 on a badly shaped section. It skips the refs of that section, and the validator names it.
+- **fix:** The contract renderer skips a badly shaped section, item list, item, or sources list, with one warning that names it. Before, it crashed with a Python traceback, or listed each letter of a `sources` string.
+- **fix:** `risk_rate.py` skips a risk item that is not a map, and `paths` that is not a list.
+
 ## 0.24.0 - 2026-12-05
 
 - **feat:** A service contract can hold a risk map: the optional section `sections.risk`. Each item names the paths where a change is hard to undo, with `paths`, `level`, and `undo`. The contract note and page show it as "Risk map".

@@ -36,11 +36,13 @@ def risk_items(contract_file: str, patch_file: str = "") -> list:
         patch_section = risk_section(patch_file)
         section = patch_section if patch_section is not None else section
     items = section.get("items") if isinstance(section, dict) else None
-    return items if isinstance(items, list) else []
+    # A badly shaped item is skipped: contract-validate.sh names it.
+    return [item for item in items if isinstance(item, dict)] if isinstance(items, list) else []
 
 
 def first_match(path: str, item: dict):  # shortcut: fnmatch lets * cross "/", so app/* also matches app/a/b.py
-    return next((glob for glob in item.get("paths") or [] if fnmatch.fnmatchcase(path, glob)), None)
+    globs = item.get("paths") if isinstance(item.get("paths"), list) else []
+    return next((glob for glob in globs if isinstance(glob, str) and fnmatch.fnmatchcase(path, glob)), None)
 
 
 def rate(items: list, paths: list) -> list:

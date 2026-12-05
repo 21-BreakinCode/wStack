@@ -84,6 +84,26 @@ assert "risk: an item without paths exits 1" '[ "$rc" = "1" ] && echo "$err" | g
 mutate risknoundo ".sections.risk = {\"items\": [$risk_item]} | .sections.risk.items[0].undo = \"\""; run_case "$work_dir/risknoundo.yaml"
 assert "risk: an item without an undo exits 1" '[ "$rc" = "1" ] && echo "$err" | grep -q "risk item without undo: risk\[0\]"'
 
+# A badly shaped section is a finding (exit 1) that names the section, never a crash (exit 2).
+for section in team_docs abilities interfaces depends_on consumers gotchas open_questions risk; do
+  for shape in '[]' '"x"' '3' '{"items": "x"}' '{"items": ["x"]}' '{"items": [{"text": "t", "refs": "a.py:1"}]}' '{"sources": "x", "items": []}'; do
+    case "$section:$shape" in
+      team_docs:'{"items": "x"}'|team_docs:'{"items": ["x"]}'|team_docs:'{"items": [{"text": "t", "refs": "a.py:1"}]}') continue ;;  # team_docs has no items
+      consumers:'{"sources": "x", "items": []}'|gotchas:'{"sources": "x", "items": []}'|open_questions:'{"sources": "x", "items": []}'|risk:'{"sources": "x", "items": []}') continue ;;  # no sources to check
+    esac
+    yq ".sections.$section = $shape" "$valid" > "$work_dir/shape.yaml"
+    run_case "$work_dir/shape.yaml"
+    assert "shape: sections.$section = $shape is a finding, not a crash" '[ "$rc" = "1" ] && echo "$err" | grep -q "$section" && ! echo "$err" | grep -q "cannot check"'
+  done
+done
+for field in '.paths = "db/**"' '.paths = [3]' '.level = 3' '.undo = ["x"]'; do
+  yq ".sections.risk = {\"items\": [$risk_item]} | .sections.risk.items[0]$field" "$valid" > "$work_dir/shape.yaml"
+  run_case "$work_dir/shape.yaml"
+  assert "shape: risk item $field is a finding, not a crash" '[ "$rc" = "1" ] && echo "$err" | grep -q "risk\[0\]" && ! echo "$err" | grep -q "cannot check"'
+done
+yq '.sections = []' "$valid" > "$work_dir/shape.yaml"; run_case "$work_dir/shape.yaml"
+assert "shape: sections as a list is a finding" '[ "$rc" = "1" ] && echo "$err" | grep -q "sections must be a map"'
+
 mutate nosources 'del(.sections.abilities.sources)'; run_case "$work_dir/nosources.yaml"
 assert "abilities without sources exits 1" '[ "$rc" = "1" ] && echo "$err" | grep -q abilities'
 

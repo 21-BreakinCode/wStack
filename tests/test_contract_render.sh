@@ -167,4 +167,15 @@ risk_note="$risk_vault/svc.md"; risk_page="$HOME/.wstack/pages/contracts/svc.htm
 assert "risk: the note shows a Risk map after Gotchas" '[ "$(grep -E "^## " "$risk_note" | head -2 | tr "\n" "|")" = "## Gotchas|## Risk map|" ]'
 assert "risk: the note item names the level, paths, and undo" 'grep -qF "level: high, paths: \`db/migrations/**\`, undo: write a down migration" "$risk_note"'
 assert "risk: the page shows the Risk map with the level" 'grep -q "<h2>Risk map</h2>" "$risk_page" && grep -qF "level: high" "$risk_page"'
+
+for shape in '"x"' '{"items": "x"}' '{"items": ["x", {"text": "Kept gotcha.", "refs": ["app/w.py:1"]}]}' '{"sources": "x", "items": []}'; do
+  cp "$risk_vault/svc.contract.yaml" "$risk_vault/bad.contract.yaml"
+  yq -i ".sections.gotchas = $shape | .sections.abilities.sources = \"x\"" "$risk_vault/bad.contract.yaml"
+  rc=0; warn="$("$render" "$risk_vault/bad.contract.yaml" 2>&1 >/dev/null)" || rc=$?
+  assert "shape: gotchas = $shape renders with a warning, not a crash" '[ "$rc" = 0 ] && [[ "$warn" == *"sections.gotchas"* || "$shape" == *sources* ]] && [[ "$warn" != *Traceback* ]]'
+done
+cp "$risk_vault/svc.contract.yaml" "$risk_vault/bad.contract.yaml"
+yq -i '.sections.gotchas = {"items": ["x", {"text": "Kept gotcha.", "refs": ["app/w.py:1"]}]}' "$risk_vault/bad.contract.yaml"
+"$render" "$risk_vault/bad.contract.yaml" >/dev/null 2>&1
+assert "shape: a good item next to a bad one still renders" 'grep -qF "Kept gotcha." "$risk_vault/svc.md"'
 finish

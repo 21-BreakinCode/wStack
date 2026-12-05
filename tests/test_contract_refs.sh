@@ -91,4 +91,8 @@ new_world; yq -i '. *= load("'"$repo_root/tests/fixtures/contract/diagrams-block
 yq -i '.diagrams.flow.edges[0].refs = ["nofile.go:1"]' "$CONTRACT"; run
 assert "diagram refs are checked, each distinct ref once ($(printf "%s\n" "$out" | tail -1))" '[ $rc = 1 ] && printf "%s\n" "$out" | grep -qx "bad: nofile.go:1: no file nofile.go at $FIRST_COMMIT" && printf "%s\n" "$out" | grep -qx "refs: 2 checked, 1 bad, 0 unchecked"'
 
+new_world; set_refs "cmd/main.go:1"
+yq -i '.sections.gotchas = {"items": "x"} | .sections.interfaces.items = ["x", {"text": "c", "refs": "cmd/main.go:1"}]' "$CONTRACT"; run
+assert "shape: badly shaped sections skip their refs and raise no jq error" '[ $rc = 0 ] && [ -z "$err" ] && [ "$out" = "refs: 1 checked, 0 bad, 0 unchecked" ]'
+
 finish

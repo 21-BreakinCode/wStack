@@ -279,11 +279,42 @@ def render_html(data, deep_dives):
         esc(data.get("app_name", "")), CSS, "\n".join(body))
 
 
+def clean_sections(data):
+    """A copy of the contract with only well-shaped sections, item lists, items, and sources lists.
+
+    Each dropped part gets one warning on stderr. contract-validate.sh names the same parts as errors.
+    """
+    raw = data.get("sections")
+    if raw is not None and not isinstance(raw, dict):
+        print("warning: skipped sections: not a map. Run contract-validate.sh.", file=sys.stderr)
+    clean = {}
+    for key, section in (raw if isinstance(raw, dict) else {}).items():
+        if not isinstance(section, dict):
+            print("warning: skipped sections.%s: not a map. Run contract-validate.sh." % key, file=sys.stderr)
+            continue
+        section = dict(section)
+        items = section.get("items")
+        if items is not None and not isinstance(items, list):
+            print("warning: skipped sections.%s.items: not a list. Run contract-validate.sh." % key, file=sys.stderr)
+            items = []
+        if isinstance(items, list) and any(not isinstance(item, dict) for item in items):
+            print("warning: skipped items of sections.%s that are not maps. Run contract-validate.sh." % key, file=sys.stderr)
+            items = [item for item in items if isinstance(item, dict)]
+        if items is not None:
+            section["items"] = items
+        sources = section.get("sources")
+        if sources is not None and not (isinstance(sources, list) and all(isinstance(s, str) for s in sources)):
+            print("warning: skipped sections.%s.sources: not a list of strings. Run contract-validate.sh." % key, file=sys.stderr)
+            section["sources"] = []
+        clean[key] = section
+    return dict(data, sections=clean)
+
+
 def main():
     if len(sys.argv) != 4:
         sys.exit("usage: contract_render.py <note path> <html path> <contract file name>")
     note_path, html_path, contract_name = sys.argv[1:]
-    data = json.load(sys.stdin)
+    data = clean_sections(json.load(sys.stdin))
     if not isinstance(data, dict):
         sys.exit("contract is not a mapping")
     deep_dives = contract_diagrams.read_deep_dives(
