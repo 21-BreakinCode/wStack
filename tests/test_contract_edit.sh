@@ -231,4 +231,26 @@ assert "missing folder gives 0001" "[ \"\$(bash '$edit' next-decision-id '$work/
 mkdir "$work/dec"; touch "$work/dec/0001-a.md" "$work/dec/0003-b.md"
 assert "after 0003 gives 0004" "[ \"\$(bash '$edit' next-decision-id '$work/dec')\" = 0004 ]"
 
+echo "risk on a contract made before 0.24.0"
+reset_contract
+yq -i 'del(.sections.risk)' "$CONTRACT"
+cp "$CONTRACT" "$work/risk-before.yaml"
+cat > "$work/risk-patch.yaml" <<'YAML'
+sections:
+  risk:
+    items:
+      - text: Migrations change the data shape.
+        refs: [cmd/main.go:1]
+        paths: [db/migrations/**]
+        level: high
+        undo: write a down migration
+YAML
+run_edit apply "$CONTRACT" "$work/risk-patch.yaml"
+assert "risk: apply adds the optional section to an old contract" '[ "$rc" = 0 ] && [ "$(query "$CONTRACT" ".sections.risk.items[0].level")" = high ]'
+run_edit apply "$CONTRACT" "$work/risk-before.yaml" --sections risk
+assert "risk: the undo from a snapshot without risk removes the section" '[ "$rc" = 0 ] && [ "$(query "$CONTRACT" ".sections | has(\"risk\")")" = false ]'
+printf 'sections:\n  extras:\n    items: []\n' > "$work/extras-patch.yaml"
+run_edit apply "$CONTRACT" "$work/extras-patch.yaml"
+assert "risk: another unknown section is still refused" '[ "$rc" != 0 ] && [[ "$err" == *"no section named: extras"* ]]'
+
 finish

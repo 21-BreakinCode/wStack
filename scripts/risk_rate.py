@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Usage: risk_rate.py <contract_file> [<path>...]
+"""Usage: risk_rate.py [--patch <gate patch>] <contract_file> [<path>... | -]
+
+With "-", the paths come NUL-separated on stdin. With --patch, a risk section in the gate patch replaces the contract's.
 
 Rates the undo cost of a change from the risk section of a service contract.
 Prints "rating: high|medium|low|unknown", then one "match: <path> <level> <glob>: <reason> Undo: <undo>" line per matched path.
@@ -17,14 +19,23 @@ from pathlib import Path
 LEVEL_RANK = {"low": 1, "medium": 2, "high": 3}
 
 
-def risk_items(contract_file: str) -> list:
-    if not Path(contract_file).is_file():
-        raise ValueError(f"no contract file: {contract_file}")
-    run = subprocess.run(["yq", "-o", "json", ".sections.risk.items // []", contract_file],
-                         capture_output=True, text=True, check=False)
+def risk_section(yaml_file: str):
+    """The sections.risk map of a contract or a gate patch, or None when the file has none."""
+    if not Path(yaml_file).is_file():
+        raise ValueError(f"no such file: {yaml_file}")
+    run = subprocess.run(["yq", "-o", "json", ".sections.risk", yaml_file], capture_output=True, text=True, check=False)
     if run.returncode != 0:
-        raise ValueError(f"cannot read {contract_file}: {run.stderr.strip()}")
-    items = json.loads(run.stdout or "[]")
+        raise ValueError(f"cannot read {yaml_file}: {run.stderr.strip()}")
+    return json.loads(run.stdout or "null")
+
+
+def risk_items(contract_file: str, patch_file: str = "") -> list:
+    """The risk items to rate with: the gate patch replaces the whole section when it holds one."""
+    section = risk_section(contract_file)
+    if patch_file:
+        patch_section = risk_section(patch_file)
+        section = patch_section if patch_section is not None else section
+    items = section.get("items") if isinstance(section, dict) else None
     return items if isinstance(items, list) else []
 
 
@@ -50,15 +61,21 @@ def rate(items: list, paths: list) -> list:
 
 
 def main(argv: list) -> int:
+    patch_file = ""
+    if argv[:1] == ["--patch"] and len(argv) >= 2:
+        patch_file, argv = argv[1], argv[2:]
     if not argv:
-        print("usage: risk_rate.py <contract_file> [<path>...]", file=sys.stderr)
+        print("usage: risk_rate.py [--patch <gate patch>] <contract_file> [<path>... | -]", file=sys.stderr)
         return 2
+    paths = argv[1:]
+    if paths == ["-"]:  # NUL-separated paths on stdin, as `git diff --name-only -z` prints them
+        paths = [path for path in sys.stdin.buffer.read().decode("utf-8", "replace").split("\0") if path]
     try:
-        items = risk_items(argv[0])
+        items = risk_items(argv[0], patch_file)
     except ValueError as error:
         print(f"risk_rate.py: {error}", file=sys.stderr)
         return 2
-    print("\n".join(rate(items, argv[1:])))
+    print("\n".join(rate(items, paths)))
     return 0
 
 

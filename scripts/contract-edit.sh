@@ -20,6 +20,8 @@ lock_tries=10
 staged_file=""
 trap '[ -z "$staged_file" ] || rm -f "$staged_file"' EXIT
 
+optional_section_keys='["risk"]'  # sections that a contract made before they existed lacks: contract-validate.sh optional_keys
+
 usage() { echo "usage: contract-edit.sh <lock|unlock|apply|remove-planned|pending-add|pending-remove|set-verified|next-decision-id> ..." >&2; exit 2; }
 fail() { echo "contract-edit.sh: $1" >&2; exit 2; }
 require_pr() { [[ "$1" =~ ^[0-9]+$ ]] || fail "pr is not an integer: $1"; }
@@ -100,13 +102,16 @@ case "$subcommand" in
       || fail "diagrams in the patch must be a map: $patch_file"
     contract_keys="$(yq -p yaml -o json '.sections | keys' "$target_file" 2>/dev/null)" || fail "cannot read the sections of $target_file"
     unknown_keys="$(jq -r --argjson contract_keys "$contract_keys" \
-      '(.sections // {}) | keys_unsorted[] | select(. as $key | $contract_keys | index($key) | not)' <<<"$patch_json")"
+      '(.sections // {}) | keys_unsorted[] | select(. as $key | ($contract_keys + $optional_keys) | index($key) | not)' \
+      --argjson optional_keys "$optional_section_keys" <<<"$patch_json")"
     [ -z "$unknown_keys" ] || fail "the contract has no section named: $(printf '%s' "$unknown_keys" | paste -sd, -)"
     patch_keys="$(jq -r '(.sections // {}) | keys_unsorted[]' <<<"$patch_json")"
     if [ -n "$wanted_sections" ]; then
       apply_keys="$(printf '%s' "$wanted_sections" | grep -v '^$' || true)"
       while IFS= read -r section_key; do
-        printf '%s\n' "$patch_keys" | grep -qxF "$section_key" || fail "the patch has no section named: $section_key"
+        # An optional section that the snapshot lacks is undone by its removal.
+        printf '%s\n' "$patch_keys" | grep -qxF "$section_key" || jq -e --arg key "$section_key" 'index($key)' \
+          >/dev/null <<<"$optional_section_keys" || fail "the patch has no section named: $section_key"
       done <<<"$apply_keys"
     elif [ -n "$restore_ids" ] || [ "$diagrams_flag" = 1 ]; then
       apply_keys=""  # --planned or --diagrams alone applies no section, so a full snapshot undoes no section
@@ -128,7 +133,9 @@ case "$subcommand" in
     stage "$target_file"
     export PATCH_FILE="$patch_file"
     while IFS= read -r section_key; do
-      [ -z "$section_key" ] || SECTION_KEY="$section_key" edit_staged '.sections[strenv(SECTION_KEY)] = load(strenv(PATCH_FILE)).sections[strenv(SECTION_KEY)]'
+      [ -z "$section_key" ] || SECTION_KEY="$section_key" edit_staged 'if (load(strenv(PATCH_FILE)).sections // {} | has(strenv(SECTION_KEY)))
+        then .sections[strenv(SECTION_KEY)] = load(strenv(PATCH_FILE)).sections[strenv(SECTION_KEY)]
+        else del(.sections[strenv(SECTION_KEY)]) end'
     done <<<"$apply_keys"
     if [ "$apply_diagrams" = 1 ]; then
       if [ "$patch_has_diagrams" = true ]; then edit_staged '.diagrams = load(strenv(PATCH_FILE)).diagrams'

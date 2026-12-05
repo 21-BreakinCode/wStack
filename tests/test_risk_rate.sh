@@ -37,6 +37,15 @@ assert "a match line names the path, level, glob, reason, and undo" \
 assert "a contract with no risk items rates unknown" '[ "$(rate "$no_risk" app/auth.py)" = "rating: unknown" ]'
 missing_rc=0; rate "$work_dir/none.yaml" a 2>/dev/null || missing_rc=$?
 assert "a missing contract exits 2" '[ "$missing_rc" = 2 ]'
+assert "stdin: NUL-separated paths with a space and non-ASCII letters" \
+  '[ "$(printf "my docs/x.md\0café/db/migrations/1.sql\0db/migrations/2 add.sql\0" | rate "$contract" - | head -1)" = "rating: high" ]'
+assert "stdin: an empty input rates low" '[ "$(printf "" | rate "$contract" -)" = "rating: low" ]'
+patch="$work_dir/gate-patch.yaml"
+printf 'sections:\n  risk:\n    items:\n      - text: Docs are public.\n        refs: [README.md:1]\n        paths: [docs/**]\n        level: medium\n        undo: revert\n' > "$patch"
+assert "patch: its risk items replace the contract items" '[ "$(rate --patch "$patch" "$contract" docs/a.md db/migrations/1.sql | head -1)" = "rating: medium" ]'
+assert "patch: a patch without risk keeps the contract items" \
+  '[ "$(printf "sections:\n  gotchas:\n    items: []\n" > "$work_dir/p2.yaml"; rate --patch "$work_dir/p2.yaml" "$contract" db/migrations/1.sql | head -1)" = "rating: high" ]'
+assert "patch: risk items make a plain contract rated" '[ "$(rate --patch "$patch" "$no_risk" docs/a.md | head -1)" = "rating: medium" ]'
 assert "Python 3.9 syntax" 'python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read(), feature_version=(3,9))" "$repo_root/scripts/risk_rate.py"'
 
 finish

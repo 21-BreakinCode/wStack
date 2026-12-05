@@ -43,7 +43,7 @@ The output has `status:`, `base:`, `behind:`, `stale_sections:`, `stale_dependen
 
 ## Write the patch
 
-The patch covers every stale section from the check, and each unclaimed file. When the facts of the task change them, it also covers `consumers` and `gotchas`.
+The patch covers every stale section from the check, and each unclaimed file. When the facts of the task change them, it also covers `consumers` and `gotchas`. When the task touches a hard-to-undo path that no risk item covers, it also covers `risk`.
 
 - The patch is YAML with a `sections:` map. Its keys are section keys of the contract. The apply script replaces each named section as a whole.
 - The patch also holds the whole new `diagrams:` block at the top level, next to `sections:`, in two cases. One case is a check that lists `diagrams` in `stale_sections`. The other is a task whose facts change a diagram. The apply script replaces the block as a whole. Keep each diagram that did not change.
@@ -54,7 +54,7 @@ The patch covers every stale section from the check, and each unclaimed file. Wh
 - If a plan item is now built, add `remove_planned: [<id>, ...]` after the `sections:` map, with the id of each built plan item. If no plan item is built, omit that list.
 - If `stale_dependencies` lists a dependency, find that dependency's contract in the same ORG folder. Find it through the Service Mapping in `handover_handler__initiation.md`, the same way the check does. Read its `verified_commit`. In the `depends_on` section, set `mapped_commit` of the item for that dependency to that commit, as a quoted string, and update any changed facts. Without this, `depends_on` stays stale on every check.
 - The optional `risk` section names the paths where a change is hard to undo. If the task touches such a path and no risk item covers it, add the whole `risk` section to the patch with a new item. Hard-to-undo paths are data migrations, auth and permissions, payment, infrastructure and deploy files, and public API contracts. Each risk item has `text`, `refs`, `paths`, `level`, and `undo`. `paths` is a list of globs. `level` is `low`, `medium`, or `high`. `undo` is one line that names the undo steps. Keep every old risk item. The user approves the patch with the spec, so a risk item never lands without the user.
-- If nothing is stale, no file is unclaimed, and no plan item is built, the patch is the word `None`.
+- If nothing is stale, no file is unclaimed, no plan item is built, and no risk item is missing, the patch is the word `None`.
 - If nothing is stale but the task built a plan item, the patch is not `None`. It can hold only `remove_planned`.
 
 ## Reply
@@ -71,5 +71,5 @@ Reply in this exact form. The line `=== PATCH ===` stands alone. Write no code f
 ### Project facts
 <every line under "## Facts" of the facts file, or None>
 === PATCH ===
-<the YAML patch: a sections: map with each stale section in full, then an optional diagrams: block, then an optional remove_planned: list of built plan item ids, or the word None>
+<the YAML patch: a sections: map with each stale section in full and an optional risk section, then an optional diagrams: block, then an optional remove_planned: list of built plan item ids, or the word None>
 ```
