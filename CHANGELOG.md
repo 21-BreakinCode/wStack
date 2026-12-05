@@ -5,6 +5,7 @@
 - **perf:** `tests/run-all.sh` runs 8 test files at a time, and the full suite takes about 5 minutes instead of about 13. `WSTACK_TEST_JOBS` sets the count. The slowest files of the last run start first. The times are in the git-ignored `tests/.last-times`.
 - **perf:** A file with the line `# test-lane: serial` runs in one shared lane, one file after another. Four files that bind a port they chose first carry it.
 - **perf:** The runner prints each file's output as one block, then the 10 slowest files and the names of the failed files.
+- **fix:** If a job of the runner is killed, the run still prints every other log and names each file that did not run.
 - **fix:** A pipe into `grep -q` could make a check fail on a match: `grep -q` exits early, the writer gets SIGPIPE, and `pipefail` reports the pipe as failed. All 245 such checks now use `grep_all` from `tests/_assert.sh`, which reads all input.
 - **fix:** The 8 wall-clock limits in the guard tests use `time_limit_ms`. The runner makes each limit three times longer when files share the CPU.
 - **test:** `test_guard.sh` is split into `test_guard.sh`, `test_guard_quiet.sh`, and `test_guard_away.sh`, which share `tests/lib/guard_fixture.sh`. The 620 checks stay the same.
