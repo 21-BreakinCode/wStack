@@ -754,9 +754,15 @@ AGENT_TYPE=wstack:risk-judge away Bash "$multi_line_call"; assert "away: the jud
 bash -c "$multi_line_call" >/dev/null
 away Bash "$multi_line_step"; assert "away: the recorded step with a new line: allow" '[ "$decision" = allow ]'
 AGENT_TYPE=wstack:risk-judge away Bash "$multi_line_call > \"$HOME/.wstack/notes.md\""
-assert "away: the judge's record call with a redirect is not a plain record call" '[ "$decision" != pass ]'
+assert "away: the judge's record call with a redirect is not a plain record call: deny" '[ "$decision" = deny ]'
 AGENT_TYPE=wstack:risk-judge away Bash "$judge_call"$'\ngh pr merge 3'
 assert "away: the judge's record call and a second command on a new line: deny" '[ "$decision" = deny ]'
+for joiner in ';' '&&' '|' '&'; do
+  AGENT_TYPE=wstack:risk-judge away Bash "$judge_call $joiner gh pr merge 3"
+  assert "away: the judge's record call and a second command after $joiner: deny" '[ "$decision" = deny ]'
+done
+AGENT_TYPE=wstack:risk-judge away Bash "$judge_call --task ''"
+assert "away: the judge's record call with an empty --task value passes" '[ "$decision" = pass ]'
 record_judgment no self 'gh pr merge 2'
 away Bash 'gh pr merge 2'; assert "away: a stop judgment: deny with its level and category" '[ "$decision" = deny ] && [ "$reason" = "wStack away mode: stop (level 3): a pull request merge" ]'
 record_judgment yes others 'cf r2 buckets delete b'

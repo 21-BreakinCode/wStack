@@ -236,7 +236,8 @@ def single_plain_command(text: str) -> bool:
         found = commands(clean(text))
     except ValueError:  # expected: a command that shlex cannot read is not a plain command
         return False
-    return len(found) == 1 and not any(set(word) <= set("<>") or word in REDIRECTS for word in found[0])
+    is_redirection = lambda word: (word and set(word) <= set("<>")) or word in REDIRECTS  # an empty value '' is a word
+    return len(found) == 1 and not any(is_redirection(word) for word in found[0])
 
 
 def source_values(args: list) -> list:
