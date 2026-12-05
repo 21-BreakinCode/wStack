@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.24.7 - 2026-12-06
+
+- **docs:** `guard.sh` names a known limit of the judge record check. The check reads the command text, so a risk script name that bash builds at run time is not checked: an empty expansion inside the name, a glob, a variable, or the output of printf or eval. A plain call, a call inside arithmetic, and a name split by quotes are still checked. No cooperative agent writes such a name by mistake, so the guard keeps this limit.
+
 ## 0.24.6 - 2026-12-06
 
 - **change:** A diagram renders in about 2 seconds instead of up to 60. The 20 MB @excalidraw/utils bundle downloads once into `~/.wstack/cache` (or `$WSTACK_CACHE_DIR`), pinned by its sha256 and checked on each render, and the browser reads it from that file. Before, each render downloaded it, and parallel renders could time out. A damaged cache file downloads again. Without a usable cache (no shasum, a folder it cannot write, a failed download), a warning names why and the browser downloads the bundle from the CDN, as before.

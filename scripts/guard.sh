@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Seat belt, not a wall: asks before non-undoable commands a cooperative agent might run by mistake.
+# It reads command text only, so a command that builds its words at run time (see "Known limit" below) can get past it.
 set -euo pipefail
 
 emit() {  # <decision> <reason>
@@ -484,6 +485,9 @@ if [ -n "$default_branch" ]; then default_branches=("$default_branch"); else def
 # Another caller passes only with a read-only call or a literal consent or quiet source, in the words the shell gives
 # the script (quiet_check.py reads them). A judgment opens steps in away mode, as a mode file does, so this check comes
 # before the kill switch.
+# Known limit: the check reads the command text, so it finds the script name only when the text holds it. A name that
+# bash builds at run time is not checked: an empty expansion inside it (risk-rec$()ord.sh), a glob, a variable, or the
+# output of printf or eval. No cooperative agent writes those by mistake, so the seat belt accepts this limit.
 record_check=""
 if [ "$agent_type" != wstack:risk-judge ]; then  # the exact type (ruling RF6c (1))
   # Without quotes, backslashes, and $, so the text test also finds risk-rec''ord.sh.
