@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.23.0 - 2026-12-05
+
+- **feat:** Hooks enforce sleep and away mode in a task session. The guard denies `AskUserQuestion`, and a new Stop hook (`scripts/sleep_stop.py`) blocks a reply that ends with a question or an offer. It blocks only while the task runs on its own (`drafting`, `executing`, `verifying`). Every place where the task waits for you stays a stop. A session with no open task is never blocked.
+- **feat:** `wstack-mode.sh status` prints `guard: on|off` for the kill switch and `enforce: on|off` for the sleep hooks.
+- **feat:** The band shows `sleep enforced` while the hooks act. It shows `GUARD OFF` in red, and `away: on`, `quiet: on`, and `held: <n>` in yellow, while each one applies.
+- **docs:** `docs/roadmap.md` adds a risk map in the service contract and page answers without a paste.
+
 ## 0.22.0 - 2026-12-04
 
 - **breaking:** wStack has 8 skills that you start, not 15. The old names are gone. The next bullets give the new name of each old command.

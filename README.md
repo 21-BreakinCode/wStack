@@ -90,7 +90,7 @@ cf r2 buckets lifecycle update <bucket> --rules '[{"id":"Default Multipart Abort
 
 Section 18 of `docs/spec.md` lists the other Cloudflare steps.
 
-Each repository has a `wStack.yaml` with the keys `device`, `dev_mode`, and `decision`. A band above the prompt shows them. Press a value to switch it. With `decision: sleep`, wStack decides each question itself and logs the decision. Away mode, quiet mode, and the kill switch `~/.wstack/guard-off` are in section 14.1 of `docs/spec.md`.
+Each repository has a `wStack.yaml` with the keys `device`, `dev_mode`, and `decision`. A band above the prompt shows them. Press a value to switch it. With `decision: sleep`, wStack decides each question itself and logs the decision. In a task session, hooks enforce it, and the band shows `sleep enforced`. The band also shows `GUARD OFF`, `away: on`, `quiet: on`, and the count of held steps while each one applies. Away mode, quiet mode, and the kill switch `~/.wstack/guard-off` are in section 14.1 of `docs/spec.md`.
 
 ## Layout
 

@@ -59,6 +59,19 @@ hold_for_consent() {  # <command> <category> <reason>
   emit_json deny "${reason%$'\n'}"
 }
 
+# Sleep enforcement: in a session with an open wStack task and away or sleep on, Claude does not ask the user.
+# status decides it ("enforce: on"), so the band shows the same state. It is off with the kill switch.
+if [ "$tool_name" = "AskUserQuestion" ]; then
+  session_id="$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null || true)"
+  mode_status="$(cd "$cwd" 2>/dev/null && CLAUDE_CODE_SESSION_ID="${session_id:-${CLAUDE_CODE_SESSION_ID:-}}" \
+    bash "$scripts_dir/wstack-mode.sh" status 2>/dev/null || true)"
+  if grep -qx "enforce: on" <<<"$mode_status"; then
+    task_id="$(sed -n 's/^task: //p' <<<"$mode_status")"
+    emit_json deny "wStack sleep mode is on for task $task_id: do not ask the user. Pick the option by \"sleep\" in skills/start-task/references/decisions.md, and append a row to sleep-decisions.md. If the step needs the user's own yes, append a stop item and set status to waiting-user."
+  fi
+  exit 0
+fi
+
 # The kill switch: rm ~/.wstack/guard-off to turn the guard back on. It comes after rule 7 (ruling RF3h), and a Bash
 # command meets it after the quiet mode check, so it never lets Claude change a mode or a held step through.
 

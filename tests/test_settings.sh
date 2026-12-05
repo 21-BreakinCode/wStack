@@ -108,6 +108,21 @@ no_vault_line="$(cd "$worktree" && env -u WSTACK_VAULT_PATH -u CLAUDE_PLUGIN_OPT
 assert "status task: no vault prints none" '[ "$no_vault_line" = "task: none" ]'
 write_spec "$vault/Tasks/2026-12-03-epsilon/work" 2026-12-03-epsilon executing code "" half-launched "$alpha_session-x"
 assert "status task: a task_branch with an empty workspace_cwd claims no folder" '[ "$(task_line "$no_repo" "$other_session")" = "task: none" ]'
+
+# status prints guard and enforce: enforce is on only for an open task with away or sleep on and the guard on.
+mode_status() {  # <folder> <session id>: all of status, with the test vault
+  (cd "$1" && WSTACK_VAULT_PATH="$vault" WSTACK_TASKS_DIR=Tasks CLAUDE_CODE_SESSION_ID="$2" bash "$repo_root/scripts/wstack-mode.sh" status)
+}
+enforce_line() { mode_status "$1" "$2" | grep '^enforce: ' || true; }
+assert "status guard: on by default" 'grep -qx "guard: on" <<<"$(mode_status "$worktree" "$beta_session")"'
+assert "status enforce: off without away or sleep" '[ "$(enforce_line "$worktree" "$beta_session")" = "enforce: off" ]'
+assert "status task: stays the last line" '[[ "$(mode_status "$worktree" "$beta_session" | tail -1)" == "task: "* ]]'
+mkdir -p "$HOME/.wstack"; touch "$HOME/.wstack/away"
+assert "status enforce: on with the away flag and a task" '[ "$(enforce_line "$worktree" "$beta_session")" = "enforce: on" ]'
+assert "status enforce: off with no task" '[ "$(enforce_line "$worktree-2" "$other_session")" = "enforce: off" ]'
+touch "$HOME/.wstack/guard-off"
+assert "status enforce: off with the kill switch" '[ "$(enforce_line "$worktree" "$beta_session")" = "enforce: off" ] && grep -qx "guard: off" <<<"$(mode_status "$worktree" "$beta_session")"'
+rm -f "$HOME/.wstack/away" "$HOME/.wstack/guard-off"
 assert "status task: an empty field prints nothing on stderr" '[ -z "$(cd "$no_repo" && WSTACK_VAULT_PATH="$vault" WSTACK_TASKS_DIR=Tasks bash "$repo_root/scripts/wstack-mode.sh" status 2>&1 >/dev/null)" ]'
 zeta_session=66666666-6666-4666-8666-666666666666
 write_spec "$vault/Workflow/Tasks/2026-12-03-zeta/work" 2026-12-03-zeta executing thinking "$no_repo" "" "$zeta_session"

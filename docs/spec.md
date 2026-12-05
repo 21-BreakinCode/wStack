@@ -773,6 +773,8 @@ Away mode lets Claude keep working while the user is away. A risky step goes thr
 
 The kill switch is the file `~/.wstack/guard-off`. Remove it with `rm ~/.wstack/guard-off` to turn the guard back on.
 
+Hooks enforce sleep and away mode in a task session. If away or sleep is on, the session has an open task, and the guard is on, `wstack-mode.sh status` prints `enforce: on`. With `enforce: on`, the guard denies `AskUserQuestion`. The Stop hook `scripts/sleep_stop.py` then blocks a reply that ends with a question or an offer, once. The Stop hook blocks only in the statuses where the task runs on its own: `drafting`, `executing`, and `verifying`. In every other status, the task waits for the user, so the Stop hook lets the reply through. A session with no open task is never blocked. The band shows `sleep enforced`, and it shows `GUARD OFF`, `away: on`, `quiet: on`, and `held: <n>` while each one applies.
+
 The quiet mode has limits. The guard reads one command text, not files or shell state. It misses three cases. One is a file that is written and then run. One is a group on other lines that is piped into a shell. One is `exec > >(bash)`.
 
 ## 15. Security and privacy

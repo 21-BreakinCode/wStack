@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { buttonLabel, nextValue, parseStatus } from './register'
+import { buttonLabel, nextValue, parseStatus, warnings } from './register'
 
 const ran = (stdout: string) => ({
   value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
@@ -33,6 +33,11 @@ test('status lines become rows with their source', OPTIONS, async () => {
       { key: 'decision', value: 'sleep', source: 'wStack.yaml' },
     ],
     task: '2026-12-03-band-task',
+    away: false,
+    quiet: false,
+    held: 0,
+    guard: true,
+    enforce: false,
   })
   expect(parseStatus('settings: none\ndevice: not set').file).toBe(null)
   expect(parseStatus('settings: none\ntask: none').task).toBe(null)
@@ -214,4 +219,42 @@ test('a project without wStack.yaml shows a found task after the init hint, and 
   const noTaskUi = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect((await noTaskUi.find({ type: 'Text', text: /no wStack\.yaml/ }))?.text).not.toContain('task:')
   await noTaskUi.unmount()
+})
+
+const ALERT_STATUS = STATUS.replace('away: off', 'away: on').replace('held: 0', 'held: 20') + '\nguard: off\nenforce: off'
+
+test('an old status without a guard line reads guard on', OPTIONS, async () => {
+  expect(parseStatus('settings: none').guard).toBe(true)
+  expect(parseStatus('settings: none\nguard: off').guard).toBe(false)
+  expect(parseStatus('settings: none\nenforce: on').enforce).toBe(true)
+  expect(parseStatus('settings: none\nquiet: on').quiet).toBe(true)
+})
+
+test('warnings list only what applies, guard first', OPTIONS, async () => {
+  expect(warnings(parseStatus(ALERT_STATUS))).toEqual([
+    { label: 'GUARD OFF', color: 'error' },
+    { label: 'away: on', color: 'warning' },
+    { label: 'held: 20', color: 'warning' },
+  ])
+  expect(warnings(parseStatus(STATUS))).toEqual([])
+})
+
+test('the band shows sleep enforced and the warnings, with and without a settings file', OPTIONS, async ($, on) => {
+  let statusText = STATUS + '\nenforce: on'
+  on('session.root', () => ({ value: '/repo' }))
+  on('process.hookEnv', hookEnv('session-1'))
+  on('process.run', () => ran(statusText))
+  await $.command.run(SHOW)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /sleep enforced/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /GUARD OFF/ })).toBeFalsy()
+  await ui.unmount()
+
+  statusText = ALERT_STATUS.replace(/^settings: .*$/m, 'settings: none')
+  await $.command.run(SHOW)
+  const alertUi = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await alertUi.find({ type: 'Text', text: /GUARD OFF/ })).toBeTruthy()
+  expect(await alertUi.find({ type: 'Text', text: /held: 20/ })).toBeTruthy()
+  expect(await alertUi.find({ type: 'Text', text: /sleep enforced/ })).toBeFalsy()
+  await alertUi.unmount()
 })
