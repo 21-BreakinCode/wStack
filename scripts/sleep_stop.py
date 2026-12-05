@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stop hook: in a wStack task session with sleep or away on, a reply must not end by waiting for the user.
 
-It blocks once when the last reply ends with a question or an offer, unless the task waits for the user by design.
+It blocks once when the last reply ends with a question or an offer while the task runs on its own.
 It lets the stop through on any error, and always on the second pass (stop_hook_active).
 """
 from __future__ import annotations
@@ -16,8 +16,9 @@ from pathlib import Path
 SCRIPTS_DIR = Path(__file__).resolve().parent
 STATUS_TIMEOUT_S = 10
 LINES_TO_CHECK = 3
-# The stops that stay the user's: the spec approval, a step that cannot be undone, the ship ask, the deliver approval.
-WAITING_STATUSES = {"awaiting-approval", "waiting-user", "awaiting-ship", "awaiting-deliver-approval"}
+# The statuses where the pipeline runs on its own. Every other status (the spec approval, a stop, the ship ask,
+# the deliver approval, the audit of in-review) waits for the user, so the stop goes through.
+RUNNING_STATUSES = {"drafting", "executing", "verifying"}
 FENCED_BLOCK = re.compile(r"```.*?(```|$)", re.DOTALL)
 TRAILING_DECORATION = "*_)]}\"'`」』 \t"
 OFFER_EN = re.compile(
@@ -82,7 +83,7 @@ def main() -> int:
         task_id = status.get("task", "none")
         vault = os.environ.get("WSTACK_VAULT_PATH") or os.environ.get("CLAUDE_PLUGIN_OPTION_VAULT_PATH") or ""
         tasks_dir = os.environ.get("WSTACK_TASKS_DIR") or os.environ.get("CLAUDE_PLUGIN_OPTION_TASKS_DIR") or "Workflow/Tasks"
-        if task_status(vault, tasks_dir, task_id) in WAITING_STATUSES:
+        if task_status(vault, tasks_dir, task_id) not in RUNNING_STATUSES:
             return 0
     except Exception as error:  # fail open: a broken hook must never trap the session
         print(f"wStack sleep_stop: let the stop through: {error}", file=sys.stderr)

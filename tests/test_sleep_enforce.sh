@@ -71,7 +71,11 @@ assert "Stop: the block reason names the task" '[[ "$(stop_output s-task | jq -r
 assert "Stop: a report in a sleep task session passes" '[ -z "$(stop_output s-task false "All tests pass.")" ]'
 assert "Stop: stop_hook_active passes" '[ -z "$(stop_output s-task true)" ]'
 assert "Stop: another session passes" '[ -z "$(stop_output s-other)" ]'
-for waiting_status in awaiting-approval waiting-user awaiting-ship awaiting-deliver-approval; do
+for running_status in drafting verifying; do
+  write_spec "$running_status"
+  assert "Stop: status $running_status is blocked" '[ "$(stop_output s-task | jq -r .decision)" = block ]'
+done
+for waiting_status in awaiting-approval waiting-user awaiting-ship awaiting-deliver-approval in-review; do
   write_spec "$waiting_status"
   assert "Stop: status $waiting_status passes" '[ -z "$(stop_output s-task)" ]'
 done
