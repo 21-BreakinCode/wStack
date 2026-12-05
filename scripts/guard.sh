@@ -29,6 +29,16 @@ safe_git() {  # git that starts no program from the repo config (ruling R14)
   git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"
 }
 
+# Bash 4 and later edit short text in place, with no tr start (about 5 ms each). Bash 3.2 has no ${text,,}, and its
+# ${text//...} takes seconds on a long line. Bash 5 also slows down past a few kB. So bash 3.2 and long text use tr.
+edit_in_place() { [ "${BASH_VERSINFO[0]}" -ge 4 ] && [ "${#1}" -lt 4096 ]; }
+lower_into() {  # <variable> <text>: sets the variable to the text with ASCII upper case letters in lower case
+  local lowered
+  if edit_in_place "$2"; then local LC_ALL=C; printf -v "$1" '%s' "${2,,}"; return 0; fi
+  lowered="$(printf '%sx' "$2" | LC_ALL=C tr '[:upper:]' '[:lower:]')"  # the x keeps trailing new lines through $( )
+  printf -v "$1" '%s' "${lowered%x}"
+}
+
 if ! command -v jq >/dev/null 2>&1; then  # expected: a probe for jq; the branch names the missing tool
   # Away mode never asks. This tests the flag file itself: modes.sh is not loaded yet.
   if [ -e "$HOME/.wstack/away" ]; then emit deny "wStack guard cannot parse the command: install jq"; exit 0; fi
@@ -40,7 +50,7 @@ scripts_dir="$(cd "$scripts_dir" && pwd)"
 source "$scripts_dir/lib/modes.sh"
 source "$scripts_dir/lib/error_log.sh"
 
-input="$(cat)"
+IFS= read -r -d '' input || true  # expected: read -d '' returns 1 at the end of its input. No cat start.
 # One jq start reads every field (each start costs about 6 ms). A field of another type reads as its JSON text, and
 # NUL and trailing new lines drop, as $( ) dropped them from one jq call per field. agent_type is set only inside a subagent.
 input_fields_filter='def field: (. // "" | tostring | gsub("\u0000"; "") | sub("\n+$"; ""));
@@ -108,7 +118,7 @@ if [ "$tool_name" = "Write" ] || [ "$tool_name" = "Edit" ]; then
     case "$part" in ""|.) ;; ..) resolved_path="${resolved_path%/*}" ;; *) resolved_path+="/$part" ;; esac
   done
   # Ruling RF6c (6): a case-insensitive volume finds ~/.WSTACK/AWAY as ~/.wstack/away.
-  lower_path="$(printf '%s' "$resolved_path" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
+  lower_into lower_path "$resolved_path"
   case "$lower_path" in
     */.wstack/away|*/.wstack/quiet|*/.wstack/guard-off|*/.wstack/personal-repos.txt|*/risk-contract.json|*/wstack.yaml)
       if away_on; then emit deny "$mode_files_reason"; else emit ask "$mode_files_reason"; fi
@@ -442,7 +452,11 @@ split_segments() {  # <text>
 }
 
 switches_to_default=0
-separated="$(split_segments "$command_text")" && separated="${separated%x}"
+if edit_in_place "$command_text"; then
+  separated="${command_text//[&|;()<>]/$'\n'}"
+else
+  separated="$(split_segments "$command_text")" && separated="${separated%x}"
+fi
 # The exemption holds only when every segment reads: text in one segment can reach another through a pipe or a loop variable.
 if [ "$exemption_allowed" = 1 ]; then
   # A separator inside quotes splits nothing, so grep -E "a|gh pr merge" is one segment. Only this check reads the copy.
@@ -461,7 +475,8 @@ if [ "$exemption_allowed" = 1 ]; then
   fi
   [ "$exemption_allowed" = 0 ] || exit 0  # expected: every segment is read-only, so nothing to judge
 fi
-# Only the rules below read the default branch, so a read-only command starts no git.
+# Only the rules below read the default branch and wStack.yaml, so a read-only command starts no git.
+settings_cache_init "$cwd"  # away_on and quiet_on below, and risk-record.sh, then find wStack.yaml without git
 default_branch="$(safe_git -C "$cwd" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"  # expected: no origin/HEAD falls back to main and master below
 default_branch="${default_branch#origin/}"
 if [ -n "$default_branch" ]; then default_branches=("$default_branch"); else default_branches=(main master); fi
@@ -472,7 +487,11 @@ if [ -n "$default_branch" ]; then default_branches=("$default_branch"); else def
 record_check=""
 if [ "$agent_type" != wstack:risk-judge ]; then  # the exact type (ruling RF6c (1))
   # Without quotes, backslashes, and $, so the text test also finds risk-rec''ord.sh.
-  unquoted_text="$(printf '%s' "$command_text" | LC_ALL=C tr -d "\\\\\"'\$")" || unquoted_text="$command_text"
+  if edit_in_place "$command_text"; then
+    unquoted_text="${command_text//[\\\"\'\$]/}"
+  else
+    unquoted_text="$(printf '%s' "$command_text" | LC_ALL=C tr -d "\\\\\"'\$")" || unquoted_text="$command_text"
+  fi
   if [[ "$unquoted_text" == *risk-record.sh* || "$unquoted_text" == *risk_contract.py* ]]; then
     record_check="$(printf '%s' "$command_text" | python3 "$scripts_dir/lib/quiet_check.py" --record-check)" || record_check=held
   fi
@@ -551,8 +570,7 @@ while IFS= read -r segment; do
     fi
   fi
 done <<< "$separated"
-text_outside_mode_scripts="$(printf '%sx' "$text_outside_mode_scripts" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
-text_outside_mode_scripts="${text_outside_mode_scripts%x}"
+lower_into text_outside_mode_scripts "$text_outside_mode_scripts"
 case "$text_outside_mode_scripts" in
   *.wstack/away*|*.wstack/quiet*|*.wstack/guard-off*|*.wstack/personal-repos.txt*|*risk-contract.json*)
     add_mode_reason "$mode_files_reason" ;;
@@ -561,7 +579,7 @@ esac
 # can write files. 2>/dev/null and 2>&1 are not redirects into it. The whole text counts, because the segments
 # above drop the redirect target.
 settings_write='(^|[^0-9>&])>([^&]|$)|(^|[^[:alnum:]_.-])(sed|perl|python|python3|ruby|node|tee|cp|mv|rm|ln|truncate|install|dd|ed|ex|vi|vim|nano|touch|chmod)([^[:alnum:]_.-]|$)'
-lower_command="$(printf '%s' "$command_text" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
+lower_into lower_command "$command_text"
 if [[ "$text_outside_mode_scripts$lower_command" == *wstack.yaml* && "$lower_command" =~ $settings_write ]]; then
   add_mode_reason "$mode_files_reason"
 fi

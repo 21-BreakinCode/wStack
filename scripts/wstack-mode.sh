@@ -8,7 +8,8 @@
 # Exit 0 done, 1 error, 2 bad call.
 set -euo pipefail
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+case "${BASH_SOURCE[0]}" in */*) script_dir="${BASH_SOURCE[0]%/*}" ;; *) script_dir=. ;; esac  # no dirname start
+script_dir="$(cd "$script_dir" && pwd)"
 source "$script_dir/lib/modes.sh"
 source "$script_dir/lib/frontmatter.sh"
 source "$script_dir/lib/task-dir.sh"
@@ -36,6 +37,7 @@ case "${1:-}" in
     fi ;;
   status)
     [ $# -eq 1 ] || usage
+    settings_cache_init "$PWD"  # status reads wStack.yaml seven times, with one lookup
     echo "away: $(on_or_off away_on)"
     echo "quiet: $(on_or_off quiet_on)"
     held_count="$(python3 "$contract_py" held-count)"

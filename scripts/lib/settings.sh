@@ -15,7 +15,9 @@ settings_clock() {
     echo "wStack: WSTACK_TIMEZONE=$zone is not a zone name such as Asia/Taipei. wStack uses UTC+8." >&2
     zone=""
   fi
-  TZ="${zone:-UTC-8}" date '+%u %H %M' | awk '{ print $1, $2 + 0, $3 + 0 }'
+  local weekday hour minute
+  read -r weekday hour minute <<<"$(TZ="${zone:-UTC-8}" date '+%u %H %M')"
+  printf '%s %s %s\n' "$weekday" "$((10#$hour))" "$((10#$minute))"  # 10# reads 08 and 09 as decimal
 }
 
 main_worktree() {  # <dir>: the folder of the main worktree of the repository of dir. Fails outside a repository.
@@ -24,8 +26,22 @@ main_worktree() {  # <dir>: the folder of the main worktree of the repository of
   [ -n "$main_top" ] && printf '%s\n' "$main_top"
 }
 
+# settings_cache_init <dir> finds the wStack.yaml of dir once. Later settings_file calls for the same dir, in this shell,
+# its subshells, and its child processes, start no git. Only short scripts that do not create wStack.yaml call it:
+# guard.sh and wstack-mode.sh status. settings_init clears it.
+settings_cache_init() {
+  local found
+  [ "${WSTACK_SETTINGS_DIR-}" != "$1" ] || return 0  # expected: this dir is cached already
+  found="$(settings_file "$1")" || found=""  # expected: no wStack.yaml is cached as an empty path
+  export WSTACK_SETTINGS_DIR="$1" WSTACK_SETTINGS_FILE="$found"
+}
+
 settings_file() {  # [dir]: the wStack.yaml of the worktree of dir, else of its main worktree. Fails when none.
   local dir="${1:-$PWD}" top main_top
+  if [ "${WSTACK_SETTINGS_DIR-}" = "$dir" ]; then  # settings_cache_init found it already
+    [ -n "${WSTACK_SETTINGS_FILE-}" ] || return 1
+    printf '%s\n' "$WSTACK_SETTINGS_FILE"; return 0
+  fi
   top="$(git -c core.fsmonitor=false -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || top="$dir"  # expected: outside a repository, look in dir itself
   if [ -f "$top/wStack.yaml" ]; then printf '%s\n' "$top/wStack.yaml"; return 0; fi
   main_top="$(main_worktree "$dir")" || return 1
@@ -38,6 +54,7 @@ settings_file() {  # [dir]: the wStack.yaml of the worktree of dir, else of its 
 # A new file only adds the defaults, so it can make the modes stricter, never looser.
 settings_init() {
   local lib_dir main_top
+  unset WSTACK_SETTINGS_DIR WSTACK_SETTINGS_FILE  # the file can be new
   lib_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   main_top="$(main_worktree "$1")" || return 1
   [ -e "$main_top/wStack.yaml" ] || cp "$lib_dir/../../templates/wStack.yaml" "$main_top/wStack.yaml"
@@ -46,12 +63,12 @@ settings_init() {
 }
 
 settings_raw_value() {  # <file> <key>: the value after "<key>:", without quotes and comments. Empty when unset.
-  awk -v key="$2" '
-    index($0, key ":") == 1 {
-      value = substr($0, length(key) + 2)
-      sub(/#.*$/, "", value); gsub(/["'\''[:space:]]/, "", value)
-      print value; exit
-    }' "$1"
+  local line value  # bash, not awk: the file is a few lines, and each program start costs about 5 ms
+  while IFS= read -r line || [ -n "$line" ]; do
+    [[ "$line" == "$2:"* ]] || continue
+    value="${line:$((${#2} + 1))}"; value="${value%%#*}"; value="${value//[\"\'[:space:]]/}"
+    printf '%s\n' "$value"; return 0
+  done <"$1"
 }
 
 settings_default() {  # <key>: the value for a key that wStack.yaml leaves unset

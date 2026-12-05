@@ -10,13 +10,14 @@ fm_replace() {  # <tmp> <file>: move <tmp> over <file>, giving it the mode <file
   mv -f "$1" "$2"
 }
 
-fm_get() {  # <file> <key>
-  awk -v key="$2" '
-    { sub(/\r$/, "") }
-    NR == 1 { if ($0 != "---") exit; next }
-    $0 == "---" { exit }
-    index($0, key ":") == 1 { v = substr($0, length(key) + 2); sub(/^ /, "", v); print v; exit }
-  ' "$1"
+fm_get() {  # <file> <key>: bash, not awk, because callers ask for many keys and each program start costs about 5 ms
+  local line first=1
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    if [ "$first" = 1 ]; then [ "$line" = "---" ] || return 0; first=0; continue; fi  # expected: no front matter, so no value
+    [ "$line" != "---" ] || return 0  # expected: the front matter ended without the key
+    if [[ "$line" == "$2:"* ]]; then line="${line:$((${#2} + 1))}"; printf '%s\n' "${line# }"; return 0; fi
+  done <"$1"
 }
 
 fm_has_block_list() {  # <file> <key>: succeed when the key is empty and the next non-blank, non-comment line is a "- " item, indented or not

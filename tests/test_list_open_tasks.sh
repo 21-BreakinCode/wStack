@@ -28,4 +28,13 @@ printf -- '---\ntask_id: 2026-11-19-oldlayout\nstatus: executing\n---\n' > "$vau
 out2="$(bash "$script" --vault "$vault" --tasks-dir T)"
 assert "both are listed" 'grep -q "^2026-11-18-b-two" <<<"$out2" && grep -q "^2026-11-19-oldlayout" <<<"$out2"'
 assert "folder column is the task root, not work/" '[ "$(grep "^2026-11-18-b-two" <<<"$out2" | cut -f4)" = "$vault/T/2026-11-18-b-two" ] && [ "$(grep "^2026-11-19-oldlayout" <<<"$out2" | cut -f4)" = "$vault/T/2026-11-19-oldlayout" ]'
+# One awk reads every spec.md, with the rules of fm_get: CRLF, a key below the closing ---, no front matter, an empty file.
+edge="$work_dir/Edge"; mkdir -p "$edge/T/2026-12-01-crlf/work" "$edge/T/2026-12-02-below/work" "$edge/T/2026-12-03-none" "$edge/T/2026-12-04-empty/work"
+printf -- '---\r\ntask_id: 2026-12-01-crlf\r\nstatus: delivered\r\n---\r\n' > "$edge/T/2026-12-01-crlf/work/spec.md"
+printf -- '---\ntask_id: 2026-12-02-below\nstatus: executing\n---\nworkspace_cwd: /not/this\nstatus: delivered\n' > "$edge/T/2026-12-02-below/work/spec.md"
+printf 'no front matter\nstatus: executing\n' > "$edge/T/2026-12-03-none/spec.md"
+: > "$edge/T/2026-12-04-empty/work/spec.md"
+edge_out="$(bash "$script" --vault "$edge" --tasks-dir T)"
+expected_edge="$(printf '\t\t\t%s\n\t\t\t%s\n2026-12-02-below\texecuting\t\t%s' "$edge/T/2026-12-03-none" "$edge/T/2026-12-04-empty" "$edge/T/2026-12-02-below")"
+assert "edge specs read as fm_get reads them" '[ "$edge_out" = "$expected_edge" ]'
 finish

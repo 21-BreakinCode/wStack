@@ -2,18 +2,16 @@
 """Risk contract: judgments and held steps in ~/.wstack/risk-contract.json. Run it through risk-record.sh and wstack-mode.sh."""
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
 import os
 import signal
-import subprocess
 import sys
-import tempfile
 import time
 from contextlib import contextmanager, suppress
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 LOCK_WAIT_S = 5
 STALE_LOCK_S = 30
@@ -50,6 +48,8 @@ def decision_for(source: str, level: int, quiet: bool) -> str:
 def quiet_on(cwd: str) -> bool:
     """The quiet_on of modes.sh: the ~/.wstack/quiet flag, or dev_mode only_local in the wStack.yaml of cwd."""
     modes_sh = Path(__file__).resolve().parent / "modes.sh"
+    import subprocess  # here, not at the top: only a lookup or a record needs it
+
     check = 'source "$1"; settings_dir="$2"; quiet_on'
     return subprocess.run(["bash", "-c", check, "_", str(modes_sh), cwd], check=False).returncode == 0
 
@@ -121,6 +121,8 @@ def append(entry: dict) -> dict:
             os.replace(contract_path(), aside)
             print(f"risk-record: {error}. Moved it to {aside} and started a new contract.", file=sys.stderr)
             entries = [stored]
+        import tempfile  # here, not at the top: only a record needs it
+
         fd, temp_name = tempfile.mkstemp(dir=str(wstack_dir()), prefix="risk-contract.")  # mkstemp makes it 0600
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -180,6 +182,8 @@ def _record(args: argparse.Namespace) -> str:
 
 
 def _parser() -> argparse.ArgumentParser:
+    import argparse  # here, not at the top: its import costs about 7 ms, and the two calls in _fast_args skip it
+
     parser = argparse.ArgumentParser(prog="risk_contract.py")
     actions = parser.add_subparsers(dest="action", required=True)
     record = actions.add_parser("record")
@@ -199,18 +203,30 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _fast_args(argv: list[str]) -> SimpleNamespace | None:
+    """The band asks held-count each turn, and the guard asks lookup for each judged step: both skip argparse."""
+    if argv == ["held-count"]:
+        return SimpleNamespace(action="held-count")
+    if len(argv) == 5 and argv[0] == "lookup" and argv[1] == "--cwd" and argv[3] == "--command" \
+            and os.path.isabs(argv[2]) and argv[4]:
+        return SimpleNamespace(action="lookup", cwd=argv[2], command=argv[4])
+    return None
+
+
 def main(argv: list[str]) -> int:
-    parser = _parser()
-    args = parser.parse_args(argv)
-    if args.action in ("record", "lookup") and not (os.path.isabs(args.cwd) and args.command):
-        parser.error("--cwd must be an absolute folder and --command must not be empty")
-    if args.action == "record" and args.source == "judge" and None in (args.undo, args.reach, args.undo_steps):
-        parser.error("--source judge needs --undo, --reach, and --undo-steps")
-    if args.action == "report" and args.since:
-        try:
-            parse_time(args.since)
-        except ValueError:  # handled: parser.error names the bad --since and exits 2
-            parser.error(f"--since is not an ISO time: {args.since}")
+    args = _fast_args(argv)
+    if args is None:
+        parser = _parser()
+        args = parser.parse_args(argv)
+        if args.action in ("record", "lookup") and not (os.path.isabs(args.cwd) and args.command):
+            parser.error("--cwd must be an absolute folder and --command must not be empty")
+        if args.action == "record" and args.source == "judge" and None in (args.undo, args.reach, args.undo_steps):
+            parser.error("--source judge needs --undo, --reach, and --undo-steps")
+        if args.action == "report" and args.since:
+            try:
+                parse_time(args.since)
+            except ValueError:  # handled: parser.error names the bad --since and exits 2
+                parser.error(f"--since is not an ISO time: {args.since}")
     if args.action == "lookup":
         try:
             judgment = lookup(args.cwd, args.command)

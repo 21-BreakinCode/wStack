@@ -7,7 +7,7 @@
 # Exit 0 done, 1 corrupt contract or busy lock (the file is kept), 2 bad call.
 set -euo pipefail
 
-contract_py="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/risk_contract.py"
+case "${BASH_SOURCE[0]}" in */*) contract_py="${BASH_SOURCE[0]%/*}/lib/risk_contract.py" ;; *) contract_py=lib/risk_contract.py ;; esac  # no dirname start
 action=record
 if [ "${1:-}" = lookup ]; then action=lookup; shift; fi
 exec python3 "$contract_py" "$action" "$@"

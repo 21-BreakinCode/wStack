@@ -198,11 +198,14 @@ rm -f "$HOME/.wstack/errors.log"
 # One jq call reads every field of the hook input. The values stay data, and an odd field shape reads as before.
 assert "hook input: a JSON value that is not an object: pass, and errors.log names it" '[ -z "$(printf "[1]" | "$BASH" "$guard")" ] && grep -q "guard.sh: hook input is not a JSON object, so the step went through unchecked: \[1\]" "$HOME/.wstack/errors.log"'
 rm -f "$HOME/.wstack/errors.log"
-assert "hook input: a tool_input that is a string: pass, no error" '[ -z "$(printf "{\"tool_name\":\"Bash\",\"tool_input\":\"x\"}" | "$BASH" "$guard")" ] && [ ! -e "$HOME/.wstack/errors.log" ]'
+# The payloads sit in variables: bash 3.2 misreads \" inside $( ) inside double quotes.
+string_input='{"tool_name":"Bash","tool_input":"x"}'
+assert "hook input: a tool_input that is a string: pass, no error" '[ -z "$(printf "%s" "$string_input" | "$BASH" "$guard")" ] && [ ! -e "$HOME/.wstack/errors.log" ]'
 assert "hook input: shell text in the command stays data" 'decide "echo \$(touch $work_dir/ran-1)\`touch $work_dir/ran-2\`'"'"'; touch $work_dir/ran-3" >/dev/null; [ ! -e "$work_dir/ran-1" ] && [ ! -e "$work_dir/ran-2" ] && [ ! -e "$work_dir/ran-3" ]'
 check ask $'gh pr merge 5\n\n'
 # A NUL drops, as bash drops it from $( ): gh pr me<NUL>rge reads as gh pr merge.
-assert "hook input: a NUL in the command drops" '[ "$(printf "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"gh pr me\\\\u0000rge 5\"},\"cwd\":\"%s\"}" "$feature_repo" | "$BASH" "$guard" | jq -r .hookSpecificOutput.permissionDecision)" = ask ]'
+nul_input="$(printf '{"tool_name":"Bash","tool_input":{"command":"gh pr me\\u0000rge 5"},"cwd":"%s"}' "$feature_repo")"
+assert "hook input: a NUL in the command drops" '[ "$(printf "%s" "$nul_input" | "$BASH" "$guard" | jq -r .hookSpecificOutput.permissionDecision)" = ask ]'
 cmd="bash scripts/stack-confirm-tree.sh $stack_id \"$stack_tree\""
 assert "tree approval: ask" '[ "$(decide "$cmd")" = "ask" ]'
 assert "tree approval: reason names app, branch, sha, ahead, behind, clean" '[ "$(guard_reason "$cmd")" = "$tree_reason" ]'

@@ -271,4 +271,20 @@ bash "$repo_root/scripts/launch-task.sh" --task-dir "$task_dir" --repo-path "$la
 assert "launch: keeps a user file" 'grep -qx "device: mobile" "$launch_repo/wStack.yaml"'
 assert "launch: mobile sets the spec" '[ "$(fm_get "$task_dir/spec.md" mobile)" = true ]'
 
+# The value reader: quotes, a comment, spaces, and a CRLF line end drop. The first key line counts.
+raw_file="$work_dir/raw.yaml"
+printf 'device: "mobile" # phone\r\ndev_mode:  '"'"'only_local'"'"'\ndev_mode: to_remote\ndecision:' > "$raw_file"
+raw() { (source "$repo_root/scripts/lib/settings.sh"; settings_raw_value "$raw_file" "$1"); }
+assert "raw value: quotes, comment, and CRLF drop" '[ "$(raw device)" = mobile ]'
+assert "raw value: the first key line counts" '[ "$(raw dev_mode)" = only_local ]'
+assert "raw value: a last line with no new line reads" '[ -z "$(raw decision)" ] && [ "$(raw decision | wc -l | tr -d " ")" = 1 ]'
+assert "raw value: an unset key prints nothing" '[ -z "$(raw nothing | od -c | head -c 1)" ]'
+# settings_cache_init finds wStack.yaml once; later reads of the same folder start no git. settings_init clears it.
+mkdir -p "$work_dir/no-git"; printf '#!/bin/sh\nexit 1\n' > "$work_dir/no-git/git"; chmod +x "$work_dir/no-git/git"
+mkdir -p "$repo/sub"  # a subfolder: finding its wStack.yaml needs git, unless the cache holds it
+cached_read() { (source "$repo_root/scripts/lib/settings.sh"; settings_cache_init "$repo/sub" || exit 1; PATH="$work_dir/no-git:$PATH"; settings_file "$repo/sub"; project_setting device "$repo/sub"); }
+assert "cache: a cached folder reads with no git" '[ "$(cached_read)" = "$(printf "%s\nlaptop" "$repo/wStack.yaml")" ]'
+assert "cache: another folder still asks git" '(source "$repo_root/scripts/lib/settings.sh"; settings_cache_init "$repo"; PATH="$work_dir/no-git:$PATH"; ! settings_file "$work_dir/no-git")'
+cache_repo="$work_dir/cache repo"; git init -q -b main "$cache_repo"
+assert "cache: no file is cached as none, and settings_init clears it" '(source "$repo_root/scripts/lib/settings.sh"; settings_cache_init "$cache_repo"; ! settings_file "$cache_repo" && settings_init "$cache_repo" >/dev/null && [ "$(settings_file "$cache_repo")" = "$cache_repo/wStack.yaml" ])'
 finish
