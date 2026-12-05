@@ -33,9 +33,9 @@ The first five rows are the five failure modes of the articles. The last five ar
 
 Problem: with a short prompt, an agent either builds too much in one pass or builds too little. A spec with wrong low-level detail also sends every later step the wrong way.
 
-How: `/start-task` turns the idea into `spec.md` with eight sections: Goal, Scope, Moves and renames, Verification plan, Non-undoable steps, Deliver targets, Contract changes, and Decisions. The user approves it on the task page before any work starts. Each code task gets its own git worktree and branch, so one task is one unit of work. The spec names what to deliver and how to prove it. It leaves the code design to Execute.
+How: `/start-task` turns the idea into `spec.md` with eight sections: Goal, Scope, Moves and renames, Verification plan, Non-undoable steps, Deliver targets, Contract changes, and Decisions. The user approves it before any work starts: the Plannotator Inbox asks the question with the task page attached, so the answer comes from the laptop, herdr, or the phone, and a typed `approve` works too. Each code task gets its own git worktree and branch, so one task is one unit of work. The spec names what to deliver and how to prove it. It leaves the code design to Execute.
 
-Files: `skills/start-task/SKILL.md`, `skills/start-task/references/confirmation.md`, `templates/spec.md`, `scripts/new-task-folder.sh`, `scripts/launch-task.sh`.
+Files: `skills/start-task/SKILL.md`, `skills/start-task/references/confirmation.md`, `skills/start-task/references/inbox.md`, `templates/spec.md`, `scripts/new-task-folder.sh`, `scripts/launch-task.sh`, `scripts/inbox-post.sh`, `scripts/inbox-read.sh`.
 
 Bet: the model under-scopes or over-scopes a short request, and it cannot tell "done" without a written target.
 
