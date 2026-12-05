@@ -44,7 +44,7 @@ date_in() { TZ="$1" date '+%u %H %M' | awk '{ print $1, $2 + 0, $3 + 0 }'; }
 # clock_matches <WSTACK_TIMEZONE> <TZ>: a minute can turn between two reads, so a match with the read before or after passes
 clock_matches() {
   local before clock after
-  before="$(date_in "$2")"; clock="$(clock_in "$1" 2>/dev/null)"; after="$(date_in "$2")"
+  before="$(date_in "$2")"; clock="$(clock_in "$1" 2>/dev/null)"; after="$(date_in "$2")"  # expected: the unknown-zone warning has its own assert
   [ "$clock" = "$before" ] || [ "$clock" = "$after" ]
 }
 assert "no WSTACK_TIMEZONE: the clock is UTC+8" 'clock_matches "" UTC-8'

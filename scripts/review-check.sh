@@ -12,6 +12,8 @@
 #          A non-empty "held" list in report.md is printed and is not a failure.
 #          When spec.md has plan_sha, the lines under "## Verification plan" must still hash to it. An empty plan_sha
 #          (a task approved before the lock) or a missing spec.md prints a warning and is not a failure.
+#          The plan's top-level "- " and "1. " items, minus "- allowed skip:" lines, must not outnumber the
+#          "## Evidence" lines. It is a count, not a match by name.
 #        review-check.sh lock <task_dir>
 #          Sets plan_sha in spec.md: the sha256 of the non-blank, non-comment lines under "## Verification plan".
 #          Confirmation runs it at the spec approval, before it sets approved_at, so the gate grades against the plan the user approved.
