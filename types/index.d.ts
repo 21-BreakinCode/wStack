@@ -1,22 +1,22 @@
-export type SettingKey = 'dev_mode' | 'decision'
-
-/** One line of `wstack-mode.sh status`: the value and where it comes from (wStack.yaml, default, or invalid). */
-export type SettingRow = { key: SettingKey; value: string; source: string }
-
 /**
- * The settings of the session's project. `file` is null when the project has no wStack.yaml. `task` is the id of the session's
- * open wStack task, null for none. `guard` is false when the kill switch is on. `enforce` is true when the sleep hooks act.
+ * The night and day state of the session's project. `file` is null when the project has no wStack.yaml. `modeSource` is the text in
+ * the brackets of the mode line, such as "window 22:00-08:00" or "flip until 22:00". `task` is the id of the session's open wStack
+ * task, null for none. `guard` is false when the kill switch is on. `enforce` is true when the night hooks act. `gone` holds the
+ * keys of wStack.yaml that no longer work, `notes` the leftover files and lines.
  */
 export type SettingsView = {
   file: string | null
-  rows: SettingRow[]
+  mode: string
+  modeSource: string
+  audience: string
+  queue: number
+  allow: string[]
   task: string | null
-  away: boolean
-  quiet: boolean
-  held: number
   guard: boolean
   errors: number
   enforce: boolean
+  gone: string[]
+  notes: string[]
 }
 
 /** One state the band shows in color, only while it applies. */

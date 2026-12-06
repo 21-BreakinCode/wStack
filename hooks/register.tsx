@@ -1,48 +1,55 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { BandWarning, SettingKey, SettingRow, SettingsView } from '../types'
+import type { BandWarning, SettingsView } from '../types'
 
 const COMMAND = 'wstack-set'
 const view = atom({ plugin: 'wstack', key: 'view' } as const, null as SettingsView | null)
-const CHOICES: Record<SettingKey, readonly [string, string]> = {
-  dev_mode: ['to_remote', 'only_local'],
-  decision: ['interact', 'sleep'],
-}
-const KEYS = Object.keys(CHOICES) as SettingKey[]
-const FILE_SOURCE = 'wStack.yaml'  // an old dev_mode name adds ", old name <name>: rename it" after it
-const USAGE = `usage: /${COMMAND} [<key> <value>]. Keys: dev_mode to_remote|only_local, decision interact|sleep. The value default uses the time default.`
+const USAGE = `usage: /${COMMAND} night|day|auto|audience <me|team>|night-window <HH:MM-HH:MM>`
+const TIME_WINDOW = /^\d\d:\d\d-\d\d:\d\d$/
 
 /** The wstack options that `status` reads to find the session's task, named as the wstack command hooks get them. */
 type OptionEnv = Record<string, string>
 
-/** Parses `wstack-mode.sh status`: "settings: <path>|none", "<key>: <value> (<source>)", and "task: <task_id>|none" lines. */
+const valueOf = (lines: string[], key: string) => lines.find(line => line.startsWith(`${key}: `))?.slice(key.length + 2)
+
+/** Parses the mode script `status`: "mode: <night|day> (<source>)", audience, queue, allow, guard, errors, settings, error, note, enforce, and task lines. */
 export function parseStatus(stdout: string): SettingsView {
   const lines = stdout.split('\n')
-  const fileLine = lines.find(line => line.startsWith('settings: '))
-  const file = fileLine && fileLine !== 'settings: none' ? fileLine.slice('settings: '.length) : null
-  const rows: SettingRow[] = []
-  for (const key of KEYS) {
-    const match = lines.map(line => line.match(new RegExp(`^${key}: (\\S+) \\((.+)\\)$`))).find(Boolean)
-    const [, value, source] = match ?? []
-    if (value && source) rows.push({ key, value, source })
-  }
-  const taskLine = lines.find(line => line.startsWith('task: '))
-  const task = taskLine && taskLine !== 'task: none' ? taskLine.slice('task: '.length) : null
-  const has = (line: string) => lines.includes(line)
-  const heldLine = lines.find(line => line.startsWith('held: '))
-  const errorsLine = lines.find(line => line.startsWith('errors: '))
+  const [, mode = 'day', modeSource = ''] = valueOf(lines, 'mode')?.match(/^(\S+) \((.*)\)$/) ?? []
+  const settingsPath = valueOf(lines, 'settings')
+  const task = valueOf(lines, 'task')
+  const allow = valueOf(lines, 'allow') ?? 'none'
   return {
-    file,
-    rows,
-    task,
-    away: has('away: on'),
-    quiet: has('quiet: on'),
-    held: Number(heldLine?.slice('held: '.length)) || 0,
-    guard: !has('guard: off'),  // an older status prints no guard line
-    errors: Number(errorsLine?.slice('errors: '.length)) || 0,
-    enforce: has('enforce: on'),
+    file: settingsPath && settingsPath !== 'none' ? settingsPath : null,
+    mode,
+    modeSource,
+    audience: valueOf(lines, 'audience') ?? 'team',
+    queue: Number(valueOf(lines, 'queue')) || 0,
+    allow: allow === 'none' ? [] : allow.split(', '),
+    task: task && task !== 'none' ? task : null,
+    guard: !lines.includes('guard: off'),
+    errors: Number(valueOf(lines, 'errors')) || 0,
+    enforce: lines.includes('enforce: on'),
+    gone: lines.filter(line => line.startsWith('error: ')).map(line => line.slice('error: '.length).split(' ')[0]),
+    notes: lines.filter(line => line.startsWith('note: ')).map(line => line.slice('note: '.length)),
   }
+}
+
+/** The short band label of a `note:` line: what is gone or unused, without the how-to-fix tail. */
+function noteLabel(note: string): string {
+  if (/^the \S+ file in /.test(note)) return 'old mode file is gone'
+  if (note.startsWith('device ')) return 'device is unused'
+  return note.split(' since ')[0]
+}
+
+/** The time the mode lasts to: a flip names it, a window ends at its other edge. */
+export function untilTime(settings: SettingsView): string | null {
+  const flipUntil = settings.modeSource.match(/^flip until (\S+)$/)
+  if (flipUntil) return flipUntil[1]
+  const window = settings.modeSource.match(/^window (\S+)-(\S+)$/)
+  if (!window) return null
+  return settings.mode === 'night' ? window[2] : window[1]
 }
 
 /** The states the band shows in color, the kill switch first. A normal session has none. */
@@ -50,25 +57,22 @@ export function warnings(settings: SettingsView): BandWarning[] {
   return [
     ...(settings.guard ? [] : [{ label: 'GUARD OFF', color: 'error' as const }]),
     ...(settings.errors > 0 ? [{ label: `errors: ${settings.errors}`, color: 'error' as const }] : []),
-    ...(settings.away ? [{ label: 'away: on', color: 'warning' as const }] : []),
-    ...(settings.quiet ? [{ label: 'quiet: on', color: 'warning' as const }] : []),
-    ...(settings.held > 0 ? [{ label: `held: ${settings.held}`, color: 'warning' as const }] : []),
+    ...settings.gone.map(key => ({ label: `${key} is gone: see /wstack:mode`, color: 'error' as const })),
+    ...settings.notes.map(note => ({ label: noteLabel(note), color: 'warning' as const })),
   ]
 }
 
-/** The value after a click: always the other choice, written to the file. Only `/wstack-set <key> default` brings the time default back. */
-export function nextValue(row: SettingRow): string {
-  const [first, second] = CHOICES[row.key]
-  return row.value === first ? second : first
+/** The mode button: "night · until 08:00", and "night (flipped) · until 08:00" after a flip. */
+export function buttonLabel(settings: SettingsView): string {
+  const flipped = settings.modeSource.startsWith('flip') ? ' (flipped)' : ''
+  const until = untilTime(settings)
+  return `${settings.mode}${flipped}${until ? ` · until ${until}` : ''}`
 }
 
-export function buttonLabel(row: SettingRow): string {
-  if (row.source === 'default') return `${row.key}: ${row.value} (auto)`
-  if (row.source.startsWith(FILE_SOURCE)) return `${row.key}: ${row.value}`
-  return `${row.key}: ${row.value} (${row.source})`
-}
+/** The mode a press switches to. */
+export const otherMode = (settings: SettingsView): 'night' | 'day' => (settings.mode === 'night' ? 'day' : 'night')
 
-/** Runs this plugin's wstack-mode.sh in the session's project, with the plugin root and session id a command hook gets. */
+/** Runs this plugin's mode script in the session's project, with the plugin root and session id a command hook gets. */
 async function runMode($: EngineInterface, optionEnv: OptionEnv, args: string[]) {
   const pluginEnv = await $.process.hookEnv()
   const modeScript = `${pluginEnv.CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh`
@@ -82,15 +86,20 @@ async function refresh($: EngineInterface, optionEnv: OptionEnv): Promise<Settin
   return settings
 }
 
-async function setValue($: EngineInterface, optionEnv: OptionEnv, key: string, value: string): Promise<string> {
-  const result = await runMode($, optionEnv, ['set', key, value])
+/** Runs one mode script command, refreshes the band, and answers its line or its error text. */
+async function runAndRefresh($: EngineInterface, optionEnv: OptionEnv, args: string[]): Promise<string> {
+  const result = await runMode($, optionEnv, args)
   await refresh($, optionEnv)
   return result.exitCode === 0 ? result.stdout.trim() : result.stderr.trim() || USAGE
 }
 
-async function clickSetting($: EngineInterface, optionEnv: OptionEnv, shownRow: SettingRow): Promise<void> {
-  // The other value of what the person saw, even when the file or the time default changed after the draw.
-  $.ui.toast(await setValue($, optionEnv, shownRow.key, nextValue(shownRow)))
+/** Maps the words of `/wstack-set` to mode script arguments; null when the words are not a command. */
+function modeArgs(words: string[]): string[] | null {
+  const [action, value] = words
+  if (words.length === 1 && ['night', 'day', 'auto'].includes(action)) return [action]
+  if (words.length === 2 && action === 'audience' && ['me', 'team'].includes(value)) return ['set', 'audience', value]
+  if (words.length === 2 && action === 'night-window' && TIME_WINDOW.test(value)) return ['set', 'night', value]
+  return null
 }
 
 export const register: Register = (on, options) => {
@@ -100,33 +109,33 @@ export const register: Register = (on, options) => {
   }
 
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: COMMAND, description: 'Show or set the wStack.yaml settings of this project' })
+    await $.command.register({ name: COMMAND, description: 'Show or flip the night and day mode of this project' })
     await refresh($, optionEnv)
     return next(e)
   })
 
   on('turn.complete', async ($, e, next) => {
-    await refresh($, optionEnv)  // the time defaults change over the day, and the file can change by hand
+    await refresh($, optionEnv)  // the window edges pass over the day, and the file can change by hand
     return next(e)
   })
 
   on('command.run', { command: COMMAND }, async ($, e) => {
-    const [key, value, ...rest] = e.args.trim().split(/\s+/).filter(Boolean)
-    if (key && value && rest.length === 0) return { text: await setValue($, optionEnv, key, value) }
-    if (key) return { text: USAGE }
+    const words = e.args.trim().split(/\s+/).filter(Boolean)
+    if (words.length > 0) {
+      const args = modeArgs(words)
+      return { text: args ? await runAndRefresh($, optionEnv, args) : USAGE }
+    }
     const settings = await refresh($, optionEnv)
     if (!settings?.file) return { text: 'This project has no wStack.yaml. Run /wstack:align-contract first.' }
-    const shown = settings.rows.map(row => `${row.key}: ${row.value} (${row.source})`).join('\n')
-    return { text: `${settings.file}\n${shown}\ntask: ${settings.task ?? 'none'}\n${USAGE}` }
+    return { text: `${settings.file}\n${buttonLabel(settings)}\naudience: ${settings.audience}\nqueue: ${settings.queue}\ntask: ${settings.task ?? 'none'}\n${USAGE}` }
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const settings = await read($, view)
-    if (e.props.hasSurvey || !settings) return next(e)  // null until wstack-mode.sh status answers
+    if (e.props.hasSurvey || !settings) return next(e)  // null until the status answers
     const { Box, Button, Text } = $.ui.resolve(e)
-    // What the hooks enforce, then each state that needs a look: the kill switch, the global flags, the held steps.
     const states = [
-      ...(settings.enforce ? [<Text key="enforce" color="success">{' sleep enforced'}</Text>] : []),
+      ...(settings.enforce ? [<Text key="enforce" color="success">{' night enforced'}</Text>] : []),
       ...warnings(settings).map(warning => <Text key={warning.label} color={warning.color}>{` ${warning.label}`}</Text>),
     ]
     // Shown in every project where the wstack plugin is on: the band is part of it.
@@ -142,10 +151,8 @@ export const register: Register = (on, options) => {
     return (
       <Box>
         <Text dimColor>wStack </Text>
-        {settings.rows.map(row => (
-          <Button key={row.key} label={buttonLabel(row)} onPress={() => clickSetting($, optionEnv, row)} />
-        ))}
-        <Text dimColor>{` task: ${settings.task ?? 'none'}`}</Text>
+        <Button key="mode" label={buttonLabel(settings)} onPress={async () => $.ui.toast(await runAndRefresh($, optionEnv, [otherMode(settings)]))} />
+        <Text dimColor>{` · audience ${settings.audience} · queue ${settings.queue} · task: ${settings.task ?? 'none'}`}</Text>
         {states}
       </Box>
     )
