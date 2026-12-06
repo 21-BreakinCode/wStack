@@ -83,9 +83,17 @@ settings_raw_value() {  # <file> <key>: the value after "<key>:", without quotes
   done <"$1"
 }
 
+# A write to the settings file checks each step, because its callers run it in an "||" list, where set -e is off.
+settings_write_failed() {  # <temp file> <file>: drops the temp file, names the file, and returns 2
+  rm -f "$1"
+  echo "settings: cannot write $2: it is unchanged" >&2
+  return 2
+}
+
 # settings_set <file> <key> <value> sets one key: audience me|team, or night HH:MM-HH:MM.
 # It replaces the line that settings_raw_value reads (the first one that starts with "<key>:"), else the first "# <key>: <word>"
-# line (never a help line), else appends one. It drops each later "<key>:" line. Fails on an unknown key or value.
+# line (never a help line), else appends one. It drops each later "<key>:" line. Returns 1 on an unknown key or value,
+# and 2 when the write fails (the file is unchanged).
 settings_set() {
   local file="$1" key="$2" value="$3" new_line temp_file
   case "$key:$value" in
@@ -97,7 +105,7 @@ settings_set() {
     decision:*|dev_mode:*) echo "settings: $(settings_gone_text "$key")" >&2; return 1 ;;
     *) echo "settings: unknown key or value: $key $value" >&2; return 1 ;;
   esac
-  temp_file="$(mktemp "$file.XXXXXX")"
+  temp_file="$(mktemp "$file.XXXXXX")" || { settings_write_failed "" "$file"; return 2; }
   awk -v key="$key" -v new_line="$new_line" '
     NR == FNR {  # first pass: find the line to replace
       if (!read_line && index($0, key ":") == 1) read_line = FNR
@@ -107,7 +115,8 @@ settings_set() {
     FNR == (read_line ? read_line : template_line) { print new_line; done = 1; next }
     done && index($0, key ":") == 1 { next }  # a later key line is never read, and it would come back after a default
     { print }
-    END { if (!done) print new_line }' "$file" "$file" >"$temp_file" && fm_replace "$temp_file" "$file"
+    END { if (!done) print new_line }' "$file" "$file" >"$temp_file" || { settings_write_failed "$temp_file" "$file"; return 2; }
+  fm_replace "$temp_file" "$file" || { settings_write_failed "$temp_file" "$file"; return 2; }
 }
 
 # ---- night mode (0.27.0) ----
@@ -194,12 +203,16 @@ mode_with_source() {
 }
 
 # settings_flip <file> night|day|auto: writes "flip: <mode> <epoch of the next window edge>", or auto removes the line.
+# Returns 2 when the write fails (the file is unchanged).
 settings_flip() {
-  local file="$1" flip_mode="$2" dir="${1%/*}" temp_file next_edge
+  local file="$1" flip_mode="$2" dir="${1%/*}" temp_file next_edge grep_status=0
   case "$flip_mode" in night|day|auto) ;; *) echo "settings: flip needs night, day, or auto, not $flip_mode" >&2; return 1 ;; esac
   next_edge="$(settings_next_edge_epoch "$dir")"
-  temp_file="$(mktemp "$file.XXXXXX")"
-  { grep -v '^flip:' "$file" || true; [ "$flip_mode" = auto ] || echo "flip: $flip_mode $next_edge"; } >"$temp_file" && fm_replace "$temp_file" "$file"  # expected: grep -v exits 1 when no line is left
+  temp_file="$(mktemp "$file.XXXXXX")" || { settings_write_failed "" "$file"; return 2; }
+  grep -v '^flip:' "$file" >"$temp_file" || grep_status=$?  # handled: 1 means no line is left; 2 or more is an error, returned below
+  [ "$grep_status" -le 1 ] || { settings_write_failed "$temp_file" "$file"; return 2; }
+  if [ "$flip_mode" != auto ] && ! echo "flip: $flip_mode $next_edge" >>"$temp_file"; then settings_write_failed "$temp_file" "$file"; return 2; fi
+  fm_replace "$temp_file" "$file" || { settings_write_failed "$temp_file" "$file"; return 2; }
 }
 
 # The awk value() of an allow_risk_move line: a quoted value ends at its closing quote. allow_risk_entries and
@@ -242,10 +255,10 @@ allow_risk_move_names() { allow_risk_entries "${1:-$PWD}" | cut -f1; }  # [dir]:
 
 # allow_risk_remove <file> <move> drops every allow_risk_move entry whose move: is that move, and keeps the file mode.
 # Entries split as allow_risk_entries splits them: each "- " line starts one, and its move: can be on any line of it.
-# Fails when no line changed.
+# Returns 1 when no line changed, and 2 when the write fails (the file is unchanged).
 allow_risk_remove() {
   local file="$1" temp_file
-  temp_file="$(mktemp "$file.XXXXXX")"
+  temp_file="$(mktemp "$file.XXXXXX")" || { settings_write_failed "" "$file"; return 2; }
   awk -v move="$2" "$allow_value_awk"'
     function flush() { if (entry_move != move) printf "%s", entry_text; entry_text = ""; entry_move = ""; in_entry = 0 }
     /^allow_risk_move:/ { in_block = 1; print; next }
@@ -254,9 +267,9 @@ allow_risk_remove() {
     /^[ \t]*-[ \t]/ { flush(); in_entry = 1; entry_line = $0; sub(/^[ \t]*-[ \t]+/, "", entry_line); if (entry_line ~ /^move:/) entry_move = value(entry_line, 1); entry_text = $0 "\n"; next }
     in_entry { entry_text = entry_text $0 "\n"; if ($0 ~ /^[ \t]*move:/) entry_move = value($0, 1); next }
     { print }
-    END { flush() }' "$file" >"$temp_file"
+    END { flush() }' "$file" >"$temp_file" || { settings_write_failed "$temp_file" "$file"; return 2; }
   if cmp -s "$temp_file" "$file"; then rm -f "$temp_file"; return 1; fi
-  fm_replace "$temp_file" "$file"
+  fm_replace "$temp_file" "$file" || { settings_write_failed "$temp_file" "$file"; return 2; }
 }
 
 allow_risk_move_undo() {  # <move> [dir]: the undo text of the first entry for that move

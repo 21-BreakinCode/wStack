@@ -24,7 +24,7 @@ usage() {
 # that mode_with_source wrote on stderr (they come before its one stdout line).
 mode_line() {
   local mode_output mode_rest
-  mode_output="$(mode_with_source "$PWD" 2>&1)"
+  mode_output="$(mode_with_source "$PWD" 2>&1)" || { printf '%s\n' "$mode_output" >&2; exit 1; }
   mode_warnings=""; [[ "$mode_output" != *$'\n'* ]] || mode_warnings="${mode_output%$'\n'*}"
   read -r mode_name mode_rest <<<"${mode_output##*$'\n'}"
   echo "mode: $mode_name ($mode_rest)"
@@ -41,7 +41,7 @@ case "${1:-}" in
   night|day|auto)
     [ $# -eq 1 ] || usage
     settings_path="$(need_settings_file)"
-    settings_flip "$settings_path" "$1"
+    settings_flip "$settings_path" "$1" || exit 2
     mode_line
     [ -z "$mode_warnings" ] || printf '%s\n' "$mode_warnings" >&2 ;;
   status)
@@ -81,7 +81,8 @@ case "${1:-}" in
       case "$allow_line" in
         "") ;;
         "settings: "*) allow_warnings+="$allow_line"$'\n' ;;
-        *) allow_names+="${allow_names:+, }${allow_line%%$'\t'*}" ;;
+        *$'\t'*) allow_names+="${allow_names:+, }${allow_line%%$'\t'*}" ;;
+        *) allow_warnings+="$allow_line"$'\n' ;;  # an entry always has tabs, so this is an error line (awk cannot read the file)
       esac
     done <<<"$(allow_risk_entries "$PWD" 2>&1)"
     echo "allow: ${allow_names:-none}"
@@ -129,23 +130,27 @@ case "${1:-}" in
         entry="  - move: $move"
         [ -z "$match_text" ] || entry="$entry"$'\n'"    match: \"$match_text\""
         entry="$entry"$'\n'"    undo: \"$undo\""$'\n'"    why: \"$why\""
-        temp_file="$(mktemp "$settings_path.XXXXXX")"
+        temp_file="$(mktemp "$settings_path.XXXXXX")" || { settings_write_failed "" "$settings_path"; exit 2; }
         if grep -q '^allow_risk_move:' "$settings_path"; then
           ENTRY="$entry" awk '
             function put() { if (in_block && !put_done) { print ENVIRON["ENTRY"]; put_done = 1 } }
             /^allow_risk_move:/ { in_block = 1; print; next }
             in_block && /^[^ \t#]/ { put(); in_block = 0 }
             { print }
-            END { put() }' "$settings_path" >"$temp_file"
+            END { put() }' "$settings_path" >"$temp_file" || { settings_write_failed "$temp_file" "$settings_path"; exit 2; }
         else
-          { cat "$settings_path"; [ -z "$(tail -c1 "$settings_path")" ] || echo; printf 'allow_risk_move:\n%s\n' "$entry"; } >"$temp_file"  # a last line with no new line keeps its own line
+          # a last line with no new line keeps its own line
+          { cat "$settings_path" && { [ -z "$(tail -c1 "$settings_path")" ] || echo; } && printf 'allow_risk_move:\n%s\n' "$entry"; } >"$temp_file" \
+            || { settings_write_failed "$temp_file" "$settings_path"; exit 2; }
         fi
-        fm_replace "$temp_file" "$settings_path"
+        fm_replace "$temp_file" "$settings_path" || { settings_write_failed "$temp_file" "$settings_path"; exit 2; }
         echo "allow: $move added" ;;
       remove:3)
         settings_path="$(need_settings_file)"
         allow_risk_move_names "$PWD" | grep -qx "$3" || { echo "wstack-mode.sh: $3 is not allowed here" >&2; exit 1; }
-        allow_risk_remove "$settings_path" "$3" || { echo "wstack-mode.sh: found no allow_risk_move entry for $3 to remove: edit wStack.yaml by hand" >&2; exit 1; }
+        remove_status=0; allow_risk_remove "$settings_path" "$3" || remove_status=$?  # handled: each status is named below
+        [ "$remove_status" != 1 ] || { echo "wstack-mode.sh: found no allow_risk_move entry for $3 to remove: edit wStack.yaml by hand" >&2; exit 1; }
+        [ "$remove_status" = 0 ] || exit 2  # the write failed: stderr named the file, which is unchanged
         if allow_risk_move_names "$PWD" | grep -qx "$3"; then
           echo "wstack-mode.sh: $3 is still allowed after the remove: edit wStack.yaml by hand" >&2; exit 1
         fi

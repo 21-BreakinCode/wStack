@@ -304,6 +304,26 @@ assert "status: the bad value lines come in the order window, flip, allow, audie
 printf 'audience: team\n' >"$cmd_repo/wStack.yaml"; chmod 644 "$cmd_repo/wStack.yaml"
 run_mode set audience me >/dev/null; run_mode allow add deploy "redeploy old" why >/dev/null; run_mode allow remove deploy >/dev/null; run_mode night >/dev/null
 assert "set, allow add, allow remove, and night keep the file mode 644" '[ "$(stat -f %Lp "$cmd_repo/wStack.yaml" 2>/dev/null || stat -c %a "$cmd_repo/wStack.yaml")" = 644 ] && grep_all -x "audience: me" "$cmd_repo/wStack.yaml" && grep_all "^flip: night " "$cmd_repo/wStack.yaml"'  # expected: BSD stat first, then GNU stat
+# A write that fails part way (a full disk, a write error) leaves the file as it was, and the call exits 2 with the
+# error. The shims write one line, then fail, for the one write step of each call; every other call runs the real tool.
+write_fail_bin="$work_dir/write-fail-bin"; mkdir -p "$write_fail_bin"
+printf '#!/bin/bash\ncase " $* " in *" move="*|*" key="*) echo partial; echo "awk: write error" >&2; exit 2 ;; esac\n[ -z "${ENTRY:-}" ] || { echo partial; echo "awk: write error" >&2; exit 2; }\nexec %s "$@"\n' "$(command -v awk)" > "$write_fail_bin/awk"
+printf '#!/bin/bash\ncase " $* " in *" -v ^flip: "*) echo partial; echo "grep: write error" >&2; exit 2 ;; esac\nexec %s "$@"\n' "$(command -v grep)" > "$write_fail_bin/grep"
+chmod +x "$write_fail_bin/awk" "$write_fail_bin/grep"
+while IFS='|' read -r label call; do
+  printf 'night: 22:00-08:00\naudience: team\nallow_risk_move:\n  - move: deploy\n    undo: redeploy\n    why: x\n' >"$cmd_repo/wStack.yaml"
+  cp "$cmd_repo/wStack.yaml" "$work_dir/settings-before"
+  write_rc=0; write_out="$(eval "PATH=\"$write_fail_bin:\$PATH\" run_mode $call")" || write_rc=$?
+  assert "a failed write in $label: exit 2, the error shows, the file and its folder are unchanged" '[ "$write_rc" = 2 ] && grep_all "write error" <<<"$write_out" && cmp -s "$work_dir/settings-before" "$cmd_repo/wStack.yaml" && [ -z "$(find "$cmd_repo" -maxdepth 1 -name "wStack.yaml.*")" ]'
+done <<'EOF'
+allow remove|allow remove deploy
+allow add|allow add merge "gh pr reopen" why
+set|set audience me
+night|night
+EOF
+# An unreadable settings file: the reader's error never shows as an allow name.
+chmod 000 "$cmd_repo/wStack.yaml"; unreadable_status="$(run_mode status || true)"; chmod 644 "$cmd_repo/wStack.yaml"  # expected: status fails on the unreadable file; its output is the check
+assert "status on an unreadable settings file: allow: none, and the error stays out of the allow line" 'grep_all -x "allow: none" <<<"$unreadable_status" && ! grep_all "^allow: .*awk" <<<"$unreadable_status"'
 assert "status: good settings print no error line" '! grep_all "^error:" <<<"$(printf "night: 23:00-07:00\naudience: me\n" >"$cmd_repo/wStack.yaml"; run_mode status)"'
 # A1: allow add on a file whose last line has no new line keeps that line.
 printf 'audience: me' >"$cmd_repo/wStack.yaml"
