@@ -96,12 +96,20 @@ timeline_rows=""
 ' "$task_dir/run-log.md")"
 [ -z "$timeline_rows" ] || sections+=(Timeline)
 
-# Queue: held targets of report.md, then the risk contract entries of this workspace since the task started.
+# Queue: held targets of report.md that have no item in its targets list yet, then the risk contract entries of this
+# workspace since the task started.
 queue_rows="" queue_note=""
 if [ -f "$task_dir/report.md" ]; then
-  while IFS= read -r held_name; do
-    [ -z "$held_name" ] || queue_rows="$queue_rows| Waiting for your Ship | ${held_name//|//} | |"$'\n'
-  done < <(fm_get "$task_dir/report.md" held | tr -d '[]" ' | tr ',' '\n')
+  held_json="$(fm_get "$task_dir/report.md" held)"; shipped_json="$(fm_get "$task_dir/report.md" targets)"
+  if held_names="$(jq -rn --argjson held "${held_json:-[]}" --argjson shipped "${shipped_json:-[]}" \
+      '[$shipped[]? | if type == "object" then .target else . end] as $done | $held[]? | select(. as $name | $done | index([$name]) | not)' 2>&1)"; then
+    while IFS= read -r held_name; do
+      [ -z "$held_name" ] || queue_rows="$queue_rows| Waiting for your Ship | ${held_name//|//} | |"$'\n'
+    done <<< "$held_names"
+  else
+    echo "build-task-page: warning: queue: held or targets in report.md is not a JSON array: $held_names" >&2
+    queue_note="queue: held or targets in report.md is not a JSON array"
+  fi
 fi
 workspace_cwd="$(fm_get "$task_dir/spec.md" workspace_cwd)"
 started_at=""

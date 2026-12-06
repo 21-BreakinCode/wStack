@@ -117,7 +117,7 @@ sed -i.bak "s|^workspace_cwd:.*|workspace_cwd: $night_workspace|" "$night/spec.m
 rm "$night/spec.md.bak"
 cp "$develop/sleep-decisions.md" "$night/night-decisions.md"
 printf -- '---\ntask_id: 2026-01-01-sample\nstarted_at: 2026-12-06T22:10:00+08:00\n---\n\n## Steps\n\n- 2026-12-06T22:11:00+08:00 step wrote the parser\n- 2026-12-06T22:30:00+08:00 retry test failed once | rerun\n- 2026-12-06T22:40:00+08:00 stop needs a human\n' > "$night/run-log.md"
-printf -- '---\ntask_id: 2026-01-01-sample\ntargets: ["api","web"]\nheld: ["web","docs"]\n---\n\n## What shipped\n\nx\n' > "$night/report.md"
+printf -- '---\ntask_id: 2026-01-01-sample\ntargets: [{"target":"api","url":"u"},"web"]\nheld: ["open a pull request","docs","api"]\n---\n\n## What shipped\n\nx\n' > "$night/report.md"
 night_home="$work_root/night-home"
 mkdir -p "$night_home/.wstack"
 cat > "$night_home/.wstack/risk-contract.json" <<EOF
@@ -138,7 +138,7 @@ assert "night build exits 0" '[ "$night_build_exit" -eq 0 ]'
 assert "nav order: decisions, timeline, queue" '[ "$(nav_anchors_of "$page" | tr "\n" " ")" = "design develop-details review-points decisions timeline queue " ]'
 assert "night-decisions.md rows fill Decisions" 'grep -q "| Retry limit" "$page"'
 assert "timeline has one row per step line, pipes in a step become slashes" '[ "$(grep -c "^<p>| 2026-12-06T22:[0-9:+]* | \(step\|retry\|stop\) |" "$page")" -eq 3 ] && grep -qF "failed once / rerun" "$page"'
-assert "queue lists held names first" '[ "$(line_of "$page" "Waiting for your Ship | web")" -lt "$(line_of "$page" "| Held |")" ] && grep -qF "Waiting for your Ship | docs" "$page"'
+assert "queue lists held names first, multi-word names whole, shipped targets dropped" '! grep -qF "Waiting for your Ship | api" "$page" && [ "$(line_of "$page" "Waiting for your Ship | open a pull request")" -lt "$(line_of "$page" "| Held |")" ] && grep -qF "Waiting for your Ship | docs" "$page"'
 assert "queue lists contract Held, Stopped, and night Went on of this workspace since the start" 'grep -qF "| Held | \`git push origin main\` | level 2 |" "$page" && grep -qF "| Stopped | \`gh pr merge 5\` | level 3 |" "$page" && grep -qF "| Ran at night | \`stack approve api\` | level 1 |" "$page"'
 assert "queue order: held names, Held and Stopped, then Ran at night" '[ "$(line_of "$page" "Waiting for your Ship | docs")" -lt "$(line_of "$page" "| Held |")" ] && [ "$(line_of "$page" "| Stopped |")" -lt "$(line_of "$page" "| Ran at night |")" ] && [ "$(line_of "$page" "| Held |")" -lt "$(line_of "$page" "| Ran at night |")" ]'
 assert "queue cell: backticks become quotes, newline and pipe cannot break the row" 'grep -qF "| Held | \`echo '"'"'date'"'"' ls / wc\` | level 2 |" "$page"'
@@ -158,7 +158,7 @@ mkdir -p "$bad_home/.wstack"
 echo '{not json' > "$bad_home/.wstack/risk-contract.json"
 bad_exit=0
 HOME="$bad_home" WSTACK_PAGE_CLI="$fake_cli" bash "$build" --task-dir "$night" --work-dir "$work_root/badcontract/tmp" --page "$work_root/badcontract.html" --active review >/dev/null 2>"$work_root/badcontract.err" || bad_exit=$?
-assert "unreadable contract: page builds with the note and held names, and the warning is printed" '[ "$bad_exit" -eq 0 ] && grep -qF "queue: could not read the risk contract: " "$work_root/badcontract.html" && grep -qF "Waiting for your Ship | web" "$work_root/badcontract.html" && grep -q "could not read the risk contract" "$work_root/badcontract.err"'
+assert "unreadable contract: page builds with the note and held names, and the warning is printed" '[ "$bad_exit" -eq 0 ] && grep -qF "queue: could not read the risk contract: " "$work_root/badcontract.html" && grep -qF "Waiting for your Ship | open a pull request" "$work_root/badcontract.html" && grep -q "could not read the risk contract" "$work_root/badcontract.err"'
 
 missing_anchors=0
 for case_name in design develop review; do

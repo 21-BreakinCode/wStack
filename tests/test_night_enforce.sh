@@ -35,7 +35,7 @@ ask_reason() {
     | bash "$repo_root/scripts/guard.sh" | jq -r '.hookSpecificOutput.permissionDecisionReason'
 }
 
-night_ask_text="wStack night is on for task 2026-12-05-alpha: do not ask the user. Pick the option by \"night\" in skills/start-task/references/decisions.md, and append a row to night-decisions.md. /wstack:mode day lifts this for this repository."
+night_ask_text="wStack night is on for task 2026-12-05-alpha: do not ask the user. Pick the option by \"night\" in skills/start-task/references/decisions.md, and append a row to night-decisions.md. To lift this for this repository, the user presses the mode in the band, or types: ! bash \"$repo_root/scripts/wstack-mode.sh\" day"
 assert "AskUserQuestion in a task session at night is denied" '[ "$(ask_decision s-task)" = deny ]'
 assert "the deny reason is the night text" '[ "$(ask_reason s-task)" = "$night_ask_text" ]'
 assert "AskUserQuestion in another session passes" '[ "$(ask_decision s-other)" = pass ]'

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Open a pull request with GitHub copies of the evidence attached (gh 2.99.0+, `gh pr create --attach`).
 # usage: pr-attach.sh --task-id <id> --title <t> --body-file <f> --max-mb <n> [--base <branch>] [--head <branch>] [--allow-ghes] [--repo <owner/repo> --local-only-repos <list>] <evidence files...>
-# --head <branch>: that branch has an open pull request: prints its URL, exits 0, creates nothing (the quiet check runs first).
+# --head <branch>: that branch has an open pull request: prints its URL, exits 0, creates nothing (the night queue check runs first).
 # Copies go to $WSTACK_EVIDENCE_ROOT/<id>/gh/ (WSTACK_EVIDENCE_ROOT defaults to /tmp/wstack-evidence; tests override it).
 # Not github.com and no --allow-ghes: creates the PR without attachments, prints "attachments skipped: not github.com".
 # Repo in --local-only-repos: creates the PR without attachments, prints "attachments skipped: repo <repo> is in local_evidence_only_repos".
@@ -12,7 +12,7 @@
 # so two inputs never share an output path. '#' in a name becomes '_' (gh reads '#' as alt text).
 # Exit codes: 0 PR created (attachments may have failed), 1 bad input, 2 usage,
 # 3 PR not created (gh failed without printing a URL; no retry, to avoid a duplicate PR),
-# 4 held: quiet mode is on, so nothing was created.
+# 4 queued: night with audience team, so nothing was created.
 set -euo pipefail
 
 usage() { echo "usage: pr-attach.sh --task-id <id> --title <t> --body-file <f> --max-mb <n> [--base <b>] [--allow-ghes] <files...>" >&2; exit 2; }

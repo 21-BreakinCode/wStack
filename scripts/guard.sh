@@ -97,7 +97,7 @@ if [ "$tool_name" = "AskUserQuestion" ]; then
   fi
   if grep -qx "enforce: on" <<<"$mode_status"; then
     task_id="$(sed -n 's/^task: //p' <<<"$mode_status")"
-    emit_json deny "wStack night is on for task $task_id: do not ask the user. Pick the option by \"night\" in skills/start-task/references/decisions.md, and append a row to night-decisions.md. /wstack:mode day lifts this for this repository."
+    emit_json deny "wStack night is on for task $task_id: do not ask the user. Pick the option by \"night\" in skills/start-task/references/decisions.md, and append a row to night-decisions.md. To lift this for this repository, the user presses the mode in the band, or types: ! bash \"$scripts_dir/wstack-mode.sh\" day"
   fi
   exit 0
 fi
