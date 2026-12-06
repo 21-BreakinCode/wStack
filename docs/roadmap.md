@@ -22,6 +22,10 @@ The skill text is 248 KB. A code task loads about 116 KB of it. Set a size budge
 
 The guard watches Bash commands only. A post through an MCP tool, such as a chat or ticket message, reaches the team and the night queue does not hold it. A hook for MCP tool calls would place each post tool in the queue rules. Failure it stops: a night message that others see.
 
+## Remote rewrites in a me repository
+
+The push grant in a me repository needs a named remote of that repository. A command can still point that name at another repository. One example is `git -c remote.origin.pushurl=<path> push origin main`, and `git remote set-url` in an earlier call is another. A fix: the guard drops the grant for any `-c remote.*` or `GIT_CONFIG_*` setting and ask for `git remote set-url`. Failure it stops: a push that reaches another repository with no ask.
+
 ## Risk map in the service contract
 
 Today wStack judges the undo cost of a command, not of the files that it changes. A `risk` section in the service contract will name the paths that are hard to undo, each with a level, a reason, and an undo path. wStack proposes entries, and the user approves them in the contract gate. Confirmation then rates the task from the files that the spec plans to change. At night, wStack approves the spec only for a low rating.
