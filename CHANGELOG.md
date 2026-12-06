@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.28.0 - 2026-12-06
+
+- **feat:** Every wStack page (task page, evidence, retro, stack report, contract drawing) uses the answer-me-with-html theme `cr-nightshift`. If `<AM_HOME or ~/.answer-me-with-html>/themes/cr-nightshift.json` exists, `render-page.sh` reads it. Else it uses the bundled `themes/night-shift.json`, which is now a copy of `cr-nightshift`. The copy adds diagram colors and CJK fonts, and it drops the old phone toolbar rules.
+
 ## 0.27.3 - 2026-12-06
 
 - **fix:** The night queue no longer holds a heredoc that feeds a script file, such as `node am.mjs render - <<'EOF'`. Its body is the stdin of that script, so a `curl` line in it is data. This applies to node, python, python3, ruby, and perl with a script file. `node - <<'EOF'`, `python3 <<'EOF'`, and a pipe into a shell still queue.

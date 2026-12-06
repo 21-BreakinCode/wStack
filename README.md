@@ -46,7 +46,7 @@ A `code` or `ops` task runs the contract gate in Confirmation. The gate finds th
 
 ## Task pages and answers
 
-Each task has one page, `~/.wstack/pages/<task_id>/task.html`, in the Night Shift theme. wStack asks every question in the [Plannotator Inbox](https://github.com/backnotprop/plannotator) (Apache-2.0 or MIT), with the page attached. You answer with one click on the laptop, in herdr, or on the phone. With the plannotator Claude Code plugin, the answer comes back to the session as its next turn. Without it, type `inbox`, and wStack reads the answer. A typed answer such as `approve` always works.
+Each task has one page, `~/.wstack/pages/<task_id>/task.html`, in the Night Shift theme. If answer-me-with-html has the theme file `themes/cr-nightshift.json`, every page uses that file. Else it uses the bundled copy. wStack asks every question in the [Plannotator Inbox](https://github.com/backnotprop/plannotator) (Apache-2.0 or MIT), with the page attached. You answer with one click on the laptop, in herdr, or on the phone. With the plannotator Claude Code plugin, the answer comes back to the session as its next turn. Without it, type `inbox`, and wStack reads the answer. A typed answer such as `approve` always works.
 
 Install plannotator, then turn its Inbox on once:
 
