@@ -8,7 +8,7 @@ Set `$page` to `$HOME/.wstack/pages/<task_id>/task.html`. The caller names the a
 
 1. Run `bash "$scripts/inbox-post.sh" --task-dir "$task_dir" --page "$page" --ask <ask>`.
 2. Act on its exit code:
-   - 0: tell the user the `link:` line. With `device: laptop` (from `wstack-mode.sh status`), also give the page link that `bash "$scripts/page-url.sh" "$page"` prints.
+   - 0: tell the user the `link:` line and the page link that `bash "$scripts/page-url.sh" "$page"` prints.
    - 3: plannotator is missing or its Inbox is off. Tell the user the stderr text: it names the fix. Give the page link that `bash "$scripts/page-url.sh" "$page"` prints. Write a `step` line with the stderr text in `run-log.md`.
    - 1 or 2: tell the user the stderr text and write it as a `step` line in `run-log.md`. Give the page link as for exit 3.
 3. End the reply with one line: answer in the Plannotator Inbox, or type the caller's words here. End the reply. Wait. The task never stops because of the Inbox: the typed answer always works.

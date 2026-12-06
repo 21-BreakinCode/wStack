@@ -16,11 +16,11 @@ git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 setting() { (source "$repo_root/scripts/lib/settings.sh"; project_setting "$1" "${2:-$repo}"); }
 mode_on() { (source "$repo_root/scripts/lib/modes.sh"; settings_dir="${2:-$repo}"; "$1"); }
 
-assert "no file: nothing" '[ -z "$(setting dev_mode)" ] && [ -z "$(setting device)" ]'
+assert "no file: nothing" '[ -z "$(setting dev_mode)" ] && [ -z "$(setting decision)" ]'
 assert "no file: quiet off" '! mode_on quiet_on && ! mode_on away_on'
 
 cp "$repo_root/templates/wStack.yaml" "$repo/wStack.yaml"
-assert "template: Monday 10:00" '[ "$(setting device)" = laptop ] && [ "$(setting dev_mode)" = to_remote ] && [ "$(setting decision)" = interact ]'
+assert "template: Monday 10:00, and device is not a setting" '[ -z "$(setting device)" ] && [ "$(setting dev_mode)" = to_remote ] && [ "$(setting decision)" = interact ]'
 assert "template: to_remote ends at 18:30" '[ "$(WSTACK_CLOCK="1 18 29" setting dev_mode)" = to_remote ] && [ "$(WSTACK_CLOCK="1 18 30" setting dev_mode)" = only_local ]'
 assert "template: a clock without minutes reads :00" '[ "$(WSTACK_CLOCK="1 18" setting dev_mode)" = to_remote ] && [ "$(WSTACK_CLOCK="1 8" setting dev_mode)" = only_local ]'
 assert "template: Saturday 10:00 is only_local" '[ "$(WSTACK_CLOCK="6 10" setting dev_mode)" = only_local ]'
@@ -30,14 +30,14 @@ assert "default only_local turns quiet mode on" 'WSTACK_CLOCK="6 10" mode_on qui
 assert "default sleep turns away mode on" 'WSTACK_CLOCK="3 2" mode_on away_on'
 
 printf 'device: mobile\ndev_mode: "work"  # night shift\ndecision: sleep\n' >"$repo/wStack.yaml"
-assert "set values: the old name work reads as to_remote" '[ "$(setting device)" = mobile ] && [ "$(WSTACK_CLOCK="6 23" setting dev_mode)" = to_remote ] && [ "$(setting decision)" = sleep ]'
+assert "set values: the old name work reads as to_remote" '[ "$(WSTACK_CLOCK="6 23" setting dev_mode)" = to_remote ] && [ "$(setting decision)" = sleep ]'
 assert "set to_remote beats the night default" '! WSTACK_CLOCK="6 23" mode_on quiet_on'
 mkdir -p "$HOME/.wstack"; touch "$HOME/.wstack/quiet"
 assert "the quiet flag still wins" 'mode_on quiet_on'
 rm "$HOME/.wstack/quiet"
 
 printf 'device: tablet\ndev_mode: party\ndecision: maybe\n' >"$repo/wStack.yaml"
-assert "invalid values count as the safe ones" '[ "$(setting device)" = laptop ] && [ "$(setting dev_mode)" = only_local ] && [ "$(setting decision)" = interact ]'
+assert "invalid values count as the safe ones" '[ "$(setting dev_mode)" = only_local ] && [ "$(setting decision)" = interact ]'
 
 clock_in() { (unset WSTACK_CLOCK; export WSTACK_TIMEZONE="$1"; source "$repo_root/scripts/lib/settings.sh"; settings_clock); }
 date_in() { TZ="$1" date '+%u %H %M' | awk '{ print $1, $2 + 0, $3 + 0 }'; }
@@ -73,11 +73,12 @@ assert "status: the 0.16.0 name local_only reads as only_local with a rename not
 printf 'dev_mode: work\n' >"$repo/wStack.yaml"
 status_out="$(cd "$repo" && WSTACK_CLOCK="6 23" bash "$repo_root/scripts/wstack-mode.sh" status)"
 assert "status: the old name work reads as to_remote with a rename note" 'grep -qx "quiet: off" <<<"$status_out" && grep -qx "dev_mode: to_remote (wStack.yaml, old name work: rename it)" <<<"$status_out"'
-printf 'dev_mode: only_local\n' >"$repo/wStack.yaml"
-assert "status: default source" 'grep -qx "device: laptop (default)" <<<"$status_out"'
+printf 'device: mobile\ndev_mode: only_local\n' >"$repo/wStack.yaml"
+status_out="$(cd "$repo" && bash "$repo_root/scripts/wstack-mode.sh" status)"
+assert "status: a device line gets the unused note and no row" 'grep -qx "note: device in wStack.yaml is unused since 0.26.3: delete that line" <<<"$status_out" && ! grep -q "^device:" <<<"$status_out"'
 no_repo="$work_dir/plain"; mkdir -p "$no_repo"
 status_out="$(cd "$no_repo" && bash "$repo_root/scripts/wstack-mode.sh" status)"
-assert "status: no file" 'grep -qx "settings: none" <<<"$status_out" && grep -qx "device: not set" <<<"$status_out"'
+assert "status: no file" 'grep -qx "settings: none" <<<"$status_out" && grep -qx "dev_mode: not set" <<<"$status_out" && ! grep -q "device" <<<"$status_out"'
 
 # status names the open task of the session: its session id in any folder, else the worktree that wStack made for it.
 vault="$work_dir/vault"
@@ -201,8 +202,10 @@ assert "set: the old name quiet is refused and names only_local" '[ "$rc" = 2 ] 
 rc=0; old_name_err="$(cd "$set_repo" && bash "$repo_root/scripts/wstack-mode.sh" set dev_mode local_only 2>&1 >/dev/null)" || rc=$?
 assert "set: the 0.16.0 name local_only is refused and names only_local" '[ "$rc" = 2 ] && [ "$old_name_err" = "settings: dev_mode local_only is now only_local: set dev_mode only_local" ] && ! grep -q "^dev_mode: local_only" "$set_repo/wStack.yaml"'
 printf 'decision: sleep\n' >"$work_dir/one-line.yaml"
-(source "$repo_root/scripts/lib/settings.sh"; settings_set "$work_dir/one-line.yaml" device mobile)
-assert "set: appends a missing key" '[ "$(cat "$work_dir/one-line.yaml")" = "$(printf "decision: sleep\ndevice: mobile")" ]'
+(source "$repo_root/scripts/lib/settings.sh"; settings_set "$work_dir/one-line.yaml" dev_mode only_local)
+assert "set: appends a missing key" '[ "$(cat "$work_dir/one-line.yaml")" = "$(printf "decision: sleep\ndev_mode: only_local")" ]'
+rc=0; device_err="$(source "$repo_root/scripts/lib/settings.sh"; settings_set "$work_dir/one-line.yaml" device mobile 2>&1)" || rc=$?
+assert "set: device is refused and says to delete the line" '[ "$rc" = 1 ] && [[ "$device_err" == *"delete the device line"* ]] && ! grep -q "^device:" "$work_dir/one-line.yaml"'
 # set replaces the line that the reader reads, so a press on the settings band sticks on a hand-written line.
 for hand_line in 'dev_mode: only_local  # my note' 'dev_mode: "only_local"' 'dev_mode:only_local' 'dev_mode:  only_local' 'dev_mode: remote-first'; do
   printf '# dev_mode: only_local\n%s\n' "$hand_line" >"$work_dir/hand.yaml"
@@ -213,7 +216,7 @@ done
 printf 'dev_mode: only_local  # my note\ndev_mode: to_remote\n' >"$work_dir/twice.yaml"
 (source "$repo_root/scripts/lib/settings.sh"; settings_set "$work_dir/twice.yaml" dev_mode default)
 assert "set default: drops a second key line" '[ -z "$(source "$repo_root/scripts/lib/settings.sh"; settings_raw_value "$work_dir/twice.yaml" dev_mode)" ] && [ "$(grep -c "^dev_mode:" "$work_dir/twice.yaml")" = 0 ]'
-rc=0; (cd "$no_repo" && bash "$repo_root/scripts/wstack-mode.sh" set device mobile 2>/dev/null) || rc=$?
+rc=0; (cd "$no_repo" && bash "$repo_root/scripts/wstack-mode.sh" set dev_mode to_remote 2>/dev/null) || rc=$?
 assert "set: no file exits 1" '[ "$rc" = 1 ]'
 assert "guard: set from Claude asks" '[ "$(guard_decision "$plain_repo" Bash "bash /p/scripts/wstack-mode.sh set dev_mode to_remote")" = ask ]'
 
@@ -251,7 +254,7 @@ assert "exclude: added" '[ "$(bash "$repo_root/scripts/handover/ensure-exclude.s
 assert "exclude: second run" '[ "$(bash "$repo_root/scripts/handover/ensure-exclude.sh" "$exclude_repo" /wStack.yaml)" = "already present" ]'
 assert "exclude: git ignores it" 'touch "$exclude_repo/wStack.yaml" && git -C "$exclude_repo" check-ignore -q wStack.yaml'
 
-# launch-task needs the file, and device decides mobile (the phone link).
+# launch-task needs the file. A device line in it is left as it is and read by nothing.
 export HERDR_CONFIG_PATH="$work_dir/herdr config.toml"
 printf '[worktrees]\ndirectory = "%s/wt"\n' "$work_dir" >"$HERDR_CONFIG_PATH"
 vault="$work_dir/my vault"; mkdir -p "$vault"
@@ -288,8 +291,9 @@ assert "raw value: an unset key prints nothing" '[ -z "$(raw nothing | od -c | h
 # settings_cache_init finds wStack.yaml once; later reads of the same folder start no git. settings_init clears it.
 mkdir -p "$work_dir/no-git"; printf '#!/bin/sh\nexit 1\n' > "$work_dir/no-git/git"; chmod +x "$work_dir/no-git/git"
 mkdir -p "$repo/sub"  # a subfolder: finding its wStack.yaml needs git, unless the cache holds it
-cached_read() { (source "$repo_root/scripts/lib/settings.sh"; settings_cache_init "$repo/sub" || exit 1; PATH="$work_dir/no-git:$PATH"; settings_file "$repo/sub"; project_setting device "$repo/sub"); }
-assert "cache: a cached folder reads with no git" '[ "$(cached_read)" = "$(printf "%s\nlaptop" "$repo/wStack.yaml")" ]'
+printf 'dev_mode: only_local\n' >"$repo/wStack.yaml"
+cached_read() { (source "$repo_root/scripts/lib/settings.sh"; settings_cache_init "$repo/sub" || exit 1; PATH="$work_dir/no-git:$PATH"; settings_file "$repo/sub"; project_setting dev_mode "$repo/sub"); }
+assert "cache: a cached folder reads with no git" '[ "$(cached_read)" = "$(printf "%s\nonly_local" "$repo/wStack.yaml")" ]'
 assert "cache: another folder still asks git" '(source "$repo_root/scripts/lib/settings.sh"; settings_cache_init "$repo"; PATH="$work_dir/no-git:$PATH"; ! settings_file "$work_dir/no-git")'
 cache_repo="$work_dir/cache repo"; git init -q -b main "$cache_repo"
 assert "cache: no file is cached as none, and settings_init clears it" '(source "$repo_root/scripts/lib/settings.sh"; settings_cache_init "$cache_repo"; ! settings_file "$cache_repo" && settings_init "$cache_repo" >/dev/null && [ "$(settings_file "$cache_repo")" = "$cache_repo/wStack.yaml" ])'

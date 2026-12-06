@@ -156,7 +156,7 @@ Handle exit codes:
 
 Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/handover/ensure-exclude.sh" "$REPO_ROOT"`. Report its output.
 
-Then write the project settings: run `cd "$REPO_ROOT" && bash "${CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh" init`. It writes `wStack.yaml` from the template when the file is missing, keeps a file that exists, and git ignores the file through `.git/info/exclude`. `/wstack:start-task` stops in a repository without it. Report the `settings:` line. Tell the user that the file sets `device`, `dev_mode`, and `decision`, and that the `/wstack:mode` skill lists the values.
+Then write the project settings: run `cd "$REPO_ROOT" && bash "${CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh" init`. It writes `wStack.yaml` from the template when the file is missing, keeps a file that exists, and git ignores the file through `.git/info/exclude`. `/wstack:start-task` stops in a repository without it. Report the `settings:` line. Tell the user that the file sets `dev_mode` and `decision`, and that the `/wstack:mode` skill lists the values.
 
 ### Phase 8 — Service contract
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Usage: wstack-mode.sh away on|off | quiet on|off | status | init | set <key> <value> | report [--since <ISO time>] | personal add <repo path>
 # Sets the mode flags under ~/.wstack, prints the risk contract, and keeps the personal repository list.
-# status also prints the wStack.yaml settings of the current project: device, dev_mode, and decision.
+# status also prints the wStack.yaml settings of the current project: dev_mode and decision. A device line, unused since 0.26.3, gets a note.
 # It also prints "guard: on|off" (the kill switch) and "enforce: on|off" (away or sleep with an open task and the guard on).
 # Its last line is the open task of this session, "task: <task_id>" or "task: none". The vault is WSTACK_VAULT_PATH,
 # else CLAUDE_PLUGIN_OPTION_VAULT_PATH; the session id is CLAUDE_CODE_SESSION_ID.
@@ -48,7 +48,10 @@ case "${1:-}" in
     echo "errors: $error_count"
     settings_path="$(settings_file "$PWD")" || settings_path="none"
     echo "settings: $settings_path"
-    for key in device dev_mode decision; do
+    if [ "$settings_path" != none ] && [ -n "$(settings_raw_value "$settings_path" device)" ]; then
+      echo "note: device in wStack.yaml is unused since 0.26.3: delete that line"
+    fi
+    for key in dev_mode decision; do
       read -r value value_source <<<"$(project_setting_with_source "$key" "$PWD")" || true  # expected: an unset key reads an empty line, and the next line prints "not set"
       if [ -n "${value:-}" ]; then echo "$key: $value ($value_source)"; else echo "$key: not set"; fi
     done

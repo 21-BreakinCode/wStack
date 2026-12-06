@@ -1,4 +1,4 @@
-export type SettingKey = 'device' | 'dev_mode' | 'decision'
+export type SettingKey = 'dev_mode' | 'decision'
 
 /** One line of `wstack-mode.sh status`: the value and where it comes from (wStack.yaml, default, or invalid). */
 export type SettingRow = { key: SettingKey; value: string; source: string }

@@ -6,13 +6,12 @@ import type { BandWarning, SettingKey, SettingRow, SettingsView } from '../types
 const COMMAND = 'wstack-set'
 const view = atom({ plugin: 'wstack', key: 'view' } as const, null as SettingsView | null)
 const CHOICES: Record<SettingKey, readonly [string, string]> = {
-  device: ['laptop', 'mobile'],
   dev_mode: ['to_remote', 'only_local'],
   decision: ['interact', 'sleep'],
 }
 const KEYS = Object.keys(CHOICES) as SettingKey[]
 const FILE_SOURCE = 'wStack.yaml'  // an old dev_mode name adds ", old name <name>: rename it" after it
-const USAGE = `usage: /${COMMAND} [<key> <value>]. Keys: device laptop|mobile, dev_mode to_remote|only_local, decision interact|sleep. The value default uses the time default.`
+const USAGE = `usage: /${COMMAND} [<key> <value>]. Keys: dev_mode to_remote|only_local, decision interact|sleep. The value default uses the time default.`
 
 /** The wstack options that `status` reads to find the session's task, named as the wstack command hooks get them. */
 type OptionEnv = Record<string, string>

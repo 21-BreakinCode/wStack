@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.26.3 - 2026-12-06
+
+- **breaking:** The `device` setting is gone. Since 0.26.0 it only chose whether an Inbox ask also gave the local page link, and every ask now gives both the Inbox link and the local page link. The band shows `dev_mode` and `decision` only. `wstack-mode.sh set device ...` is refused with the fix. A `device:` line in an existing `wStack.yaml` is read by nothing, and `status` prints a note to delete it.
+- **docs:** The `wStack.yaml` template comments describe the Inbox instead of the phone link and the pasted Reply.
+
 ## 0.26.2 - 2026-12-06
 
 - **feat:** `review-check.sh gate` fails when the verification plan has more checks than `## Evidence` has lines, and it names both counts. A check is a top-level `- ` or `1. ` item of the plan. An `allowed skip:` line and an indented sub-item are not checks. A plan in prose has no items, so the count does not apply. All 27 passed tasks in the vault still pass.

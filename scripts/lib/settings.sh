@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Project settings in wStack.yaml at the repository root. Source this file.
-# project_setting <key> [dir] prints the value of device, dev_mode, or decision for the project of dir.
+# project_setting <key> [dir] prints the value of dev_mode or decision for the project of dir.
+# device left in 0.26.3: the Plannotator Inbox shows every ask on the laptop and the phone, so nothing reads it.
 # It prints nothing when the project has no wStack.yaml, so a caller keeps its behavior from before the file.
 set -euo pipefail
 
@@ -76,14 +77,13 @@ settings_default() {  # <key>: the value for a key that wStack.yaml leaves unset
   read -r weekday hour minute <<<"$(settings_clock)"
   day_minute=$((hour * 60 + ${minute:-0}))
   case "$1" in
-    device) echo laptop ;;
     dev_mode) if [ "$weekday" -le 5 ] && [ "$day_minute" -ge "$work_start_minute" ] && [ "$day_minute" -lt "$work_end_minute" ]; then echo to_remote; else echo only_local; fi ;;
     decision) if [ "$hour" -ge 23 ] || [ "$hour" -lt 9 ]; then echo sleep; else echo interact; fi ;;
   esac
 }
 
 # project_setting_with_source <key> [dir] prints "<value> <source>". The source is wStack.yaml, default, or invalid.
-# An invalid value counts as the value that shows the least to other people and asks the user: laptop, only_local, interact.
+# An invalid value counts as the value that shows the least to other people and asks the user: only_local, interact.
 # The old dev_mode names still read: work as to_remote, and quiet or local_only (0.16.0) as only_local, with a rename note in the source.
 project_setting_with_source() {
   local key="$1" file raw
@@ -91,10 +91,9 @@ project_setting_with_source() {
   raw="$(settings_raw_value "$file" "$key")"
   case "$key:$raw" in
     *:) echo "$(settings_default "$key") default" ;;
-    device:laptop|device:mobile|dev_mode:to_remote|dev_mode:only_local|decision:sleep|decision:interact) echo "$raw wStack.yaml" ;;
+    dev_mode:to_remote|dev_mode:only_local|decision:sleep|decision:interact) echo "$raw wStack.yaml" ;;
     dev_mode:work) echo "to_remote wStack.yaml, old name work: rename it" ;;
     dev_mode:quiet|dev_mode:local_only) echo "only_local wStack.yaml, old name $raw: rename it" ;;
-    device:*) echo "laptop invalid" ;;
     dev_mode:*) echo "only_local invalid" ;;
     decision:*) echo "interact invalid" ;;
   esac
@@ -106,8 +105,9 @@ project_setting_with_source() {
 settings_set() {
   local file="$1" key="$2" value="$3" new_line temp_file
   case "$key:$value" in
-    device:laptop|device:mobile|dev_mode:to_remote|dev_mode:only_local|decision:sleep|decision:interact) new_line="$key: $value" ;;
-    device:default|dev_mode:default|decision:default) new_line="# $key: $(settings_default "$key")" ;;
+    dev_mode:to_remote|dev_mode:only_local|decision:sleep|decision:interact) new_line="$key: $value" ;;
+    dev_mode:default|decision:default) new_line="# $key: $(settings_default "$key")" ;;
+    device:*) echo "settings: device is gone since 0.26.3, because the Plannotator Inbox shows every ask on the laptop and the phone: delete the device line of wStack.yaml" >&2; return 1 ;;
     dev_mode:work) echo "settings: dev_mode work is now to_remote: set dev_mode to_remote" >&2; return 1 ;;
     dev_mode:quiet|dev_mode:local_only) echo "settings: dev_mode $value is now only_local: set dev_mode only_local" >&2; return 1 ;;
     *) echo "settings: unknown key or value: $key $value" >&2; return 1 ;;

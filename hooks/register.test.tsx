@@ -18,7 +18,7 @@ const STATUS = [
   'quiet: off',
   'held: 0',
   'settings: /repo/wStack.yaml',
-  'device: laptop (default)',
+  'note: device in wStack.yaml is unused since 0.26.3: delete that line',
   'dev_mode: to_remote (wStack.yaml, old name work: rename it)',
   'decision: sleep (wStack.yaml)',
   'task: 2026-12-03-band-task',
@@ -28,7 +28,6 @@ test('status lines become rows with their source', OPTIONS, async () => {
   expect(parseStatus(STATUS)).toEqual({
     file: '/repo/wStack.yaml',
     rows: [
-      { key: 'device', value: 'laptop', source: 'default' },
       { key: 'dev_mode', value: 'to_remote', source: 'wStack.yaml, old name work: rename it' },
       { key: 'decision', value: 'sleep', source: 'wStack.yaml' },
     ],
@@ -40,14 +39,13 @@ test('status lines become rows with their source', OPTIONS, async () => {
     errors: 0,
     enforce: false,
   })
-  expect(parseStatus('settings: none\ndevice: not set').file).toBe(null)
+  expect(parseStatus('settings: none\ndev_mode: not set').file).toBe(null)
+  expect(parseStatus(STATUS).rows.map(row => row.key)).not.toContain('device')
   expect(parseStatus('settings: none\ntask: none').task).toBe(null)
   expect(parseStatus('settings: none').task).toBe(null)
 })
 
 test('a click always sets the other value in the file, never the time default', OPTIONS, async () => {
-  expect(nextValue({ key: 'device', value: 'laptop', source: 'default' })).toBe('mobile')
-  expect(nextValue({ key: 'device', value: 'mobile', source: 'wStack.yaml' })).toBe('laptop')
   expect(nextValue({ key: 'dev_mode', value: 'to_remote', source: 'default' })).toBe('only_local')
   expect(nextValue({ key: 'dev_mode', value: 'only_local', source: 'wStack.yaml' })).toBe('to_remote')
   expect(nextValue({ key: 'dev_mode', value: 'to_remote', source: 'wStack.yaml, old name work: rename it' })).toBe('only_local')
@@ -56,7 +54,7 @@ test('a click always sets the other value in the file, never the time default', 
 })
 
 test('only a time default is labeled auto', OPTIONS, async () => {
-  expect(buttonLabel({ key: 'device', value: 'laptop', source: 'default' })).toBe('device: laptop (auto)')
+  expect(buttonLabel({ key: 'dev_mode', value: 'to_remote', source: 'default' })).toBe('dev_mode: to_remote (auto)')
   expect(buttonLabel({ key: 'dev_mode', value: 'to_remote', source: 'wStack.yaml, old name work: rename it' })).toBe('dev_mode: to_remote')
   expect(buttonLabel({ key: 'decision', value: 'sleep', source: 'wStack.yaml' })).toBe('decision: sleep')
   expect(buttonLabel({ key: 'decision', value: 'interact', source: 'invalid' })).toBe('decision: interact (invalid)')
@@ -109,13 +107,13 @@ function fakeModeScript(file: Record<string, string>, defaults: Record<string, s
       file[key] = value
       return ran(`${line(key)}\n`)
     }
-    return ran(['settings: /repo/wStack.yaml', ...['device', 'dev_mode', 'decision'].map(line)].join('\n'))
+    return ran(['settings: /repo/wStack.yaml', ...['dev_mode', 'decision'].map(line)].join('\n'))
   }
   return { sets, handler }
 }
 
 test('a click on the band writes the other value and the band drops (auto)', OPTIONS, async ($, on) => {
-  const fake = fakeModeScript({ decision: 'sleep' }, { device: 'laptop', dev_mode: 'to_remote', decision: 'sleep' })
+  const fake = fakeModeScript({ decision: 'sleep' }, { dev_mode: 'to_remote', decision: 'sleep' })
   on('session.root', () => ({ value: '/repo' }))
   on('process.hookEnv', hookEnv('session-0'))
   on('process.run', fake.handler)
@@ -138,7 +136,7 @@ test('a click on the band writes the other value and the band drops (auto)', OPT
 
 test('a click on a stale band writes the other value of what it shows', OPTIONS, async ($, on) => {
   const file: Record<string, string> = {}
-  const defaults = { device: 'laptop', dev_mode: 'to_remote', decision: 'sleep' }
+  const defaults = { dev_mode: 'to_remote', decision: 'sleep' }
   const fake = fakeModeScript(file, defaults)
   on('session.root', () => ({ value: '/repo' }))
   on('process.hookEnv', hookEnv('session-0'))
@@ -149,10 +147,10 @@ test('a click on a stale band writes the other value of what it shows', OPTIONS,
 
   defaults.decision = 'interact'  // 9:00 passed after the band showed sleep (auto)
   await ui.press({ key: 'decision' })
-  file.device = 'mobile'  // a hand edit after the band showed laptop (auto)
-  await ui.press({ key: 'device' })
+  file.dev_mode = 'only_local'  // a hand edit after the band showed to_remote (auto)
+  await ui.press({ key: 'dev_mode' })
 
-  expect(fake.sets).toEqual(['decision interact', 'device mobile'])
+  expect(fake.sets).toEqual(['decision interact', 'dev_mode only_local'])
   expect((await ui.find({ key: 'decision' }))?.text).toContain('decision: interact')
   await ui.unmount()
 })

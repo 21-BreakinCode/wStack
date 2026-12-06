@@ -16,7 +16,6 @@ A project can also set the modes in `wStack.yaml` at its repository root. `/wsta
 
 | Key | Values | Effect | Default (UTC+8) |
 |---|---|---|---|
-| `device` | `laptop`, `mobile` | `laptop` also gives the local page link next to the Plannotator Inbox link of each ask. `mobile` gives the Inbox link only. | `laptop` |
 | `dev_mode` | `to_remote`, `only_local` | `only_local` turns on quiet mode for the project: every step stays on this computer. `to_remote` lets steps reach the remote (push, pull request, deploy, upload). | `to_remote` Mon-Fri 9:00-18:30, else `only_local` |
 | `decision` | `interact`, `sleep` | `sleep` turns on away mode for the project, and wStack answers its own questions in the table of the Decisions section of the task page. It also answers the ship ask: Deliver for a passing task with no blocking finding, else Hold. `interact` asks the questions in the Plannotator Inbox, with the task page attached. The user answers with one click, and the answer comes back to the session. | `sleep` 23:00-9:00, else `interact` |
 

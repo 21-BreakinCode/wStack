@@ -607,7 +607,7 @@ Each task has one HTML page, `~/.wstack/pages/<task_id>/task.html`. Each stage b
 - The agent asks each question in the Plannotator Inbox with `scripts/inbox-post.sh`. The message attaches `task.html` and holds one question card. The thread is named after the task id, so every ask of a task lands in one thread. A new ask closes the open cards of the thread first.
 - The user answers on the laptop, in herdr, or on the phone. With the plannotator Claude Code plugin, the answer comes back to the session as its next turn. `scripts/inbox-read.sh` reads the answer from the thread.
 - The phone opens the Inbox over Tailscale (`plannotator inbox --tailscale`), and only the Tailscale account that owns the Mac gets in.
-- With `device: laptop`, the agent also gives the local link of `task.html`. A typed answer in the chat always works, so a missing plannotator never stops a task.
+- The agent also gives the local link of `task.html`. A typed answer in the chat always works, so a missing plannotator never stops a task.
 
 ### 10.3 Page sections, in order
 
@@ -758,7 +758,7 @@ The user approves in the Claude Code session, in the terminal or in the Claude a
 
 ## 14.1 Away and quiet modes
 
-Away mode lets Claude keep working while the user is away. A risky step goes through only with a fresh `proceed` judgment from the `wstack:risk-judge` agent (section 8). Quiet mode holds every step that other people can see. `/wstack:mode` shows and changes both. A project sets them also in `wStack.yaml` at its repository root. `dev_mode: only_local` turns quiet mode on, and `dev_mode: to_remote` lets steps reach the remote. `decision: sleep` turns away mode on. `device: laptop` adds the local page link to each Inbox ask, and `device: mobile` gives the Inbox link only. Unset keys use time defaults in UTC+8, or in the zone that the env var `WSTACK_TIMEZONE` names.
+Away mode lets Claude keep working while the user is away. A risky step goes through only with a fresh `proceed` judgment from the `wstack:risk-judge` agent (section 8). Quiet mode holds every step that other people can see. `/wstack:mode` shows and changes both. A project sets them also in `wStack.yaml` at its repository root. `dev_mode: only_local` turns quiet mode on, and `dev_mode: to_remote` lets steps reach the remote. `decision: sleep` turns away mode on. Unset keys use time defaults in UTC+8, or in the zone that the env var `WSTACK_TIMEZONE` names.
 
 The kill switch is the file `~/.wstack/guard-off`. Remove it with `rm ~/.wstack/guard-off` to turn the guard back on.
 
