@@ -14,9 +14,12 @@
 #          (a task approved before the lock) or a missing spec.md prints a warning and is not a failure.
 #          The plan's top-level "- " and "1. " items, minus "- allowed skip:" lines, must not outnumber the
 #          "## Evidence" lines. It is a count, not a match by name.
+#          When <task_dir>/state.json exists, every checks[] item needs passes: true and one evidence line with
+#          "[check:<id>] " in its first field. The gate names each failing id. With no state.json, this check is skipped.
 #        review-check.sh lock <task_dir>
 #          Sets plan_sha in spec.md: the sha256 of the non-blank, non-comment lines under "## Verification plan".
 #          Confirmation runs it at the spec approval, before it sets approved_at, so the gate grades against the plan the user approved.
+#          With <task_dir>/state.json, it also runs task-state.py checks-from-plan, which writes checks[] with ids c1, c2, ...
 #          Exit 1: the section is empty. Nothing is set.
 # Exit codes: 0 ok, 1 a check failed (each failure is on stderr), 2 bad call.
 set -euo pipefail
@@ -51,7 +54,7 @@ count_findings() {  # <review.md>
       blocking=$((blocking + 1)); continue
     fi
     case "$kind" in
-      spec-mismatch|correctness|security|contract-mismatch) expected="blocking:yes" ;;
+      spec-mismatch|correctness|security|contract-mismatch|ui-rubric) expected="blocking:yes" ;;
       design|tests) expected="blocking:no" ;;
       *) echo "review-check: $id has an unknown kind '$kind'" >&2; heading_failed=1; continue ;;
     esac
@@ -136,6 +139,19 @@ case "$command_name" in
         || fail "the verification plan has $plan_checks checks, but ## Evidence has $evidence_count lines: run each check and write its line (verify.md step 1)"
     fi
 
+    state="$task_dir/state.json"
+    if [ -f "$state" ]; then  # an old task has no state.json and keeps the count above only
+      if python3 "$lib_source_dir/task-state.py" check "$state" >/dev/null; then  # handled: a bad file prints its field on stderr
+        while read -r check_id check_passes; do
+          [ "$check_passes" = true ] || fail "check $check_id has passes: false in state.json: run it and capture-evidence, which calls task-state.py pass"
+          awk -F ' → ' -v tag="[check:$check_id] " 'index($1, "- " tag) == 1 { found = 1 } END { exit !found }' <<<"$evidence_lines" \
+            || fail "check $check_id has no evidence line with [check:$check_id] before the check name"
+        done < <(jq -r '.checks[] | "\(.id) \(.passes)"' "$state")
+      else
+        fail "state.json does not match the schema: $state"
+      fi
+    fi
+
     [ "$failures" -eq 0 ] || exit 1
     if [ "$check_only" -eq 0 ]; then
       fm_set "$review" blocking_findings "$blocking"
@@ -152,6 +168,7 @@ case "$command_name" in
     [ -n "$sha" ] || { echo "review-check: ## Verification plan in $spec is empty: write the checks before approval" >&2; exit 1; }
     fm_set "$spec" plan_sha "$sha"
     echo "plan_sha: $sha"
+    [ ! -f "$2/state.json" ] || python3 "$lib_source_dir/task-state.py" checks-from-plan "$2"  # an old task has no state.json
     ;;
   *) usage ;;
 esac

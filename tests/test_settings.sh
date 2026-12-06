@@ -28,20 +28,20 @@ assert "default window: day at 21:59" '[ "$(mode_at "1 21 59")" = "day window 22
 assert "default window: a clock without minutes reads :00" '[ "$(mode_at "1 22")" = "night window 22:00-08:00" ]'
 assert "night_on and queue_on follow the window and the team audience" 'WSTACK_CLOCK="1 23 0" mode_on night_on && WSTACK_CLOCK="1 23 0" mode_on queue_on && ! WSTACK_CLOCK="1 12 0" mode_on night_on'
 
-printf 'night: "01:00-05:00"  # small hours\n' >"$repo/wStack.yaml"
+printf 'away_window: "01:00-05:00"  # small hours\n' >"$repo/wStack.yaml"
 assert "window inside one day: night at 01:00, day at 05:00 and 00:59" '[ "$(mode_at "1 1 0")" = "night window 01:00-05:00" ] && [ "$(mode_at "1 5 0")" = "day window 01:00-05:00" ] && [ "$(mode_at "1 0 59")" = "day window 01:00-05:00" ]'
-printf 'night: 25:00-26:00\n' >"$repo/wStack.yaml"
+printf 'away_window: 25:00-26:00\n' >"$repo/wStack.yaml"
 bad_window_err="$(WSTACK_CLOCK="1 23" lib mode_with_source "$repo" 2>&1 >/dev/null)"
-assert "bad window warns and uses the default" '[ "$bad_window_err" = "settings: night: 25:00-26:00 is not HH:MM-HH:MM: uses 22:00-08:00" ] && [ "$(mode_at "1 23" 6000000 2>/dev/null)" = "night window 22:00-08:00" ]'  # expected: the warning has its own check
+assert "bad window warns and uses the default" '[ "$bad_window_err" = "settings: away_window: 25:00-26:00 is not HH:MM-HH:MM: uses 22:00-08:00" ] && [ "$(mode_at "1 23" 6000000 2>/dev/null)" = "night window 22:00-08:00" ]'  # expected: the warning has its own check
 
-printf 'audience: me\n' >"$repo/wStack.yaml"
-assert "audience me: night without queue" 'WSTACK_CLOCK="1 23" mode_on night_on && ! WSTACK_CLOCK="1 23" mode_on queue_on && [ "$(lib settings_audience "$repo")" = me ]'
-printf 'audience: everyone\n' >"$repo/wStack.yaml"
-assert "audience invalid is team" '[ "$(lib settings_audience "$repo")" = team ]'
+printf 'scope: solo\n' >"$repo/wStack.yaml"
+assert "scope solo: away without queue" 'WSTACK_CLOCK="1 23" mode_on night_on && ! WSTACK_CLOCK="1 23" mode_on queue_on && [ "$(lib settings_audience "$repo")" = solo ]'
+printf 'scope: everyone\n' >"$repo/wStack.yaml"
+assert "scope invalid is team" '[ "$(lib settings_audience "$repo")" = team ]'
 printf '# empty\n' >"$repo/wStack.yaml"
-assert "audience default is team" '[ "$(lib settings_audience "$repo")" = team ]'
+assert "scope default is team" '[ "$(lib settings_audience "$repo")" = team ]'
 
-# a flip lasts until the next window edge: clock 23:30 flipped to day ends at 08:00, 510 minutes later
+# a flip lasts until the next window edge: clock 23:30 flipped to here ends at 08:00, 510 minutes later
 now_epoch=6000000  # a whole minute
 assert "settings_now_epoch reads WSTACK_NOW" '[ "$(WSTACK_NOW=1234 lib settings_now_epoch)" = 1234 ]'
 assert "next edge at 23:30 is 08:00" '[ "$(WSTACK_CLOCK="1 23 30" WSTACK_NOW=$now_epoch lib settings_next_edge_epoch "$repo")" = "$((now_epoch + 510 * 60))" ]'
@@ -51,30 +51,30 @@ assert "next edge drops the seconds" '[ "$(WSTACK_CLOCK="1 23 30" WSTACK_NOW=$((
 assert "last night start at 23:30 is 90 minutes ago" '[ "$(WSTACK_CLOCK="1 23 30" WSTACK_NOW=$now_epoch lib settings_last_night_start_epoch "$repo")" = "$((now_epoch - 90 * 60))" ]'
 assert "last night start at 03:00 is 300 minutes ago" '[ "$(WSTACK_CLOCK="1 3 0" WSTACK_NOW=$now_epoch lib settings_last_night_start_epoch "$repo")" = "$((now_epoch - 300 * 60))" ]'
 assert "last night start at exactly 22:00 is now" '[ "$(WSTACK_CLOCK="1 22 0" WSTACK_NOW=$now_epoch lib settings_last_night_start_epoch "$repo")" = "$now_epoch" ]'
-flip_out="$(WSTACK_CLOCK="1 23 30" WSTACK_NOW=$now_epoch lib settings_flip "$repo/wStack.yaml" day)"
-assert "flip day: prints nothing" '[ -z "$flip_out" ]'
-assert "flip day: writes flip: day <epoch>" 'grep -qx "flip: day $((now_epoch + 510 * 60))" "$repo/wStack.yaml" && grep -qx "# empty" "$repo/wStack.yaml"'
-assert "flip day: the mode is day until the edge" '[ "$(mode_at "1 23 30" "$now_epoch")" = "day flip until 08:00" ]'
-assert "flip night: replaces the flip line" 'WSTACK_CLOCK="1 23 30" WSTACK_NOW=$now_epoch lib settings_flip "$repo/wStack.yaml" night >/dev/null && [ "$(grep -c "^flip:" "$repo/wStack.yaml")" = 1 ] && [ "$(mode_at "1 23 30" "$now_epoch")" = "night flip until 08:00" ]'
-assert "flip day at 10:00 runs until 22:00" 'WSTACK_CLOCK="1 10 0" WSTACK_NOW=$now_epoch lib settings_flip "$repo/wStack.yaml" day >/dev/null && [ "$(mode_at "1 10 0" "$now_epoch")" = "day flip until 22:00" ]'
+flip_out="$(WSTACK_CLOCK="1 23 30" WSTACK_NOW=$now_epoch lib settings_flip "$repo/wStack.yaml" here)"
+assert "flip here: prints nothing" '[ -z "$flip_out" ]'
+assert "flip here: writes flip: here <epoch>" 'grep -qx "flip: here $((now_epoch + 510 * 60))" "$repo/wStack.yaml" && grep -qx "# empty" "$repo/wStack.yaml"'
+assert "flip here: the mode is here (day inside) until the edge" '[ "$(mode_at "1 23 30" "$now_epoch")" = "day flip until 08:00" ]'
+assert "flip away: replaces the flip line" 'WSTACK_CLOCK="1 23 30" WSTACK_NOW=$now_epoch lib settings_flip "$repo/wStack.yaml" away >/dev/null && [ "$(grep -c "^flip:" "$repo/wStack.yaml")" = 1 ] && [ "$(mode_at "1 23 30" "$now_epoch")" = "night flip until 08:00" ]'
+assert "flip here at 10:00 runs until 22:00" 'WSTACK_CLOCK="1 10 0" WSTACK_NOW=$now_epoch lib settings_flip "$repo/wStack.yaml" here >/dev/null && [ "$(mode_at "1 10 0" "$now_epoch")" = "day flip until 22:00" ]'
 assert "an expired flip is ignored" '[ "$(mode_at "1 23 30" "$((now_epoch + 720 * 60))")" = "night window 22:00-08:00" ]'
 WSTACK_CLOCK="1 23 30" WSTACK_NOW=$now_epoch lib settings_flip "$repo/wStack.yaml" auto
 assert "flip auto: removes the line, and the window counts again" '! grep -q "^flip:" "$repo/wStack.yaml" && grep -qx "# empty" "$repo/wStack.yaml" && [ "$(mode_at "1 23 30" "$now_epoch")" = "night window 22:00-08:00" ]'
 assert "flip: a bad mode fails" '! lib settings_flip "$repo/wStack.yaml" sideways 2>/dev/null'  # expected: the failure is the check
-printf 'flip: night soon\n' >"$repo/wStack.yaml"
+printf 'flip: away soon\n' >"$repo/wStack.yaml"
 assert "a bad flip line is ignored" '[ "$(mode_at "1 12 0" 6000000 2>/dev/null)" = "day window 22:00-08:00" ]'  # expected: the warning has its own check
 assert "a bad flip line warns" '[[ "$(WSTACK_CLOCK="1 12" lib mode_with_source "$repo" 2>&1 >/dev/null)" == *"is not"* ]]'
 
 # old keys never change the mode, and each prints its gone line
 printf 'device: mobile\ndev_mode: only_local\ndecision: sleep\n' >"$repo/wStack.yaml"
 assert "old keys: the mode follows the window only" '[ "$(mode_at "1 12 0")" = "day window 22:00-08:00" ] && ! WSTACK_CLOCK="1 12" mode_on night_on && ! WSTACK_CLOCK="1 12" mode_on queue_on'
-assert "old keys: gone lines" '[ "$(lib settings_gone_keys "$repo")" = "$(printf "%s\n%s" "decision in wStack.yaml is gone since 0.27.0: delete the line, and use night: and /wstack:mode night|day|auto" "dev_mode in wStack.yaml is gone since 0.27.0: delete the line, and use audience:")" ]'
-printf 'audience: me\n' >"$repo/wStack.yaml"
+assert "old keys: gone lines" '[ "$(lib settings_gone_keys "$repo")" = "$(printf "%s\n%s" "decision in wStack.yaml is gone since 0.27.0: delete the line, and use away_window: and /wstack:mode away|here|auto" "dev_mode in wStack.yaml is gone since 0.27.0: delete the line, and use scope:")" ]'
+printf 'scope: solo\n' >"$repo/wStack.yaml"
 assert "no old keys: no gone lines" '[ -z "$(lib settings_gone_keys "$repo")" ] && [ -z "$(lib settings_gone_keys "$work_dir")" ]'
 
 # allow_risk_move: two valid, then a missing move:, an unknown move, a missing undo:
 cat >"$repo/wStack.yaml" <<'YAML'
-audience: team
+scope: team
 allow_risk_move:
   - move: push-main
     undo: git revert <sha> && git push
@@ -88,7 +88,7 @@ allow_risk_move:
     undo: never
   - move: merge
     why: no undo given
-night: 21:00-07:00
+away_window: 21:00-07:00
 YAML
 allow_err="$(lib allow_risk_moves "$repo" 2>&1 >/dev/null)"
 assert "allow list: two valid entries, match unquoted" '[ "$(lib allow_risk_moves "$repo" 2>/dev/null)" = "$(printf "push-main\t\ndeploy\targocd app sync|kubectl apply")" ]'  # expected: the warnings have their own check
@@ -121,15 +121,15 @@ assert "allow list: a quoted move reads, and # stays inside quoted and unquoted 
 assert "allow list: undo keeps # in an unquoted value, a quoted undo ends at its quote" '[ "$(lib allow_risk_move_undo deploy "$repo")" = "rollback #123" ] && [ "$(lib allow_risk_move_undo merge "$repo")" = "git revert" ]'
 assert "allow list: no file, no entries" '[ -z "$(lib allow_risk_moves "$work_dir")" ]'
 
-# settings_set takes audience and night only
-printf '# audience: team\n' >"$work_dir/set.yaml"
-(source "$repo_root/scripts/lib/settings.sh"; settings_set "$work_dir/set.yaml" audience me; settings_set "$work_dir/set.yaml" night 20:00-06:30)
-assert "set: audience uncomments the template line, night appends" '[ "$(cat "$work_dir/set.yaml")" = "$(printf "audience: me\nnight: 20:00-06:30")" ]'
+# settings_set takes scope and away_window only (and the old audience and night, written as the new keys)
+printf '# scope: team\n' >"$work_dir/set.yaml"
+(source "$repo_root/scripts/lib/settings.sh"; settings_set "$work_dir/set.yaml" scope solo; settings_set "$work_dir/set.yaml" away_window 20:00-06:30)
+assert "set: scope uncomments the template line, away_window appends" '[ "$(cat "$work_dir/set.yaml")" = "$(printf "scope: solo\naway_window: 20:00-06:30")" ]'
 for gone_key in decision dev_mode; do
   rc=0; gone_err="$(source "$repo_root/scripts/lib/settings.sh"; settings_set "$work_dir/set.yaml" "$gone_key" sleep 2>&1)" || rc=$?
   assert "set: $gone_key is refused with the gone wording" '[ "$rc" = 1 ] && [[ "$gone_err" == "settings: $gone_key in wStack.yaml is gone since 0.27.0"* ]]'
 done
-assert "set: a bad night value or audience is refused and changes nothing" '! lib settings_set "$work_dir/set.yaml" night 8-9 2>/dev/null && ! lib settings_set "$work_dir/set.yaml" audience all 2>/dev/null && [ "$(wc -l <"$work_dir/set.yaml" | tr -d " ")" = 2 ]'  # expected: the refusals are the check
+assert "set: a bad away_window value or scope is refused and changes nothing" '! lib settings_set "$work_dir/set.yaml" away_window 8-9 2>/dev/null && ! lib settings_set "$work_dir/set.yaml" scope all 2>/dev/null && [ "$(wc -l <"$work_dir/set.yaml" | tr -d " ")" = 2 ]'  # expected: the refusals are the check
 
 clock_in() { (unset WSTACK_CLOCK; export WSTACK_TIMEZONE="$1"; source "$repo_root/scripts/lib/settings.sh"; settings_clock); }
 date_in() { TZ="$1" date '+%u %H %M' | awk '{ print $1, $2 + 0, $3 + 0 }'; }
@@ -144,15 +144,15 @@ assert "WSTACK_TIMEZONE moves the clock" 'clock_matches Asia/Kolkata Asia/Kolkat
 assert "an unknown zone warns and uses UTC+8" 'clock_matches Nowhere/Fake UTC-8 && clock_in Nowhere/Fake 2>&1 >/dev/null | grep_all "WSTACK_TIMEZONE=Nowhere/Fake"'
 assert "a path is not a zone" 'clock_matches ../../../etc/passwd UTC-8'
 
-printf 'audience: me\n' >"$repo/wStack.yaml"
+printf 'scope: solo\n' >"$repo/wStack.yaml"
 worktree="$work_dir/a worktree"
 git -C "$repo" worktree add -q -b feature "$worktree"
 mkdir -p "$worktree/sub dir"
-assert "a worktree finds the main file" '[ "$(lib settings_audience "$worktree/sub dir")" = me ]'
-printf 'audience: team\n' >"$worktree/wStack.yaml"
+assert "a worktree finds the main file" '[ "$(lib settings_audience "$worktree/sub dir")" = solo ]'
+printf 'scope: team\n' >"$worktree/wStack.yaml"
 assert "the worktree file comes first" '[ "$(lib settings_audience "$worktree")" = team ]'
 rm "$worktree/wStack.yaml"
-printf 'night: 20:00-06:00\n' >"$repo/wStack.yaml"
+printf 'away_window: 20:00-06:00\n' >"$repo/wStack.yaml"
 assert "a worktree reads the window of the main file" '[ "$(lib settings_window "$worktree/sub dir")" = 20:00-06:00 ]'
 
 status_out="$(cd "$repo" && bash "$repo_root/scripts/wstack-mode.sh" status)"
@@ -162,7 +162,7 @@ status_out="$(cd "$repo" && bash "$repo_root/scripts/wstack-mode.sh" status)"
 assert "status: a device line gets the unused note and no row" 'grep -qx "note: device in wStack.yaml is unused since 0.26.3: delete that line" <<<"$status_out" && ! grep -q "^device:" <<<"$status_out"'
 no_repo="$work_dir/plain"; mkdir -p "$no_repo"
 status_out="$(cd "$no_repo" && bash "$repo_root/scripts/wstack-mode.sh" status)"
-assert "status: no file" 'grep -qx "settings: none" <<<"$status_out" && grep -qx "mode: day (no wStack.yaml)" <<<"$status_out" && grep -qx "audience: team" <<<"$status_out" && ! grep -q "device" <<<"$status_out"'
+assert "status: no file" 'grep -qx "settings: none" <<<"$status_out" && grep -qx "work_mode: here (no wStack.yaml)" <<<"$status_out" && grep -qx "scope: team" <<<"$status_out" && ! grep -q "device" <<<"$status_out"'
 
 # status names the open task of the session: its session id in any folder, else the worktree that wStack made for it.
 vault="$work_dir/vault"
@@ -215,7 +215,7 @@ assert "status errors: counts the lines of the error log" 'grep -qx "errors: 2" 
 rm -f "$HOME/.wstack/errors.log"
 assert "status enforce: off by day" '[ "$(enforce_line "$worktree" "$beta_session")" = "enforce: off" ]'
 assert "status task: stays the last line" '[[ "$(mode_status "$worktree" "$beta_session" | tail -1)" == "task: "* ]]'
-printf 'flip: night %s\n' "$(( $(date +%s) + 3600 ))" >"$repo/wStack.yaml"
+printf 'flip: away %s\n' "$(( $(date +%s) + 3600 ))" >"$repo/wStack.yaml"
 assert "status enforce: on at night with a task" '[ "$(enforce_line "$worktree" "$beta_session")" = "enforce: on" ]'
 assert "status enforce: off with no task" '[ "$(enforce_line "$worktree-2" "$other_session")" = "enforce: off" ]'
 touch "$HOME/.wstack/guard-off"
@@ -237,10 +237,10 @@ guard_decision() {  # <cwd> <tool> <command> [<file_path>]
   output="$(printf '%s' "$payload" | bash "$repo_root/scripts/guard.sh")"
   if [ -z "$output" ]; then echo pass; else jq -r '.hookSpecificOutput.permissionDecision' <<<"$output"; fi
 }
-assert "guard: night, audience team, queues a push" '[ "$(guard_decision "$repo" Bash "git push origin feature")" = deny ]'
+assert "guard: away, scope team, queues a push" '[ "$(guard_decision "$repo" Bash "git push origin feature")" = deny ]'
 assert "guard: the queued push is in the queue count" '[ "$(cd "$repo" && bash "$repo_root/scripts/wstack-mode.sh" status | sed -n "s/^queue: //p")" = 1 ]'
 plain_repo="$work_dir/plain repo"; git init -q -b main "$plain_repo"
-assert "guard: a project without the file is day: a push to main asks" '[ "$(guard_decision "$plain_repo" Bash "git push origin main")" = ask ]'
+assert "guard: a project without the file is here: a push to main asks" '[ "$(guard_decision "$plain_repo" Bash "git push origin main")" = ask ]'
 assert "guard: Write of wStack.yaml asks" '[ "$(guard_decision "$no_repo" Write "" "$repo/wStack.yaml")" = ask ]'
 assert "guard: Edit of WSTACK.YAML asks" '[ "$(guard_decision "$no_repo" Edit "" "$repo/WSTACK.YAML")" = ask ]'
 assert "guard: a Bash write asks" '[ "$(guard_decision "$no_repo" Bash "echo dev_mode: to_remote > wStack.yaml")" = ask ]'
@@ -253,7 +253,7 @@ record_judge() { bash "$repo_root/scripts/risk-record.sh" --source judge --cwd "
   --category "a pull request" --undo yes --reach others --undo-steps "gh pr close" --reason test; }
 assert "judge: level 2 at night in a team project holds" '[ "$(record_judge)" = "hold level 2" ]'
 assert "judge: lookup at night in a team project holds" '[ "$(bash "$repo_root/scripts/risk-record.sh" lookup --cwd "$repo" --command "gh pr create")" = hold ]'
-printf 'flip: night %s\n' "$(( $(date +%s) + 3600 ))" >"$repo/wStack.yaml"
+printf 'flip: away %s\n' "$(( $(date +%s) + 3600 ))" >"$repo/wStack.yaml"
 assert "guard: night denies a Write of the file" '[ "$(guard_decision "$repo" Write "" "$repo/wStack.yaml")" = deny ]'
 
 # wstack-mode.sh init writes the file once, and the guard lets it run.
@@ -324,9 +324,9 @@ assert "raw value: an unset key prints nothing" '[ -z "$(raw nothing | od -c | h
 # settings_cache_init finds wStack.yaml once; later reads of the same folder start no git. settings_init clears it.
 mkdir -p "$work_dir/no-git"; printf '#!/bin/sh\nexit 1\n' > "$work_dir/no-git/git"; chmod +x "$work_dir/no-git/git"
 mkdir -p "$repo/sub"  # a subfolder: finding its wStack.yaml needs git, unless the cache holds it
-printf 'audience: me\n' >"$repo/wStack.yaml"
+printf 'scope: solo\n' >"$repo/wStack.yaml"
 cached_read() { (source "$repo_root/scripts/lib/settings.sh"; settings_cache_init "$repo/sub" || exit 1; PATH="$work_dir/no-git:$PATH"; settings_file "$repo/sub"; settings_audience "$repo/sub"); }
-assert "cache: a cached folder reads with no git" '[ "$(cached_read)" = "$(printf "%s\nme" "$repo/wStack.yaml")" ]'
+assert "cache: a cached folder reads with no git" '[ "$(cached_read)" = "$(printf "%s\nsolo" "$repo/wStack.yaml")" ]'
 assert "cache: another folder still asks git" '(source "$repo_root/scripts/lib/settings.sh"; settings_cache_init "$repo"; PATH="$work_dir/no-git:$PATH"; ! settings_file "$work_dir/no-git")'
 cache_repo="$work_dir/cache repo"; git init -q -b main "$cache_repo"
 assert "cache: no file is cached as none, and settings_init clears it" '(source "$repo_root/scripts/lib/settings.sh"; settings_cache_init "$cache_repo"; ! settings_file "$cache_repo" && settings_init "$cache_repo" >/dev/null && [ "$(settings_file "$cache_repo")" = "$cache_repo/wStack.yaml" ])'

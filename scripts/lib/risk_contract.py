@@ -48,7 +48,7 @@ def decision_for(source: str, level: int, queue_on: bool) -> str:
 
 
 def queue_on(cwd: str) -> bool:
-    """The queue_on of modes.sh: night, and audience team, in the wStack.yaml of cwd."""
+    """The queue_on of modes.sh: work_mode away, and scope team, in the wStack.yaml of cwd."""
     modes_sh = Path(__file__).resolve().parent / "modes.sh"
     import subprocess  # here, not at the top: only a lookup or a record needs it
 

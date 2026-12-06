@@ -41,7 +41,7 @@ lookup_call='bash /p/scripts/risk-record.sh lookup --cwd /w --command "gh pr mer
 report_call='python3 /p/scripts/lib/risk_contract.py report --since 2026-11-29T00:00:00Z'
 git_add_call='git add scripts/risk-record.sh'
 ask_reason="wStack: only the wstack:risk-judge agent records a judgment"
-deny_reason="wStack night: only the wstack:risk-judge agent records a judgment"
+deny_reason="wStack away: only the wstack:risk-judge agent records a judgment"
 # The hook cwd is outside a repository, so its settings file is the one in that folder. 23:30 is in its night window.
 export WSTACK_CLOCK="1 23 30"
 # Each line: <night, guard-off, or none>|<agent_type>|<command variable>|<decision>|<reason>

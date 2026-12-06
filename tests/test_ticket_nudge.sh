@@ -18,18 +18,18 @@ nudge() {  # <cwd> <prompt>: prints the additionalContext, or nothing
   [ -z "$out" ] || printf '%s' "$out" | jq -r .hookSpecificOutput.additionalContext
 }
 
-printf 'night: 22:00-08:00\naudience: team\nflip: day %s\n' "$(( $(date +%s) + 3600 ))" >"$REPO/wStack.yaml"
+printf 'away_window: 22:00-08:00\nscope: team\nflip: here %s\n' "$(( $(date +%s) + 3600 ))" >"$REPO/wStack.yaml"
 context="$(nudge "$REPO" "pick CR-2949, build it, open a PR")"
-assert "day, ticket key: names start-task and the mode" '[[ "$context" == *"/wstack:start-task <ticket>"* && "$context" == *"mode: day"* && "$context" == *"audience: team"* ]]'
-assert "day: no queue sentence" '[[ "$context" != *"morning queue"* ]]'
+assert "here, ticket key: names start-task and the work_mode" '[[ "$context" == *"/wstack:start-task <ticket>"* && "$context" == *"work_mode: here"* && "$context" == *"scope: team"* ]]'
+assert "here: no queue sentence" '[[ "$context" != *"morning queue"* ]]'
 assert "work word alone: hint" '[ -n "$(nudge "$REPO" "deploy this to development")" ]'
 assert "plain question: no hint" '[ -z "$(nudge "$REPO" "how does the parser work?")" ]'
 assert "slash command: no hint" '[ -z "$(nudge "$REPO" "/wstack:start-task CR-2949")" ]'
 assert "a word with pr inside: no hint" '[ -z "$(nudge "$REPO" "improve the prompt text")" ]'
 
-printf 'night: 22:00-08:00\naudience: team\nflip: night %s\n' "$(( $(date +%s) + 3600 ))" >"$REPO/wStack.yaml"
+printf 'away_window: 22:00-08:00\nscope: team\nflip: away %s\n' "$(( $(date +%s) + 3600 ))" >"$REPO/wStack.yaml"
 context="$(nudge "$REPO" "start CR-2949, deploy to development")"
-assert "night team: says the guard queues the step" '[[ "$context" == *"mode: night"* && "$context" == *"morning queue, with or without a task"* ]]'
+assert "away team: says the guard queues the step" '[[ "$context" == *"work_mode: away"* && "$context" == *"morning queue, with or without a task"* ]]'
 
 plain_repo="$work_dir/plain"; mkdir -p "$plain_repo"; git -C "$plain_repo" init -q
 cp "$REPO/wStack.yaml" "$plain_repo/wStack.yaml"

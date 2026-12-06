@@ -16,6 +16,7 @@ task_root="${folder%/work}"
 assert "last line ends in /work" '[ "${folder##*/}" = work ]'
 assert "task.md exists at the task root" '[ -f "$task_root/task.md" ]'
 assert "spec.md is in work/" '[ -f "$folder/spec.md" ]'
+assert "state.json is in work/ and matches the schema" 'python3 "$repo_root/scripts/task-state.py" check "$folder/state.json" >/dev/null'
 assert "no spec.md at the task root" '[ ! -e "$task_root/spec.md" ]'
 assert "task.md status is drafting" '[ "$(fm_get "$task_root/task.md" status)" = drafting ]'
 assert "task.md page is under ~/.wstack/pages" '[ "$(fm_get "$task_root/task.md" page)" = "$HOME/.wstack/pages/2026-11-18-test-idea/task.html" ]'
@@ -121,4 +122,13 @@ assert "spec has eight sections in order" '[ "$headings" = "## Goal|## Scope|## 
 assert "contract template fields" 'grep -qx "pending: \[\]" "$repo_root/templates/contract.yaml" && grep -qx "base_branch: {{base_branch}}" "$repo_root/templates/contract.yaml"'
 assert "no plan template: plan items live in the contract" '[ ! -e "$repo_root/templates/plan.md" ]'
 assert "decision template" 'grep -qx "status: accepted" "$repo_root/templates/decision.md"'
+
+assert "no size flag: spec.md has no size_flag, so Confirmation applies the rule" '[ -z "$(fm_get "$folder/spec.md" size_flag)" ]'
+light_folder="$(bash "$script" --vault "$vault" --tasks-dir Workflow/Tasks --slug light-one --date 2026-11-18 --size-flag light | tail -n 1)"
+assert "--size-flag light: spec.md holds size_flag light" '[ "$(fm_get "$light_folder/spec.md" size_flag)" = light ]'
+assert "--size-flag light: state.json still starts normal until Confirmation" '[ "$(jq -r .size "$light_folder/state.json")" = normal ]'
+full_folder="$(bash "$script" --vault "$vault" --tasks-dir Workflow/Tasks --slug full-one --date 2026-11-18 --size-flag full | tail -n 1)"
+assert "--size-flag full: spec.md holds size_flag full" '[ "$(fm_get "$full_folder/spec.md" size_flag)" = full ]'
+bad_rc=0; bad_err="$(bash "$script" --vault "$vault" --tasks-dir Workflow/Tasks --slug bad-flag --date 2026-11-18 --size-flag tiny 2>&1 >/dev/null)" || bad_rc=$?
+assert "--size-flag tiny: exit 1, names the flag, makes no folder" '[ "$bad_rc" = 1 ] && [[ "$bad_err" == *"bad size flag"* ]] && [ ! -e "$vault/Workflow/Tasks/2026-11-18-bad-flag" ]'
 finish

@@ -230,7 +230,11 @@ bash "$scripts/frontmatter-set.sh" "$task_dir/spec.md" paused_from "<status befo
 bash "$scripts/frontmatter-set.sh" "$task_dir/spec.md" status paused
 ```
 
-Append `- <ISO time> pause <in progress>` to `$task_dir/run-log.md` under `## Steps`.
+Append `- <ISO time> pause <in progress>` to `$task_dir/run-log.md` under `## Steps`. If `$task_dir/state.json` exists, also write its handoff block:
+
+```sh
+python3 "$scripts/task-state.py" handoff "$task_dir" --stage paused --next '<the first of the next steps>'
+```
 
 8. If a note is linked, write the pause block into it. The status is the `in progress` field in one line. The next step is the first of the `next steps`. Run this in one Bash call:
 
@@ -239,6 +243,14 @@ Append `- <ISO time> pause <in progress>` to `$task_dir/run-log.md` under `## St
    ```
 
    It writes the block between `<!-- wstack:pause -->` and `<!-- /wstack:pause -->` under `## Where it stands` at the end of the note. A later pause replaces the block. Text outside the markers never changes. If it exits 1, the note has more than one block or a broken block. Tell the user, and leave the note alone.
+
+9. Write `job.json` next to `job.md`. It holds the same handoff block as the task, plus the stopped agents and shells, in a form that `task-state.py check` proves. `job.md` stays for people. `task-state.py` is the only writer of `job.json`. Take each text from the redacted `job.md`, so `job.json` holds no secret. Pass `--agent` once for each stopped agent name, and `--shell` once for each stopped shell as `<command> in <folder>`. For a task pause with `$task_dir/state.json`, add `--task-dir "$task_dir"`. The task fields then come from `state.json`. For a task pause with no `state.json`, an old task, skip this step. A session pause has no `--task-dir`, and its task fields are null.
+
+   ```sh
+   python3 "$scripts/task-state.py" job "<abs job folder>" --next '<the first of the next steps>' --agent '<name>' --shell '<command> in <folder>'
+   ```
+
+   If it exits non-zero, show its stderr text to the user. It names the broken field. `job.md` still holds the job.
 
 ## Step 6: prune old jobs
 

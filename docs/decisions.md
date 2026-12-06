@@ -622,3 +622,16 @@ Result:
 - Guided code review in the Inbox (`submit_guide`): used. `inbox-guide.sh` sends the task branch diff to the task thread before the ship ask. Line comments come back in the Inbox reply, and the reply wakes the session.
 - Phone access: Tailscale or Cloudflare Access, both set up by the user. `docs/runbook-inbox-remote.md` lists the steps.
 - Theme: `themes/plannotator-night-shift.json` (id `wstack-night-shift`) takes each color from `themes/night-shift.json`. A Plannotator theme cannot set fonts.
+
+## D-RENAME: work_mode away|here and scope solo|team (0.29.0, 2026-12-06)
+
+The band read `night (flipped) · until 22:00` in the afternoon. The key `audience` read as "push or not", but it decides every risky step that others see. The user picked new names.
+
+Decision: the mode is `work_mode` with the values `away` and `here`. The window key `night` is `away_window`, with the same `HH:MM-HH:MM` format. The key `audience` is `scope`, and its value `me` is `solo`. What each value does stays the same.
+
+- Rename reach: every name that a person sees. That covers the keys, the `status` lines `work_mode:` and `scope:`, the band words, the flip line, the guard deny text, and `away-decisions.md`. Internal function names such as `night_on` stay. The inside mode words `night|day` of `mode_with_source` stay too.
+- The old keys, the value `me`, and the words `night` and `day` work for one release. `status` prints a `note:` line for each one. The band reads the old `mode:` and `audience:` lines too, for a session on an older install.
+- `settings_set` writes only the new keys. A new key replaces the first line of either name, and it drops every later line of either name. So a file never holds both names.
+- The risk record keeps `--source night`, because old records in the risk contract hold it.
+
+Known clash: `scope` also names the `## Scope` section of every spec, and the retro scope (`owner/repo` or `all`). Text that names the setting says "the scope setting (solo|team)" in full.

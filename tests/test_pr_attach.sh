@@ -118,14 +118,14 @@ for bad_id in "" ".." "a/b" "2026-01-01-a b" "../2026-01-01-x"; do
   assert "bad task id '$bad_id' exits $expected" '[ "$status" -eq "$expected" ]'
   assert "bad task id '$bad_id' runs no gh and keeps files" '[ ! -s "$FAKE_LOG" ] && [ -d "$WSTACK_EVIDENCE_ROOT/keep" ]'
 done
-# Night with audience team: the pull request waits in the morning queue.
+# work_mode away with scope team: the pull request waits in the morning queue.
 night_repo="$work_dir/night repo"; git init -q -b main "$night_repo"
-printf 'night: 22:00-08:00\naudience: team\n' > "$night_repo/wStack.yaml"
+printf 'away_window: 22:00-08:00\nscope: team\n' > "$night_repo/wStack.yaml"
 : > "$FAKE_LOG"
 queue_status=0
 out="$(cd "$night_repo" && WSTACK_CLOCK="1 23 30" run)" || queue_status=$?
 assert "queue: exit 4" '[ "$queue_status" -eq 4 ]'
-assert "queue: queued line" '[ "$out" = "queued: night" ]'
+assert "queue: queued line" '[ "$out" = "queued: away" ]'
 assert "queue: no gh call" '[ ! -s "$FAKE_LOG" ]'
 assert "queue: one queue entry, category pull request" '[ "$(jq -r "[.[] | select(.source == \"queue\" and .category == \"pull request\")] | length" "$HOME/.wstack/risk-contract.json")" = 1 ]'
 bad_status=0
@@ -133,10 +133,10 @@ bad_status=0
 assert "queue: bad input still exits 1" '[ "$bad_status" -eq 1 ]'
 rm -f "$HOME/.wstack/risk-contract.json"
 : > "$FAKE_LOG"
-printf 'night: 22:00-08:00\naudience: me\n' > "$night_repo/wStack.yaml"
+printf 'away_window: 22:00-08:00\nscope: solo\n' > "$night_repo/wStack.yaml"
 out="$(cd "$night_repo" && WSTACK_CLOCK="1 23 30" run)"
-assert "night, audience me: the pull request is made" 'grep -q "pr create" "$FAKE_LOG" && [[ "$out" == *"/pull/1"* ]]'
-printf 'night: 22:00-08:00\naudience: team\n' > "$night_repo/wStack.yaml"
+assert "away, scope solo: the pull request is made" 'grep -q "pr create" "$FAKE_LOG" && [[ "$out" == *"/pull/1"* ]]'
+printf 'away_window: 22:00-08:00\nscope: team\n' > "$night_repo/wStack.yaml"
 
 # --head: an open pull request on the branch is reused, and no second one is made
 : > "$FAKE_LOG"

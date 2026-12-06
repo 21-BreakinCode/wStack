@@ -1,16 +1,16 @@
 # wStack settings for this project. /wstack:align-contract wrote it. Git ignores this file through
 # .git/info/exclude, so it stays on this computer.
 # Times are UTC+8, or the zone that the env var WSTACK_TIMEZONE names (for example Asia/Tokyo).
-# /wstack:mode night|day|auto flips the mode of this repository until the next edge of the window.
+# /wstack:mode away|here|auto flips the work_mode of this repository until the next edge of the window.
 
-# The night window of this repository. At night, wStack answers its own questions and logs each answer.
-night: 22:00-08:00
+# The away window of this repository. In work_mode away, wStack answers its own questions and logs each answer.
+away_window: 22:00-08:00
 
-# me: only you see this repository, so risky steps run and wStack records them.
-# team: other people see it. At night, every step that others see waits in the morning queue.
-audience: team
+# solo: only you see this repository, so risky steps run and wStack records them.
+# team: other people see it. In work_mode away, every step that others see waits in the morning queue.
+scope: team
 
-# Risky steps that you can undo in this repository. By day in a team repository, an entry lets that step run without an ask.
+# Risky steps that you can undo in this repository. In work_mode here in a team repository, an entry lets that step run without an ask.
 # allow_risk_move:
 #   - move: push-main
 #     undo: git revert <sha> && git push

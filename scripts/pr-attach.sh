@@ -12,7 +12,7 @@
 # so two inputs never share an output path. '#' in a name becomes '_' (gh reads '#' as alt text).
 # Exit codes: 0 PR created (attachments may have failed), 1 bad input, 2 usage,
 # 3 PR not created (gh failed without printing a URL; no retry, to avoid a duplicate PR),
-# 4 queued: night with audience team, so nothing was created.
+# 4 queued: work_mode away with scope team, so nothing was created.
 set -euo pipefail
 
 usage() { echo "usage: pr-attach.sh --task-id <id> --title <t> --body-file <f> --max-mb <n> [--base <b>] [--allow-ghes] <files...>" >&2; exit 2; }
@@ -55,8 +55,8 @@ fi
 source "$script_dir/lib/modes.sh"
 if queue_on; then
   bash "$script_dir/risk-record.sh" --source queue --cwd "$PWD" --command "pr-attach.sh --task-id $task_id --title $title" \
-    --category "pull request" --reason "night queues the pull request (audience team)" --task "$task_id" >/dev/null || true  # expected: risk-record prints its own error, and the queue still applies
-  echo "queued: night"
+    --category "pull request" --reason "away queues the pull request (scope team)" --task "$task_id" >/dev/null || true  # expected: risk-record prints its own error, and the queue still applies
+  echo "queued: away"
   exit 4
 fi
 
