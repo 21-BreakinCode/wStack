@@ -712,7 +712,8 @@ If an upload fails, the agent keeps the local copy and writes the failure in `re
 - The user runs it by hand. `/wstack:run-retro list` prints the unread tasks per repository (`collect-week.sh --summary`) and stops. If a project has three or more finished tasks in the list, the user runs its retro. Otherwise the user runs one retro a week.
 - Scope: inside a GitHub repository, the retro reads only the tasks of that repository (`collect-week.sh --repo`). The retro file is then `<YYYY-Www>-<repo>.md`. Outside a repository, or with `all`, it reads every unread task and checks no contract.
 - The retro analyst agent reads every finished task in the scope that has no `retro_read` mark, and open tasks as context. The retro sets the mark after it reads a task.
-- Two rules come from outside skills, with no dependency. "Delete first" (first-principles-skill): each proposal says whether the step can go away before it gets a script. "No false zero" (history-find): the retro file has a `Not checked:` line.
+- Two rules come from outside skills, with no dependency. "Delete first" (first-principles-skill): each proposal says whether the step can go away before it gets a script. `retro-check.py` fails a proposal without `Delete first: yes|no, <why>`, a known task or session id, and a number. "No false zero" (history-find): `retro-coverage.py` writes the `Not checked:` line of the retro file with a count for each gap.
+- Sessions outside tasks: for a project scope, `collect-sessions.py` reads the Claude Code transcripts whose cwd is the repository, a live worktree, or the shared worktree root, since the last retro of that scope. It drops the sessions that a task spec lists. The analyst reads one short card per session. No embedding model runs: the analyst model reads the cards.
 - It looks for:
   - repeated agent steps that can become a tool or a script
   - tasks that the user started by hand several times and that can become a fixed workflow

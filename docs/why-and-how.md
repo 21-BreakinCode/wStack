@@ -168,9 +168,9 @@ Bet: a skipped error is the same as a missing harness part, because no one sees 
 
 Problem: a harness part stays after the model outgrew it, and a missing part stays missing.
 
-How: `/run-retro` sends the finished task folders to the `retro-analyst` agent. Inside a repository, it reads only the tasks of that project. It returns proposals with evidence from the run logs, the reviews, and the retro notes. Each proposal names a target: `project`, `facts`, or `wstack`. A `missed finding` proposal goes to the reviewer examples, and a `trial result` proposal judges a one-part trial. Each proposal also has a `Delete first` line that asks whether the step can go away. That line is the stale-part test of the research, applied to every finding. The user picks which proposals to apply.
+How: `/run-retro` sends the finished task folders to the `retro-analyst` agent. Inside a repository, it reads only the tasks of that project. It returns proposals with evidence from the run logs, the reviews, and the retro notes. Each proposal names a target: `project`, `facts`, or `wstack`. A `missed finding` proposal goes to the reviewer examples, and a `trial result` proposal judges a one-part trial. Each proposal also has a `Delete first` line that asks whether the step can go away. That line is the stale-part test of the research, applied to every finding. `retro-check.py` fails a proposal whose `Delete first` line does not start with yes or no, or whose evidence names no known task or session. Inside a repository, `collect-sessions.py` also gives the analyst one short card per Claude session that ran outside wStack tasks. `retro-coverage.py` writes the `Not checked:` line with counts, so an empty retro never reads as nothing to find. The user picks which proposals to apply.
 
-Files: `skills/run-retro/SKILL.md`, `agents/retro-analyst.md`, `templates/retro-note.md`.
+Files: `skills/run-retro/SKILL.md`, `agents/retro-analyst.md`, `templates/retro-note.md`, `scripts/collect-sessions.py`, `scripts/retro-check.py`, `scripts/retro-coverage.py`.
 
 Bet: the harness cannot judge itself, so each part needs evidence from real runs to stay.
 

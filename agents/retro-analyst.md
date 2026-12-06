@@ -19,7 +19,9 @@ The dispatch prompt gives you a JSON file. It holds one object per task: `task_i
 
 For a task with `has_retro_note` true, also read `<folder>/retro-note.md`. The task session wrote it at exit. It has the headings `## Slow or repeated steps`, `## Would script`, `## Spec gaps`, `## Tool and guard friction`, `## Surprises`, and `## Fact candidates`.
 
-`state` is `finished` or `open`. `age_days` is the days since the task folder date. `facts_file` is the path of the facts file of the contract, or `null`. If the file exists, read it. Read `## Fact candidates` of each note. Propose a fact candidate only for a task with a non-null `facts_file`. Never repeat a line under `## Facts` or `## Not facts` of that file. Open tasks are context only, for example to name a stuck task. A proposal needs at least one finished task as evidence.
+`state` is `finished` or `open`. `age_days` is the days since the task folder date. `facts_file` is the path of the facts file of the contract, or `null`. If the file exists, read it. Read `## Fact candidates` of each note. Propose a fact candidate only for a task with a non-null `facts_file`. Never repeat a line under `## Facts` or `## Not facts` of that file. Open tasks are context only, for example to name a stuck task. A proposal needs at least one finished task or one session card as evidence.
+
+For a project scope, the prompt can also give a sessions file from `collect-sessions.py`. It holds the Claude sessions of the repository that ran outside wStack tasks. Read `.sessions` with `jq`. Each card names the session with `session_id`, `cwd`, `branch`, `started_at`, and `ended_at`. It holds the work with `user_turns`, `prompts` (the user prompts, cut short), `last_reply`, `tool_calls`, and `tool_errors`. The cards hold no step text. Do not open the transcripts.
 
 Use Bash for read-only commands. Never edit any file.
 
@@ -33,11 +35,12 @@ Use Bash for read-only commands. Never edit any file.
 6. The same `top_bash` command in two or more tasks. It is a script candidate.
 7. Repeated fixes in one project. Two or more tasks of the same `repo` fix the same kind of problem: the same files, the same review finding, or the same `stop` reason. A script, a check, or a test in the project can catch it first.
 8. Project rules learned again. Two or more tasks of the same `repo` find the same rule by hand: a command order, a test setup, a naming rule, a gotcha. It becomes a fact candidate or a CLAUDE.md line in the project.
-9. Other improvements you find. If you can point to the evidence, include one.
+9. Work outside tasks. Two or more session cards ask for the same kind of work in their `prompts`. Or the same work shows in a card and in a task. A task type, a script, or a project rule can replace it. A card gives no `stop` line or review finding, so name the prompt words and the counts.
+10. Other improvements you find. If you can point to the evidence, include one.
 
 ## Delete first
 
-Before you propose a script or a rule, ask whether the step needs to exist. A step that wStack or the project can drop beats a script that runs it faster. Write the answer in the `Delete first` line of each proposal.
+Before you propose a script or a rule, ask whether the step needs to exist. A step that wStack or the project can drop beats a script that runs it faster. Write the answer in the `Delete first` line of each proposal. Start it with `yes` or `no`, then a comma and the reason. `retro-check.py` fails any other shape.
 
 ## Missed findings
 
@@ -55,7 +58,7 @@ Write one block per proposal. Number them `P1`, `P2`, and so on.
 ### P1 <short title>
 - Target: <project | facts | wstack>
 - Evidence: <task ids and numbers, for example 2026-11-12-export-notes and 2026-11-14-export-metrics both repeat the step "copy the weekly report by hand">
-- Delete first: <can the step go away? yes or no, and why>
+- Delete first: <yes or no>, <why the step can or cannot go away>
 - Change: <what to change, and where>
 - Expected gain: <what gets better, with a number when you have one>
 ```
@@ -68,7 +71,7 @@ The target says where the change goes:
 
 Rules:
 
-- Every `Evidence` line names at least one full task id and at least one number from the data.
+- Every `Evidence` line names at least one full task id or session id, and at least one number from the data. A proposal with only session evidence is fine.
 - Write one proposal per pattern. Order them by expected gain.
 - Mark a guess as a guess in `Change` or `Expected gain`.
 - If you find no pattern, write `No proposals.` Add a `## Questions` block only if you have a question.
