@@ -19,7 +19,7 @@ This file shows the current design only. History goes to `CHANGELOG.md`, and dec
 | One-shot exhaustion | The agent builds too much at once, and the context runs out mid-change | Spec with scope, one task per branch |
 | Early victory | A fresh agent sees progress and calls the task done | Verification plan, evidence lines, the plan lock, the review gate |
 | Messy handoff | The next session builds on a broken or unknown state | Task folder state, status router, orientation, pause and handover |
-| Self-evaluation bias | The builder praises its own work | Reviewer agent in a fresh context, evidence from the real product |
+| Self-evaluation bias | The builder praises its own work | Reviewer agent in a fresh context, evidence from the real product, the user's guided code review |
 | Scope drift and patch loops | The target moves, and patches pile up | Approved spec, re-review after each edit, retry limit, wrong-spec path |
 | Unsafe autonomy | The agent runs a step that it cannot undo | Worktree, undo steps, undo rating, guard rules, audience, risk judge |
 | Stopping to ask | The agent stops for the user who is away | Night and day mode, night stop hook, night decisions table, morning queue |
@@ -73,9 +73,9 @@ Bet: the model calls work done too early, and it lowers the bar when the bar is 
 
 Problem: the agent that built the work praises it.
 
-How: Verify sends the change to the `reviewer` agent. The agent did not write the work, and it starts with a fresh context. It reads the spec, the diff, and the evidence. It writes findings with a kind, and the kind sets whether the finding blocks: spec mismatch, correctness, security, and contract mismatch block. `review-check.sh counts` recounts the findings from their headings, so a wrong count cannot pass the gate. Before the merge, the same agent audits the pull request head in audit mode.
+How: Verify sends the change to the `reviewer` agent. The agent did not write the work, and it starts with a fresh context. It reads the spec, the diff, and the evidence. It writes findings with a kind, and the kind sets whether the finding blocks: spec mismatch, correctness, security, and contract mismatch block. `review-check.sh counts` recounts the findings from their headings, so a wrong count cannot pass the gate. Before the merge, the same agent audits the pull request head in audit mode. Right before the ship ask of a code task, `inbox-guide.sh` sends the branch diff to the task thread of the Plannotator Inbox as a guided review, so the user also reads the diff and comments on its lines. The Plannotator pages use the theme `wstack-night-shift`, so they look like the task page.
 
-Files: `agents/reviewer.md`, `skills/start-task/references/audit.md`.
+Files: `agents/reviewer.md`, `skills/start-task/references/audit.md`, `scripts/inbox-guide.sh`, `scripts/plannotator-theme.sh`, `themes/plannotator-night-shift.json`.
 
 Bet: a model is a lenient judge of its own work, and a separate skeptic is easier to tune than a self-critic.
 

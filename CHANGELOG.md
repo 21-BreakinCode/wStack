@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.30.0 - 2026-12-06
+
+- **feat:** Before the ship ask of a code task, `scripts/inbox-guide.sh` sends the task branch diff to the task thread of the Plannotator Inbox as a guided code review. The user comments on diff lines, and the comments come back with the answer. The script refuses a guide that misses a changed file, places a file twice, or names a file with no change.
+- **feat:** `themes/plannotator-night-shift.json` gives the Plannotator pages (Inbox, plan review, code review, annotate) the Night Shift colors. `scripts/plannotator-theme.sh install` turns it on, and `preflight.sh base` prints that line until the theme is in use.
+- **docs:** `docs/runbook-inbox-remote.md` says how to open the Inbox on the phone with Tailscale or with Cloudflare Access on your own domain. `docs/decisions.md` S-review-surface says why the base64 share link and `annotate --gate` are not used.
+
 ## 0.28.0 - 2026-12-06
 
 - **feat:** Every wStack page (task page, evidence, retro, stack report, contract drawing) uses the answer-me-with-html theme `cr-nightshift`. If `<AM_HOME or ~/.answer-me-with-html>/themes/cr-nightshift.json` exists, `render-page.sh` reads it. Else it uses the bundled `themes/night-shift.json`, which is now a copy of `cr-nightshift`. The copy adds diagram colors and CJK fonts, and it drops the old phone toolbar rules.

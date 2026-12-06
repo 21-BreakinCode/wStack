@@ -54,6 +54,8 @@ Every task stops at the ship ask "Ship this task?" before Deliver. The Inbox ask
 4. With `mode: night`, act on the pick of step 2. For Deliver, go to "Go on to Deliver". For Hold, stop as Hold in "After the ship answer" says. Never set `ship_approved_at`. Only the user's Deliver sets it. Without it, Deliver queues each target that others see in a team repository, and sends each other risky target to the risk judge when no rule places it.
 5. In any other mode, set `status` to `awaiting-ship`. Say that the ship ask approves the pull request and the other targets, and that the merge happens later in `/wstack:start-task --task <task_id>`. Ask with the ask `ship` and the typed words `deliver`, `fix first <what>`, or `hold`, as "Post the ask" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/inbox.md` says. The ship ask also attaches the evidence files.
 
+For a `code` task, post the guided code review right before the ship ask of step 5, as "Guided code review" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/inbox.md` says. Its line comments arrive with the ship answer, and a `Fix first` change list holds them.
+
 ## After the ship answer
 
 This rule runs the same way in the same session and in a resumed task. The router sends `awaiting-ship` here, and "Stop items" in `SKILL.md` sends a `ship` stop here.

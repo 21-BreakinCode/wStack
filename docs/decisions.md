@@ -609,3 +609,16 @@ Other facts from the plannotator docs (2026-12-06):
 - A reply wakes a Claude Code session only with the plannotator Claude Code plugin. Without it, the agent reads the thread with `read_thread`.
 
 Effect on plan: 0.26.0 asks every task question in the Inbox (`inbox-post.sh`, `inbox-read.sh`) and removes `phone-link.sh`, the page server, the pasted Reply of the task page, and the R2 evidence scripts. The retro page keeps its pasted Reply until the retro work in another branch lands.
+
+## S-review-surface: Which Plannotator surface carries the review of a task?
+
+Source: plannotator 0.29.19 help text and source (`apps/hook/server/annotate-output.ts`, `review-output.ts`, `inbox-cf-access-command.ts`), and the demo video of plannotator plan review (2026-12-06).
+
+Result:
+
+- Base64 share link: not used. The link holds the plan, compressed, so a static site shows it with no server. The colleague's annotations come back as another link that you import by hand, and nothing wakes the agent. A task page with images does not fit in a link.
+- `plannotator annotate --gate` per page: not used. It blocks a process until a decision, and the Inbox attachment already takes page annotations.
+- `plannotator review --gate`: not used, for the same reason.
+- Guided code review in the Inbox (`submit_guide`): used. `inbox-guide.sh` sends the task branch diff to the task thread before the ship ask. Line comments come back in the Inbox reply, and the reply wakes the session.
+- Phone access: Tailscale or Cloudflare Access, both set up by the user. `docs/runbook-inbox-remote.md` lists the steps.
+- Theme: `themes/plannotator-night-shift.json` (id `wstack-night-shift`) takes each color from `themes/night-shift.json`. A Plannotator theme cannot set fonts.

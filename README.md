@@ -59,6 +59,10 @@ plannotator inbox
 
 The plannotator plugin is optional: it only brings the answer back by itself. To open the Inbox on your phone, run `plannotator inbox --tailscale`, or turn on "Over your tailnet" in its Settings. Only your own Tailscale account can open it. If plannotator is missing, each ask names the install command, and the task goes on with typed answers.
 
+To open the Inbox on the phone without Tailscale, use Cloudflare Access with your own domain. `docs/runbook-inbox-remote.md` lists what you set up and the one command.
+
+To give the Plannotator pages the Night Shift colors, run `bash scripts/plannotator-theme.sh install` once. `preflight.sh base` prints this line until the theme is in use. Before the ship ask of a code task, wStack also sends the branch diff to the task thread as a guided code review. You comment on diff lines, and the comments come back with your answer.
+
 ## Install
 
 wStack needs no other plugin. Its pages need Node.js 20 or later. The GitHub repository 21-BreakinCode/wStack is public.

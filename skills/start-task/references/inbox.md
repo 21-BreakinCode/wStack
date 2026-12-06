@@ -29,3 +29,16 @@ For the first two:
 4. `none` is no pick. Ask once in the chat with the caller's words. Keep `status`. End the reply. Wait.
 
 If `inbox-read.sh` exits 3, tell the user the stderr text and ask them to type the answer. If it exits 1 or 2, also write the stderr text as a `step` line in `run-log.md`. Then ask for the typed answer the same way.
+
+## Guided code review
+
+A `code` task sends the diff of its branch to the same Inbox thread as a guided review. The user reads it chapter by chapter and comments on diff lines.
+
+1. Write `$task_dir/guide.json` in the shape that the Inbox tool `get_guide_brief` returns: `title`, `intent`, 2 to 10 `sections` of `{title, overview, diffs: [{file, summary}]}`, and `unplacedFiles`. Group the files by what they do, not by folder. Each changed file goes in one section or in `unplacedFiles`. List the changed files with `git diff --name-only "$(git merge-base origin/main HEAD)"` in `workspace_cwd`.
+2. Run `bash "$scripts/inbox-guide.sh" --task-dir "$task_dir" --guide "$task_dir/guide.json"`.
+3. Act on its exit code:
+   - 0: tell the user the `link:` line.
+   - 2: the stderr names each file that the guide misses, places twice, or names without a change. Fix `guide.json` and run step 2 again.
+   - 1 or 3: tell the user the stderr text and write it as a `step` line in `run-log.md`. Go on with the ask: the review is extra, and the ask still works.
+
+The user's line comments come back in the next Inbox reply, under "Feedback on the guided review". "Read the answer" saves them with the reply.
