@@ -5,7 +5,7 @@
     {
       "name": "wstack",
       "source": "./",
-      "version": "0.27.1",
+      "version": "0.27.2",
       "description": "A task workflow for Claude Code: confirm the spec, execute, verify with evidence, and deliver."
     }
   ]

@@ -10,7 +10,7 @@ make_subs_fixture
 # Rule 7: only the user changes the mode or the settings of a repository. The mode files change only through the two scripts.
 mode_files_reason="wStack: mode files change only through wstack-mode.sh and risk-record.sh"
 settings_call_reason="wStack: only the user changes the mode or the settings of a repository"
-mode_call_reason="wStack: the guard cannot read this wstack-mode.sh call, so only the user runs it"
+mode_call_reason="wStack: the guard cannot read this wstack-mode.sh call, so only the user runs it. To read the mode, run wstack-mode.sh status or report alone, as one command"
 settings_calls=('bash /p/scripts/wstack-mode.sh night' 'wstack-mode.sh "day"' 'bash -c "wstack-mode.sh auto"' \
   'bash /p/scripts/wstack-mode.sh set audience me' 'wstack-mode.sh set night 21:00-07:00' \
   'bash /p/scripts/wstack-mode.sh allow add push-main "git revert HEAD" "git keeps it"' 'wstack-mode.sh allow remove deploy' \

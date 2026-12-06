@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.27.2 - 2026-12-06
+
+- **fix:** A new UserPromptSubmit hook, `scripts/ticket-nudge.sh`, runs in a repository with a service contract and no open task. A prompt with a ticket key or a work word (implement, deploy, pull request) gets one line: the mode, the audience, and that the user starts a task with `/wstack:start-task`. At night in a team repository, the line also says that the guard queues each step that others see. Other repositories and other prompts get nothing.
+- **fix:** The guard's refusal of a compound `wstack-mode.sh` call now says to run `status` or `report` alone.
+- **docs:** The README says that the night queue works in every session, and that only the no-ask rule needs a task.
+
 ## 0.27.1 - 2026-12-06
 
 - **fix:** `status` no longer prints the `personal-repos.txt` note for a listed repository whose `wStack.yaml` already says `audience: me`. When every listed repository has it, one note says to delete the old file.
