@@ -10,7 +10,6 @@ export type SettingsView = {
   modeSource: string
   audience: string
   queue: number
-  allow: string[]
   task: string | null
   guard: boolean
   errors: number

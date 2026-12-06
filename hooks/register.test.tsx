@@ -36,7 +36,6 @@ test('status lines become the view', OPTIONS, async () => {
     modeSource: 'window 22:00-08:00',
     audience: 'me',
     queue: 2,
-    allow: ['push-main', 'deploy'],
     task: '2026-12-03-band-task',
     guard: true,
     errors: 0,
@@ -45,7 +44,7 @@ test('status lines become the view', OPTIONS, async () => {
     notes: [],
   })
   const noFile = parseStatus('mode: day (no wStack.yaml)\naudience: team\nqueue: 0\nallow: none\nsettings: none\ntask: none')
-  expect(noFile).toMatchObject({ file: null, mode: 'day', allow: [], task: null, queue: 0, audience: 'team' })
+  expect(noFile).toMatchObject({ file: null, mode: 'day', task: null, queue: 0, audience: 'team' })
   expect(parseStatus('settings: none').guard).toBe(true)
   expect(parseStatus('settings: none\nguard: off').guard).toBe(false)
   expect(parseStatus('settings: none\nenforce: on').enforce).toBe(true)

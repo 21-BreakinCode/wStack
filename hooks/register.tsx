@@ -20,14 +20,12 @@ export function parseStatus(stdout: string): SettingsView {
   const [, mode = 'day', modeSource = ''] = valueOf(lines, 'mode')?.match(/^(\S+) \((.*)\)$/) ?? []
   const settingsPath = valueOf(lines, 'settings')
   const task = valueOf(lines, 'task')
-  const allow = valueOf(lines, 'allow') ?? 'none'
   return {
     file: settingsPath && settingsPath !== 'none' ? settingsPath : null,
     mode,
     modeSource,
     audience: valueOf(lines, 'audience') ?? 'team',
     queue: Number(valueOf(lines, 'queue')) || 0,
-    allow: allow === 'none' ? [] : allow.split(', '),
     task: task && task !== 'none' ? task : null,
     guard: !lines.includes('guard: off'),
     errors: Number(valueOf(lines, 'errors')) || 0,
@@ -51,7 +49,7 @@ function settingErrorLabel(text: string): string {
 }
 
 /** The time the mode lasts to: a flip names it, a window ends at its other edge. */
-export function untilTime(settings: SettingsView): string | null {
+function untilTime(settings: SettingsView): string | null {
   const flipUntil = settings.modeSource.match(/^flip until (\S+)$/)
   if (flipUntil) return flipUntil[1]
   const window = settings.modeSource.match(/^window (\S+)-(\S+)$/)
