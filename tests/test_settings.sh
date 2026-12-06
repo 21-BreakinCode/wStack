@@ -95,6 +95,19 @@ assert "allow list: two valid entries, match unquoted" '[ "$(lib allow_risk_move
 assert "allow list: invalid entries warn with their number" '[ "$allow_err" = "$(printf "settings: allow_risk_move entry 3: needs move:\nsettings: allow_risk_move entry 4: unknown move format-disk\nsettings: allow_risk_move entry 5: needs undo:")" ]'
 assert "allow list: undo text by move" '[ "$(lib allow_risk_move_undo push-main "$repo")" = "git revert <sha> && git push" ] && [ "$(lib allow_risk_move_undo deploy "$repo")" = "argocd app rollback <app>" ] && [ -z "$(lib allow_risk_move_undo merge "$repo")" ]'
 assert "allow list: a key after the block still reads" '[ "$(lib settings_window "$repo")" = 21:00-07:00 ]'
+cat >"$repo/wStack.yaml" <<'YAML'
+allow_risk_move:
+  - move: push-main force-push
+    undo: two names in one
+  - move: deploy  # rollback with argocd
+    match: "argocd app sync"
+    undo: argocd app rollback <app>
+YAML
+whole_name_err="$(lib allow_risk_moves "$repo" 2>&1 >/dev/null)"
+assert "allow list: two names in one move are rejected with the entry number" '[ "$whole_name_err" = "settings: allow_risk_move entry 1: unknown move push-main force-push" ]'
+assert "allow list: an inline comment after move: is dropped" '[ "$(lib allow_risk_moves "$repo" 2>/dev/null)" = "$(printf "deploy\targocd app sync")" ]'  # expected: the warning has its own check
+undo_err="$(lib allow_risk_move_undo deploy "$repo" 2>&1 >/dev/null)"
+assert "allow list: the undo reader still warns on an invalid entry and prints the undo" '[ "$undo_err" = "$whole_name_err" ] && [ "$(lib allow_risk_move_undo deploy "$repo" 2>/dev/null)" = "argocd app rollback <app>" ]'  # expected: the warning is checked on the line above
 assert "allow list: no file, no entries" '[ -z "$(lib allow_risk_moves "$work_dir")" ]'
 
 # settings_set takes audience and night only

@@ -220,11 +220,12 @@ allow_risk_entries() {
   local file
   file="$(settings_file "${1:-$PWD}")" || return 0  # handled: no file means no entries
   awk '
-    function value(text) { sub(/^[^:]*:[ \t]*/, "", text); sub(/[ \t]+$/, "", text); if (text ~ /^".*"$/) text = substr(text, 2, length(text) - 2); return text }
+    BEGIN { split("push-main force-push merge branch-delete repo-delete r2-delete deploy", names, " "); for (i in names) valid_move[names[i]] = 1 }
+    function value(text) { sub(/^[^:]*:[ \t]*/, "", text); sub(/[ \t]+#.*$/, "", text); sub(/[ \t]+$/, "", text); if (text ~ /^".*"$/) text = substr(text, 2, length(text) - 2); return text }
     function flush(   why) {
       if (!in_entry) return
       if (move == "") why = "needs move:"
-      else if (index(" push-main force-push merge branch-delete repo-delete r2-delete deploy ", " " move " ") == 0) why = "unknown move " move
+      else if (!(move in valid_move)) why = "unknown move " move
       else if (undo == "") why = "needs undo:"
       if (why != "") print "settings: allow_risk_move entry " entry_number ": " why > "/dev/stderr"
       else print move "\t" match_text "\t" undo
@@ -243,7 +244,7 @@ allow_risk_entries() {
 allow_risk_moves() { allow_risk_entries "${1:-$PWD}" | cut -f1,2; }  # [dir]: "<move>\t<match>" per valid entry
 
 allow_risk_move_undo() {  # <move> [dir]: the undo text of the first entry for that move
-  allow_risk_entries "${2:-$PWD}" 2>/dev/null | awk -F '\t' -v move="$1" '$1 == move { print $3; exit }'  # expected: allow_risk_moves already reports invalid entries
+  allow_risk_entries "${2:-$PWD}" | awk -F '\t' -v move="$1" '$1 == move && !printed { print $3; printed = 1 }'
 }
 
 settings_gone_text() {  # <key>
