@@ -638,7 +638,17 @@ plain_command=1; [[ "$command_text" =~ $not_plain_command ]] && plain_command=0
 # reads the branch of each base folder (segment_base_list).
 cd_command='^[[:space:]]*((then|do|else|\{|!|builtin|command)[[:space:]]+)*(cd|pushd)([[:space:]]|$)'
 # The queue also reads a cd after if, while, or until, and inside bash -c or eval, where a quote can stay open.
-target_cd_command="^[[:space:]]*((if|elif|while|until|then|do|else|\\{|!|builtin|command|env|eval|bash|sh|zsh|-c)[[:space:]]+)*${optional_quote}(cd|pushd)([[:space:]]|$)"
+target_cd_command="^[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|if|elif|while|until|then|do|else|\\{|!|builtin|command|env|eval|bash|sh|zsh|-c)[[:space:]]+)*${optional_quote}(cd|pushd)([[:space:]]|$)"
+# A cd can fail, so each cd adds its folder next to every base folder before it. A folder is collapsed as cd reads it
+# (logical: "a/.." is the folder itself) and kept once. Past max_base_folders the guard stops reading, and the command
+# counts as one it cannot read, so a long chain of cd steps never runs past the hook timeout.
+max_base_folders=16 base_folder_count=1 folders_overflow=0
+collapse_folder_into() {  # <variable> <folder>: an absolute folder without ".", "..", and "//"
+  local part collapsed="" IFS=/
+  case "$2" in /*) ;; *) printf -v "$1" '%s' "$2"; return 0 ;; esac
+  for part in $2; do case "$part" in ""|.) ;; ..) collapsed="${collapsed%/*}" ;; *) collapsed+="/$part" ;; esac; done
+  printf -v "$1" '%s' "${collapsed:-/}"
+}
 base_folders="$cwd" all_folders="$cwd"$'\n' segment_count=0
 segment_base_list=()
 while IFS= read -r segment; do
@@ -646,12 +656,24 @@ while IFS= read -r segment; do
   if [[ "$segment" =~ $target_cd_command ]]; then
     cd_dir="$(cd_folder_word "$segment" || cd_folder_word "${segment//[\'\"]/}")" || continue  # handled: a folder the guard cannot read adds no folder, and the grant rule refuses the command
     new_base=""
-    while IFS= read -r base; do case "$cd_dir" in /*) new_base+="$cd_dir"$'\n' ;; *) new_base+="$base/$cd_dir"$'\n' ;; esac; done <<< "$base_folders"
-    base_folders+=$'\n'"${new_base%$'\n'}"; all_folders+="$new_base"
+    while IFS= read -r base; do
+      case "$cd_dir" in /*) next_folder="$cd_dir" ;; *) next_folder="$base/$cd_dir" ;; esac
+      collapse_folder_into next_folder "$next_folder"
+      case $'\n'"$base_folders"$'\n'"$new_base" in *$'\n'"$next_folder"$'\n'*) continue ;; esac
+      new_base+="$next_folder"$'\n'; base_folder_count=$((base_folder_count + 1))
+    done <<< "$base_folders"
+    [ -z "$new_base" ] || { base_folders+=$'\n'"${new_base%$'\n'}"; all_folders+="$new_base"; }
+    if [ "$base_folder_count" -gt "$max_base_folders" ]; then folders_overflow=1; break; fi
   elif [[ "$segment" == *GIT_DIR=* || "$segment" == *GIT_WORK_TREE=* || ( "$segment" == *git* && "$segment" =~ [[:space:]](-C|--git-dir|--work-tree) ) ]]; then
     all_folders+="$(git_target_folders "$segment" "$base_folders")"$'\n'
   fi
 done <<< "$separated"
+if [ "$folders_overflow" = 1 ]; then  # fail closed, before the kill switch: deny at night, ask by day
+  folders_reason="wStack guard: this command can run in more than $max_base_folders folders, so the guard cannot read where it runs. Split it into shorter commands."
+  read_folder "$cwd"
+  if [ "$folder_mode" = night ]; then emit_json deny "$folders_reason"; else emit_json ask "$folders_reason"; fi
+  exit 0
+fi
 # Ruling RF6c (2): the judge's plain record call above only writes the local contract, so the queue never holds it.
 # The queue comes before the kill switch, so the switch never lets a visible step through. It applies when any target
 # folder of the command, the hook cwd included, is night with audience team.
@@ -897,7 +919,8 @@ night_decision() {
   emit_json allow "${allow_lines%$'\n'}"
   exit 0
 }
-if night_on; then night_decision; fi
+read_folder "$cwd"  # the cached mode of the hook cwd: no second mode_with_source
+if [ "$folder_mode" = night ]; then night_decision; fi
 
 # Day in the hook cwd: a step that a night team repository sees is queued first. Then the stack rules ask. Then each
 # risky segment follows its folder: audience me runs, and audience team asks unless allow_risk_move names it.

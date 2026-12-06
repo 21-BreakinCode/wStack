@@ -258,6 +258,7 @@ two -C, force|git -C $feature_repo -C $main_repo push -f origin wstack/x|queue
 relative -C into the team repository|git -C ../$team_name push -f origin wstack/x|queue
 env GH_REPO|env GH_REPO=x gh pr merge 1|judge
 if cd team; then merge|if cd $main_repo; then gh pr merge 1; fi|queue
+VAR=value cd team and merge|FOO=1 cd $main_repo && gh pr merge 1|queue
 bash -c cd team and merge|bash -c 'cd $main_repo && gh pr merge 1'|queue
 git --git-dir of the team repository|git --git-dir=$main_repo/.git push -f origin wstack/x|queue
 gh pr merge with another repository's URL|gh pr merge https://github.com/acme/other/pull/1|judge
@@ -273,6 +274,15 @@ write_settings "$feature_repo" team
 for cmd in 'cd /nonexistent-dir 2>/dev/null; git push origin wstack/x' 'cd /nonexistent-dir || true; gh pr comment 1 --body x'; do
   rule Bash "$cmd"; assert "night, team cwd: $cmd: queued" '[ "$decision" = deny ] && [[ "$reason" == *"for $feature_repo (audience team)." ]]'
 done
+# P1: 20 cd steps keep the folder list short, and past 16 folders the guard decides without reading them all.
+many_cds="$(for n in $(seq 1 10); do printf 'cd sub && cd .. && '; done)git push origin main"
+timed_decision "$many_cds"
+assert "night, team cwd: 20 cd steps: denied in under 2 s (took $elapsed_ms ms)" '[ "$decision" = deny ] && [ "$elapsed_ms" -lt "$(time_limit_ms 2000)" ]'
+export WSTACK_CLOCK="$day_clock"
+timed_decision "$many_cds"
+assert "day: 20 cd steps: asks in under 2 s (took $elapsed_ms ms)" '[ "$decision" = ask ] && [ "$elapsed_ms" -lt "$(time_limit_ms 2000)" ]'
+rule Bash "$(for n in $(seq 1 20); do printf 'cd d%s; ' "$n"; done)git push origin wstack/x"
+assert "day: cd steps into 20 folders: past 16 folders the guard asks" '[ "$decision" = ask ] && [[ "$reason" == *"more than 16 folders"* ]]'
 # A relative -C is joined once: a bare push in a subfolder of a repository on main asks by day.
 export WSTACK_CLOCK="$day_clock"
 rule Bash 'git -C sub push' "" "$main_repo"; assert "day: git -C sub push in a repository on main: asks" '[ "$decision" = ask ]'
