@@ -12,13 +12,13 @@ usage: task-state.py init <task_dir>
          backtick token after "Evidence:" that has a dot and no space (bare words when there is no backtick).
          Each check starts with passes: false.
        task-state.py pass <task_dir> <id>
-         Sets passes: true for one check. It refuses when an evidence file is missing. It looks in the
+         Sets passes: true for one check and adds its id to handoff.done. It refuses when an evidence file is missing. It looks in the
          evidence_location of review.md (when that is an absolute folder), then in /tmp/wstack-evidence/<task_id>/.
          "<...>" in a file name matches any text. A review.md item counts when "## Findings" of review.md holds text.
        task-state.py size <task_dir> small|normal
          Sets size. Confirmation runs it after the spec is written: small takes the light path.
        task-state.py reset-passes <task_dir>
-         Sets passes: false for every check. Verify runs it at the start of each Order and after a reset.
+         Sets passes: false for every check and empties handoff.done. Verify runs it at the start of each Order and after a reset.
        task-state.py handoff <task_dir> [--stage S] [--next TEXT] [--blocker TEXT]... | [--clear-blockers]
                              [--done ID]... [--smoke-check ID] [--base-commit SHA]
          Changes the given handoff fields. --blocker and --done replace their lists, --clear-blockers empties
@@ -254,7 +254,8 @@ def command_pass(args):
         print("task-state: warning: check %s names no evidence file in the plan, so pass cannot prove one" % args.id,
               file=sys.stderr)
     checks = [dict(check, passes=True) if check["id"] == args.id else check for check in state["checks"]]
-    write_checked(dict(state, checks=checks), state_path)
+    done = state["handoff"]["done"] + ([] if args.id in state["handoff"]["done"] else [args.id])
+    write_checked(dict(state, checks=checks, handoff=dict(state["handoff"], done=done)), state_path)
 
 
 def command_size(args):
@@ -265,7 +266,8 @@ def command_size(args):
 def command_reset_passes(args):
     state_path = os.path.join(args.task_dir, "state.json")
     state = read_checked(state_path)
-    write_checked(dict(state, checks=[dict(check, passes=False) for check in state["checks"]]), state_path)
+    write_checked(dict(state, checks=[dict(check, passes=False) for check in state["checks"]],
+                       handoff=dict(state["handoff"], done=[])), state_path)
 
 
 def command_handoff(args):

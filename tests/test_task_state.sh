@@ -97,10 +97,12 @@ run pass "$task_dir" c4
 assert "pass: a check with no evidence file passes with a warning" '[ "$rc" = 0 ] && [[ "$err" == *warning*c4* ]]'
 run pass "$task_dir" c9
 assert "pass: an unknown id exits 1 and names it" '[ "$rc" = 1 ] && [[ "$err" == *c9* ]]'
+assert "pass: handoff.done lists each passed id once" '[ "$(jq_state "(.handoff.done | index(\"c4\") != null) and (.handoff.done | index(\"c5\") != null) and (.handoff.done | length == (unique | length))")" = true ]'
 
 # reset-passes
 run reset-passes "$task_dir"
 assert "reset-passes: every check is false again" '[ "$rc" = 0 ] && [ "$(jq_state "[.checks[].passes] | any")" = false ]'
+assert "reset-passes: handoff.done is empty again" '[ "$(jq_state ".handoff.done | length")" = 0 ]'
 
 # handoff
 printf 'a\n' >"$repo/a file.txt"; git -C "$repo" add .; git -c user.name=t -c user.email=t@t -C "$repo" commit -q -m one
