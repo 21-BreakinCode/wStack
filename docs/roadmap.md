@@ -22,10 +22,6 @@ The skill text is 248 KB. A code task loads about 116 KB of it. Set a size budge
 
 The guard watches Bash commands only. A post through an MCP tool, such as a chat or ticket message, reaches the team and the night queue does not hold it. A hook for MCP tool calls would place each post tool in the queue rules. Failure it stops: a night message that others see.
 
-## Allow entries per command, not per class
-
-An `allow_risk_move` entry covers a class of move, such as `merge`, with an optional match. A way to allow one exact command would grant less. Build it only if a repository needs a narrower grant than the match gives.
-
 ## Risk map in the service contract
 
 Today wStack judges the undo cost of a command, not of the files that it changes. A `risk` section in the service contract will name the paths that are hard to undo, each with a level, a reason, and an undo path. wStack proposes entries, and the user approves them in the contract gate. Confirmation then rates the task from the files that the spec plans to change. At night, wStack approves the spec only for a low rating.

@@ -11,9 +11,11 @@
 - **feat:** `audience: me|team`. With `me`, risky steps run and wStack records them. With `team`, every step that others see waits in the morning queue at night, and by day a step that cannot be undone, a push to the default branch, and a merge ask the user.
 - **feat:** `allow_risk_move:` entries in `wStack.yaml` let one day-time team step run without the ask. Manage them with `/wstack:mode allow add|remove`.
 - **feat:** The guard runs its rules first. A grant, from `audience: me` or from an entry, applies only to a plain command that provably runs in the session repository. A command with `cd`, `git -C`, or another folder never gets it.
-- **feat:** The risk judge rates only a step that no rule places. The guard records a judged step from a command file (`--command-file`), so the record holds the exact command.
-- **feat:** The band shows `night · until 08:00 · audience me · queue N`.
-- **feat:** The task page has a Timeline section (the run log) and a Queue section (held steps).
+- **feat:** The risk judge rates only a night step that no rule places. The judge records its judgment from a command file (`--command-file`) that it writes with the Write tool, so the record holds the exact command, and the guard looks the judgment up. By day the guard asks the user for such a step.
+- **feat:** The band shows `night · until 08:00 · audience me · queue N`. The queue counts the steps of every worktree of the repository, and steps that the user shipped drop out.
+- **feat:** `status` prints an `error:` line for a bad `night:` window, a bad `audience:` value, a bad `flip:` line, and each invalid `allow_risk_move` entry, and the band shows each one in red. Each falls back to its default.
+- **feat:** A command that can run in more than 16 folders (a long chain of `cd` steps) is one the guard cannot read: it is denied at night and asks by day.
+- **feat:** The task page has a Timeline section (the run log) and a Queue section (held steps). A held target that shipped drops out of the queue.
 - **feat:** Deliver queues each target that others see in a team repository at night. It posts one Inbox ask "Ship the queued steps?", and the targets ship only on the user's Ship answer.
 - **docs:** Migration: `status` prints a line for each gone key. For a repository that was on the old personal list, paste `audience: me` into its `wStack.yaml`. Known limit: MCP tool posts are outside the guard, so the night queue does not hold them. `docs/roadmap.md` lists it.
 
