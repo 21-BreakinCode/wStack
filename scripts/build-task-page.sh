@@ -2,7 +2,8 @@
 # Usage: build-task-page.sh --task-dir <work> --work-dir <tmp> --page <out> --active design|develop|review
 # Builds the one task page at <page> from the files in <task-dir> (the work/ folder). Working files go in <work-dir>. Neither goes in the vault.
 # Sections in order, each under a "## <label>" marker panel: Design (always), Develop details (review.md has a result
-# or a finding), Review points (audit.md exists), Decisions (sleep-decisions.md has a row). The active section is
+# or a finding), Review points (audit.md exists), Decisions (night-decisions.md, else the old sleep-decisions.md, has a row),
+# Timeline (run-log.md has step lines), Queue (report.md names held targets, or the risk contract has entries for this task). The active section is
 # always shown. The page holds no ask: inbox-post.sh asks each question in the Plannotator Inbox, with this page attached.
 # With --active develop, Develop details ends with the ship table, unless the spec status is in-review or delivered.
 # Exit 0 built and fits at 375 px, 1 broken diagram or page too wide, 2 infrastructure failure.
@@ -33,7 +34,8 @@ done
 [ -n "$work_dir" ] && [ -n "$page_out" ] || fail "$usage"
 case "$active" in design|develop|review) ;; *) fail "$usage" ;; esac
 mkdir -p "$work_dir" "$(dirname "$page_out")"
-review_file="$task_dir/review.md" audit_file="$task_dir/audit.md" sleep_file="$task_dir/sleep-decisions.md"
+review_file="$task_dir/review.md" audit_file="$task_dir/audit.md" decisions_file="$task_dir/night-decisions.md"
+[ -f "$decisions_file" ] || decisions_file="$task_dir/sleep-decisions.md"  # old tasks keep the old name
 
 body_of() {  # <file> [new name of its "## Decisions" heading]: the file without its frontmatter and its "# " title line
   awk -v decisions="${2:-}" '
@@ -63,9 +65,9 @@ fi
 if $develop_shown; then sections+=("Develop details"); fi
 review_shown=false
 if [ "$active" = review ] || [ -f "$audit_file" ]; then review_shown=true; sections+=("Review points"); fi
-# shortcut: a "\|" inside a cell shifts the Impact scope column. Upgrade if a sleep table needs a pipe in a cell.
+# shortcut: a "\|" inside a cell shifts the Impact scope column. Upgrade if a night table needs a pipe in a cell.
 decision_rows=""
-[ ! -f "$sleep_file" ] || decision_rows="$(awk -F'|' '
+[ ! -f "$decisions_file" ] || decision_rows="$(awk -F'|' '
   { sub(/\r$/, ""); sub(/[ \t]+$/, "") }
   $0 == "| Topic | Decision | Options with pros and cons | Impact scope |" { in_table = 1; next }
   in_table && !/^\|/ { exit }
@@ -76,8 +78,59 @@ decision_rows=""
     rows[rank] = rows[rank] $0 "\n"
   }
   END { for (rank = 1; rank <= 4; rank++) printf "%s", rows[rank] }
-' "$sleep_file")"
+ ' "$decisions_file")"
 [ -z "$decision_rows" ] || sections+=(Decisions)
+
+# Timeline: one row for each "- <time> <kind> <text>" line under "## Steps" of run-log.md.
+timeline_rows=""
+[ ! -f "$task_dir/run-log.md" ] || timeline_rows="$(awk '
+  { sub(/\r$/, "") }
+  $0 == "## Steps" { inside = 1; next }
+  /^## / { inside = 0 }
+  inside && /^- [0-9]/ {
+    time = $2; kind = $3; text = $0
+    sub(/^- [^ ]+ [^ ]+ ?/, "", text)
+    gsub(/\|/, "/", text)
+    printf "| %s | %s | %s |\n", time, kind, text
+  }
+' "$task_dir/run-log.md")"
+[ -z "$timeline_rows" ] || sections+=(Timeline)
+
+# Queue: held targets of report.md, then the risk contract entries of this workspace since the task started.
+queue_rows="" queue_note=""
+if [ -f "$task_dir/report.md" ]; then
+  while IFS= read -r held_name; do
+    [ -z "$held_name" ] || queue_rows="$queue_rows| Waiting for your Ship | ${held_name//|//} | |"$'\n'
+  done < <(fm_get "$task_dir/report.md" held | tr -d '[]" ' | tr ',' '\n')
+fi
+workspace_cwd="$(fm_get "$task_dir/spec.md" workspace_cwd)"
+started_at=""
+[ ! -f "$task_dir/run-log.md" ] || started_at="$(fm_get "$task_dir/run-log.md" started_at)"
+if [ -n "$workspace_cwd" ] && [ -n "$started_at" ]; then
+  contract_error_file="$work_dir/queue-contract.err"
+  contract_exit=0
+  contract_report="$(python3 "$script_dir/lib/risk_contract.py" report --cwd "$workspace_cwd" --since "$started_at" 2>"$contract_error_file")" || contract_exit=$?
+  if [ "$contract_exit" -ne 0 ]; then
+    contract_error_line="$(head -n 1 "$contract_error_file")"
+    echo "build-task-page: warning: queue: could not read the risk contract: $contract_error_line" >&2
+    # shortcut: the page note keeps 80 characters, because a long path in it widens the page past 375 px. The warning above keeps the whole line.
+    queue_note="queue: could not read the risk contract: ${contract_error_line:0:80}"
+  else
+    queue_rows="$queue_rows$(awk '
+      /^## Went on/ { group = "Ran at night"; next }
+      /^## Held/ { group = "Held"; next }
+      /^## Stopped/ { group = "Stopped"; next }
+      /^## / { group = ""; next }
+      group != "" && /^- / {
+        if (group == "Ran at night" && $0 !~ /\(night[,)]/) next
+        level = $0; sub(/^- [^ ]+ level /, "", level); sub(/ .*/, "", level)
+        command = $0; sub(/^[^`]*`/, "", command); sub(/`( in [^`]*)?$/, "", command); gsub(/\|/, "/", command)
+        printf "| %s | `%s` | level %s |\n", group, command, level
+      }
+    ' <<<"$contract_report")"
+  fi
+fi
+[ -z "$queue_rows$queue_note" ] || sections+=(Queue)
 
 # The fifth review section depends on the work type (spec 10.3).
 fifth_heading="Guided diff"
@@ -107,6 +160,12 @@ draft="$work_dir/task-draft.md"
     { [ ! -f "$audit_file" ] || body_of "$audit_file" "Audit decisions"; } | as_section "Review points"
   fi
   [ -z "$decision_rows" ] || printf '\n## Decisions\n\n| Topic | Decision | Options with pros and cons | Impact scope |\n|---|---|---|---|\n%s\n' "$decision_rows"
+  [ -z "$timeline_rows" ] || printf '\n## Timeline\n\n| Time | Kind | Step |\n|---|---|---|\n%s\n' "$timeline_rows"
+  if [ -n "$queue_rows$queue_note" ]; then
+    printf '\n## Queue\n\n'
+    [ -z "$queue_note" ] || printf '%s\n\n' "$queue_note"
+    [ -z "$queue_rows" ] || printf '| Group | Step | Level |\n|---|---|---|\n%s\n' "$queue_rows"
+  fi
 } > "$draft"
 
 # Diagram: render, then replace the marker in the draft with a fenced svg block (the tested path of S7).

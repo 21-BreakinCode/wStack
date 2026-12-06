@@ -109,6 +109,54 @@ assert "empty sleep-decisions.md: no Decisions link" '! grep -q "href=\"#decisio
 assert "review page holds no ask" '[ "$(ask_count "$page")" -eq 0 ]'
 fake_build review-ask "$review" --active review --ask "$work_root/ask.md"
 assert "--ask is gone: the build exits 2" '[ "$build_exit" -eq 2 ]'
+# night: night-decisions.md, Timeline, Queue (held names, contract entries), old file fallback, unreadable contract
+night_workspace="$work_root/night-workspace"
+mkdir -p "$night_workspace"
+night="$(make_task night code yes no)"
+sed -i.bak "s|^workspace_cwd:.*|workspace_cwd: $night_workspace|" "$night/spec.md"
+rm "$night/spec.md.bak"
+cp "$develop/sleep-decisions.md" "$night/night-decisions.md"
+printf -- '---\ntask_id: 2026-01-01-sample\nstarted_at: 2026-12-06T22:10:00+08:00\n---\n\n## Steps\n\n- 2026-12-06T22:11:00+08:00 step wrote the parser\n- 2026-12-06T22:30:00+08:00 retry test failed once | rerun\n- 2026-12-06T22:40:00+08:00 stop needs a human\n' > "$night/run-log.md"
+printf -- '---\ntask_id: 2026-01-01-sample\ntargets: ["api","web"]\nheld: ["web","docs"]\n---\n\n## What shipped\n\nx\n' > "$night/report.md"
+night_home="$work_root/night-home"
+mkdir -p "$night_home/.wstack"
+cat > "$night_home/.wstack/risk-contract.json" <<EOF
+[
+ {"time":"2026-12-06T21:00:00+08:00","level":1,"category":"push","source":"night","command":"git push before start","cwd":"$night_workspace","decision":"proceed","reason":"r"},
+ {"time":"2026-12-06T23:00:00+08:00","level":2,"category":"push","source":"queue","command":"git push origin main","cwd":"$night_workspace","decision":"hold","reason":"r"},
+ {"time":"2026-12-06T23:10:00+08:00","level":3,"category":"merge","source":"judge","command":"gh pr merge 5","cwd":"$night_workspace","decision":"stop","reason":"r"},
+ {"time":"2026-12-06T23:20:00+08:00","level":1,"category":"stack","source":"night","command":"stack approve api","cwd":"$night_workspace","decision":"proceed","reason":"r"},
+ {"time":"2026-12-06T23:30:00+08:00","level":1,"category":"edit","source":"judge","command":"touch plain-step","cwd":"$night_workspace","decision":"proceed","reason":"r"},
+ {"time":"2026-12-06T23:40:00+08:00","level":2,"category":"push","source":"queue","command":"git push other","cwd":"$work_root/elsewhere","decision":"hold","reason":"r"}
+]
+EOF
+night_build_exit=0
+HOME="$night_home" WSTACK_PAGE_CLI="$fake_cli" bash "$build" --task-dir "$night" --work-dir "$work_root/night/tmp" --page "$(page_for night)" --active review >/dev/null 2>&1 || night_build_exit=$?
+page="$(page_for night)"
+assert "night build exits 0" '[ "$night_build_exit" -eq 0 ]'
+assert "nav order: decisions, timeline, queue" '[ "$(nav_anchors_of "$page" | tr "\n" " ")" = "design develop-details review-points decisions timeline queue " ]'
+assert "night-decisions.md rows fill Decisions" 'grep -q "| Retry limit" "$page"'
+assert "timeline has one row per step line, pipes in a step become slashes" '[ "$(grep -c "^<p>| 2026-12-06T22:[0-9:+]* | \(step\|retry\|stop\) |" "$page")" -eq 3 ] && grep -qF "failed once / rerun" "$page"'
+assert "queue lists held names first" '[ "$(line_of "$page" "Waiting for your Ship | web")" -lt "$(line_of "$page" "| Held |")" ] && grep -qF "Waiting for your Ship | docs" "$page"'
+assert "queue lists contract Held, Stopped, and night Went on of this workspace since the start" 'grep -qF "| Held | \`git push origin main\` | level 2 |" "$page" && grep -qF "| Stopped | \`gh pr merge 5\` | level 3 |" "$page" && grep -qF "| Ran at night | \`stack approve api\` | level 1 |" "$page"'
+assert "queue skips old entries, judge Went on, and other workspaces" '! grep -qF "git push before start" "$page" && ! grep -qF "touch plain-step" "$page" && ! grep -qF "git push other" "$page"'
+in_night_queue="$(awk '/^## Queue$/ { q = 1 } q' "$work_root/night/tmp/task-draft.md")"
+assert "queue draft keeps the 3 column table" '[ "$(grep -c "^| Group | Step | Level |$" <<<"$in_night_queue")" -eq 1 ]'
+
+# old file name still read; a task with no log, no report, and no contract has no Timeline or Queue
+oldname="$(make_task oldname code yes no)"
+cp "$develop/sleep-decisions.md" "$oldname/sleep-decisions.md"
+fake_build oldname "$oldname" --active review
+assert "old sleep-decisions.md still fills Decisions; no Timeline, no Queue" '[ "$(nav_anchors_of "$(page_for oldname)" | tr "\n" " ")" = "design develop-details review-points decisions " ]'
+
+# an unreadable contract: the page still builds, with a one-line note
+bad_home="$work_root/bad-home"
+mkdir -p "$bad_home/.wstack"
+echo '{not json' > "$bad_home/.wstack/risk-contract.json"
+bad_exit=0
+HOME="$bad_home" WSTACK_PAGE_CLI="$fake_cli" bash "$build" --task-dir "$night" --work-dir "$work_root/badcontract/tmp" --page "$work_root/badcontract.html" --active review >/dev/null 2>"$work_root/badcontract.err" || bad_exit=$?
+assert "unreadable contract: page builds with the note and held names, and the warning is printed" '[ "$bad_exit" -eq 0 ] && grep -qF "queue: could not read the risk contract: " "$work_root/badcontract.html" && grep -qF "Waiting for your Ship | web" "$work_root/badcontract.html" && grep -q "could not read the risk contract" "$work_root/badcontract.err"'
+
 missing_anchors=0
 for case_name in design develop review; do
   for anchor in $(nav_anchors_of "$(page_for "$case_name")"); do
