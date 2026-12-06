@@ -90,57 +90,89 @@ settings_write_failed() {  # <temp file> <file>: drops the temp file, names the 
   return 2
 }
 
-# settings_set <file> <key> <value> sets one key: audience me|team, or night HH:MM-HH:MM.
-# It replaces the line that settings_raw_value reads (the first one that starts with "<key>:"), else the first "# <key>: <word>"
-# line (never a help line), else appends one. It drops each later "<key>:" line. Returns 1 on an unknown key or value,
-# and 2 when the write fails (the file is unchanged).
+# The keys and values renamed in 0.29.0. The old ones work for one release, and status names each one.
+settings_new_key() {  # <key>: the new name of an old key, else the key itself
+  case "$1" in audience) echo scope ;; night) echo away_window ;; *) echo "$1" ;; esac
+}
+settings_old_key() {  # <key>: the old name of a new key, else nothing
+  case "$1" in scope) echo audience ;; away_window) echo night ;; esac
+}
+renamed_text() {  # <old name>: the rename warning of an old key, value, or mode word
+  case "$1" in
+    audience) echo "wstack: audience is renamed to scope (solo|team)" ;;
+    me) echo "wstack: me is renamed to solo (scope: solo)" ;;
+    night) echo "wstack: night is renamed to away_window (HH:MM-HH:MM)" ;;
+    night-word) echo "wstack: night is renamed to away (/wstack:mode away|here|auto)" ;;
+    day-word) echo "wstack: day is renamed to here (/wstack:mode away|here|auto)" ;;
+  esac
+}
+work_mode_word() {  # <night|day>: the work_mode name a person sees (away|here). The scripts keep night|day inside.
+  case "$1" in night) echo away ;; day) echo here ;; *) echo "$1" ;; esac
+}
+settings_key_value() {  # <file> <new key>: the value of the new key, else of its old key. Empty when unset.
+  local value old_key
+  value="$(settings_raw_value "$1" "$2")"
+  old_key="$(settings_old_key "$2")"
+  [ -n "$value" ] || [ -z "$old_key" ] || value="$(settings_raw_value "$1" "$old_key")"
+  printf '%s\n' "$value"
+}
+
+# settings_set <file> <key> <value> sets one key: scope solo|team, or away_window HH:MM-HH:MM. The old key audience
+# (me|team) or night is written as its new key, with a rename warning on stderr.
+# It replaces the line that settings_raw_value reads (the first one that starts with "<key>:" or "<old key>:"), else the
+# first "# <key>: <word>" line (never a help line), else appends one. It drops each later "<key>:" and "<old key>:"
+# line, so a file never holds both names. Returns 1 on an unknown key or value, and 2 when the write fails (the file is unchanged).
 settings_set() {
-  local file="$1" key="$2" value="$3" new_line temp_file
+  local file="$1" key="$2" value="$3" new_line temp_file old_key
+  case "$key" in audience|night) renamed_text "$key" >&2; key="$(settings_new_key "$key")" ;; esac
+  [ "$key:$value" != scope:me ] || { renamed_text me >&2; value=solo; }
+  old_key="$(settings_old_key "$key")"
   case "$key:$value" in
-    audience:me|audience:team) new_line="$key: $value" ;;
-    night:*)
-      [[ "$value" =~ $night_window_re ]] || { echo "settings: night $value is not HH:MM-HH:MM" >&2; return 1; }
+    scope:solo|scope:team) new_line="$key: $value" ;;
+    away_window:*)
+      [[ "$value" =~ $night_window_re ]] || { echo "settings: away_window $value is not HH:MM-HH:MM" >&2; return 1; }
       new_line="$key: $value" ;;
     device:*) echo "settings: device is gone since 0.26.3, because the Plannotator Inbox shows every ask on the laptop and the phone: delete the device line of wStack.yaml" >&2; return 1 ;;
     decision:*|dev_mode:*) echo "settings: $(settings_gone_text "$key")" >&2; return 1 ;;
     *) echo "settings: unknown key or value: $key $value" >&2; return 1 ;;
   esac
   temp_file="$(mktemp "$file.XXXXXX")" || { settings_write_failed "" "$file"; return 2; }
-  awk -v key="$key" -v new_line="$new_line" '
+  awk -v key="$key" -v old_key="${old_key:-$key}" -v new_line="$new_line" '
+    function is_key_line() { return index($0, key ":") == 1 || index($0, old_key ":") == 1 }
     NR == FNR {  # first pass: find the line to replace
-      if (!read_line && index($0, key ":") == 1) read_line = FNR
+      if (!read_line && is_key_line()) read_line = FNR
       if (!template_line && $0 ~ ("^# " key ": [a-z_]+[[:space:]]*$")) template_line = FNR  # never a help line
       next
     }
     FNR == (read_line ? read_line : template_line) { print new_line; done = 1; next }
-    done && index($0, key ":") == 1 { next }  # a later key line is never read, and it would come back after a default
+    is_key_line() { next }  # a later key line is never read, and an old key line would read as a second setting
     { print }
     END { if (!done) print new_line }' "$file" "$file" >"$temp_file" || { settings_write_failed "$temp_file" "$file"; return 2; }
   fm_replace "$temp_file" "$file" || { settings_write_failed "$temp_file" "$file"; return 2; }
 }
 
-# ---- night mode (0.27.0) ----
+# ---- work_mode away|here (0.27.0 as night mode, renamed in 0.29.0) ----
 
 settings_now_epoch() { settings_time_init; printf '%s\n' "${settings_time%% *}"; }
 
-settings_window() {  # [dir]: HH:MM-HH:MM, default 22:00-08:00
+settings_window() {  # [dir]: the away_window (else the old night key), HH:MM-HH:MM, default 22:00-08:00
   local default_window=22:00-08:00 file raw
   file="$(settings_file "${1:-$PWD}")" || { echo "$default_window"; return 0; }  # handled: no file means the default window
-  raw="$(settings_raw_value "$file" night)"
+  raw="$(settings_key_value "$file" away_window)"
   if [ -z "$raw" ]; then echo "$default_window"; return 0; fi
   if [[ "$raw" =~ $night_window_re ]]; then echo "$raw"; return 0; fi
-  echo "settings: night: $raw is not HH:MM-HH:MM: uses $default_window" >&2
+  echo "settings: away_window: $raw is not HH:MM-HH:MM: uses $default_window" >&2
   echo "$default_window"
 }
 
-settings_audience() {  # [dir]: me or team, default team. A bad value warns on stderr.
+settings_audience() {  # [dir]: the scope (else the old audience key), solo or team, default team. The old value me reads as solo. A bad value warns on stderr.
   local file value
   file="$(settings_file "${1:-$PWD}")" || { echo team; return 0; }  # handled: no file means the default
-  value="$(settings_raw_value "$file" audience)"
+  value="$(settings_key_value "$file" scope)"
   case "$value" in
-    me) echo me ;;
+    solo|me) echo solo ;;
     ""|team) echo team ;;
-    *) echo "settings: audience: $value is not me or team: uses team" >&2; echo team ;;
+    *) echo "settings: scope: $value is not solo or team: uses team" >&2; echo team ;;
   esac
 }
 
@@ -167,13 +199,14 @@ settings_last_night_start_epoch() {  # [dir]: epoch of the latest window start a
   echo "$(( $(floor_now_epoch) - 60 * ((($(clock_minute) - start) % 1440 + 1440) % 1440) ))"
 }
 
-flip_line() {  # <file>: "<night|day> <epoch>" of the flip line. Nothing when there is none. A bad line warns.
+flip_line() {  # <file>: "<night|day> <epoch>" of the line "flip: away|here <epoch>" (or the old night|day). Nothing when there is none. A bad line warns.
   local line flip_mode flip_epoch
   while IFS= read -r line || [ -n "$line" ]; do  # bash, not grep: no program start
     [[ "$line" == flip:* ]] || continue
     IFS=' ' read -r _ flip_mode flip_epoch <<<"$line"
+    case "$flip_mode" in away) flip_mode=night ;; here) flip_mode=day ;; esac
     if [[ "$flip_mode" =~ ^(night|day)$ && "$flip_epoch" =~ ^[0-9]+$ ]]; then echo "$flip_mode $flip_epoch"; return 0; fi
-    echo "settings: flip line '$line' is not 'flip: night|day <epoch>': ignored" >&2
+    echo "settings: flip line '$line' is not 'flip: away|here <epoch>': ignored" >&2
     return 0
   done <"$1"
 }
@@ -202,11 +235,11 @@ mode_with_source() {
   fi
 }
 
-# settings_flip <file> night|day|auto: writes "flip: <mode> <epoch of the next window edge>", or auto removes the line.
+# settings_flip <file> away|here|auto: writes "flip: <mode> <epoch of the next window edge>", or auto removes the line.
 # Returns 2 when the write fails (the file is unchanged).
 settings_flip() {
   local file="$1" flip_mode="$2" dir="${1%/*}" temp_file next_edge grep_status=0
-  case "$flip_mode" in night|day|auto) ;; *) echo "settings: flip needs night, day, or auto, not $flip_mode" >&2; return 1 ;; esac
+  case "$flip_mode" in away|here|auto) ;; *) echo "settings: flip needs away, here, or auto, not $flip_mode" >&2; return 1 ;; esac
   next_edge="$(settings_next_edge_epoch "$dir")"
   temp_file="$(mktemp "$file.XXXXXX")" || { settings_write_failed "" "$file"; return 2; }
   grep -v '^flip:' "$file" >"$temp_file" || grep_status=$?  # handled: 1 means no line is left; 2 or more is an error, returned below
@@ -278,8 +311,8 @@ allow_risk_move_undo() {  # <move> [dir]: the undo text of the first entry for t
 
 settings_gone_text() {  # <key>
   case "$1" in
-    decision) echo "decision in wStack.yaml is gone since 0.27.0: delete the line, and use night: and /wstack:mode night|day|auto" ;;
-    dev_mode) echo "dev_mode in wStack.yaml is gone since 0.27.0: delete the line, and use audience:" ;;
+    decision) echo "decision in wStack.yaml is gone since 0.27.0: delete the line, and use away_window: and /wstack:mode away|here|auto" ;;
+    dev_mode) echo "dev_mode in wStack.yaml is gone since 0.27.0: delete the line, and use scope:" ;;
   esac
 }
 
@@ -291,4 +324,12 @@ settings_gone_keys() {  # [dir]: one line per old key present in wStack.yaml, re
   done <"$file"
   [ "$has_decision" = 0 ] || settings_gone_text decision
   [ "$has_dev_mode" = 0 ] || settings_gone_text dev_mode
+}
+
+settings_renamed_keys() {  # [dir]: one rename warning per old key or old value in wStack.yaml (renamed in 0.29.0)
+  local file
+  file="$(settings_file "${1:-$PWD}")" || return 0  # handled: no file has no old keys
+  [ -z "$(settings_raw_value "$file" night)" ] || renamed_text night
+  [ -z "$(settings_raw_value "$file" audience)" ] || renamed_text audience
+  [ "$(settings_key_value "$file" scope)" != me ] || renamed_text me
 }

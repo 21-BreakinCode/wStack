@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Usage: wstack-mode.sh status | init | night | day | auto | set audience|night <value>
+# Usage: wstack-mode.sh status | init | away | here | auto | set scope|away_window <value>
 #        | allow add <move> <undo> <why> [<match>] | allow remove <move> | report [--since <ISO time>] [--cwd <dir>]
-# night, day, and auto flip the mode of this repository until its next window edge (auto removes the flip).
-# status prints: mode, audience, queue (holds in any worktree of the repository since the last night began, less the ones a Ship handled), allow, guard (the kill switch), errors, settings,
-# an error line per old key and per bad night, audience, flip, or allow value, a note per old file, enforce (night with an open task and the guard on), and last "task: <task_id>|none".
+# away, here, and auto flip the work_mode of this repository until its next window edge (auto removes the flip).
+# The old words night and day (and set audience|night) work for one release, with a rename warning on stderr.
+# status prints: work_mode, scope, queue (holds in any worktree of the repository since the last away window began, less the ones a Ship handled), allow, guard (the kill switch), errors, settings,
+# an error line per old key and per bad away_window, scope, flip, or allow value, a note per old file and per renamed key or value,
+# enforce (away with an open task and the guard on), and last "task: <task_id>|none".
 # The vault is WSTACK_VAULT_PATH, else CLAUDE_PLUGIN_OPTION_VAULT_PATH; the session id is CLAUDE_CODE_SESSION_ID.
 # Exit 0 done, 1 error, 2 bad call.
 set -euo pipefail
@@ -17,31 +19,33 @@ contract_py="$script_dir/lib/risk_contract.py"
 wstack_dir="$HOME/.wstack"
 
 usage() {
-  echo "usage: wstack-mode.sh status | init | night | day | auto | set audience|night <value> | allow add <move> <undo> <why> [<match>] | allow remove <move> | report [--since <ISO time>] [--cwd <dir>]" >&2
+  echo "usage: wstack-mode.sh status | init | away | here | auto | set scope|away_window <value> | allow add <move> <undo> <why> [<match>] | allow remove <move> | report [--since <ISO time>] [--cwd <dir>]" >&2
   exit 2
 }
-# mode_line prints "mode: night (window 22:00-08:00)". It sets mode_name, and mode_warnings to the settings warnings
-# that mode_with_source wrote on stderr (they come before its one stdout line).
+# mode_line prints "work_mode: away (window 22:00-08:00)". It sets mode_name to the inside word (night|day), and
+# mode_warnings to the settings warnings that mode_with_source wrote on stderr (they come before its one stdout line).
 mode_line() {
   local mode_output mode_rest
   mode_output="$(mode_with_source "$PWD" 2>&1)" || { printf '%s\n' "$mode_output" >&2; exit 1; }
   mode_warnings=""; [[ "$mode_output" != *$'\n'* ]] || mode_warnings="${mode_output%$'\n'*}"
   read -r mode_name mode_rest <<<"${mode_output##*$'\n'}"
-  echo "mode: $mode_name ($mode_rest)"
+  echo "work_mode: $(work_mode_word "$mode_name") ($mode_rest)"
 }
 need_settings_file() { settings_file "$PWD" || { echo "wstack-mode.sh: no wStack.yaml here: run wstack-mode.sh init first" >&2; exit 1; }; }
 
 case "${1:-}" in
-  away|quiet)
-    echo "wstack-mode: $1 is gone since 0.27.0: use night|day|auto" >&2
+  quiet)
+    echo "wstack-mode: $1 is gone since 0.27.0: use away|here|auto" >&2
     exit 2 ;;
   personal)
-    echo "wstack-mode: personal is gone since 0.27.0: add audience: me to wStack.yaml of that repository" >&2
+    echo "wstack-mode: personal is gone since 0.27.0: add scope: solo to wStack.yaml of that repository" >&2
     exit 2 ;;
-  night|day|auto)
+  away|here|auto|night|day)
     [ $# -eq 1 ] || usage
+    flip_word="$1"
+    case "$1" in night|day) renamed_text "$1-word" >&2; flip_word="$(work_mode_word "$1")" ;; esac
     settings_path="$(need_settings_file)"
-    settings_flip "$settings_path" "$1" || exit 2
+    settings_flip "$settings_path" "$flip_word" || exit 2
     mode_line
     [ -z "$mode_warnings" ] || printf '%s\n' "$mode_warnings" >&2 ;;
   status)
@@ -68,7 +72,7 @@ case "${1:-}" in
     # Each reader runs once. Its warnings on stderr ("settings: ...") become the error lines below.
     mode_line
     audience_output="$(settings_audience "$PWD" 2>&1)"
-    echo "audience: ${audience_output##*$'\n'}"
+    echo "scope: ${audience_output##*$'\n'}"
     if ! settings_path="$(settings_file "$PWD")"; then
       settings_path="none"; echo "queue: 0"
     elif [ ! -f "$wstack_dir/risk-contract.json" ]; then
@@ -92,19 +96,22 @@ case "${1:-}" in
     echo "errors: $error_count"
     echo "settings: $settings_path"
     settings_gone_keys "$PWD" | sed 's/^/error: /'
-    # A bad value falls back with a warning: status shows it as an error line, in the order window, flip, allow, audience.
+    # A bad value falls back with a warning: status shows it as an error line, in the order window, flip, allow, scope.
     while IFS= read -r warning_line; do
       [ -z "$warning_line" ] || echo "error: ${warning_line#settings: }"
     done <<<"$mode_warnings"$'\n'"$allow_warnings${audience_output%"${audience_output##*$'\n'}"}"
     if [ "$settings_path" != none ] && [ -n "$(settings_raw_value "$settings_path" device)" ]; then
       echo "note: device in wStack.yaml is unused since 0.26.3: delete that line"
     fi
+    settings_renamed_keys "$PWD" | sed 's/^/note: /'
     if [ -e "$wstack_dir/personal-repos.txt" ]; then
       personal_note_count=0
       while IFS= read -r personal_path || [ -n "$personal_path" ]; do
         [ -n "$personal_path" ] || continue
-        if [ -f "$personal_path/wStack.yaml" ] && [ "$(settings_raw_value "$personal_path/wStack.yaml" audience)" = me ]; then continue; fi
-        echo "note: personal-repos.txt is gone since 0.27.0: add audience: me to wStack.yaml of $personal_path"
+        if [ -f "$personal_path/wStack.yaml" ]; then
+          case "$(settings_key_value "$personal_path/wStack.yaml" scope)" in solo|me) continue ;; esac
+        fi
+        echo "note: personal-repos.txt is gone since 0.27.0: add scope: solo to wStack.yaml of $personal_path"
         personal_note_count=$((personal_note_count + 1))
       done <"$wstack_dir/personal-repos.txt"
       [ "$personal_note_count" -gt 0 ] || echo "note: the personal-repos.txt file in ~/.wstack is gone since 0.27.0: delete it"
@@ -113,14 +120,15 @@ case "${1:-}" in
       [ ! -e "$wstack_dir/$old_flag" ] || echo "note: the $old_flag file in ~/.wstack is gone since 0.27.0: delete it"
     done
     session_task="${session_task:-${worktree_task:-none}}"
-    # enforce: the night hooks act. The kill switch turns them off too, so the band never claims more than the guard does.
+    # enforce: the away hooks act. The kill switch turns them off too, so the band never claims more than the guard does.
     if [ "$mode_name" = night ] && [ "$session_task" != none ] && ! guard_off; then echo "enforce: on"; else echo "enforce: off"; fi
     echo "task: $session_task" ;;
   set)
     [ $# -eq 3 ] || usage
     settings_path="$(need_settings_file)"
     settings_set "$settings_path" "$2" "$3" || exit 2
-    echo "$2: $3" ;;
+    new_key="$(settings_new_key "$2")"
+    echo "$new_key: $(settings_raw_value "$settings_path" "$new_key")" ;;
   allow)
     case "${2:-}:$#" in
       add:5|add:6)

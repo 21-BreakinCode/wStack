@@ -21,8 +21,8 @@ This file shows the current design only. History goes to `CHANGELOG.md`, and dec
 | Messy handoff | The next session builds on a broken or unknown state | Task folder state, status router, orientation, pause and handover |
 | Self-evaluation bias | The builder praises its own work | Reviewer agent in a fresh context, evidence from the real product |
 | Scope drift and patch loops | The target moves, and patches pile up | Approved spec, re-review after each edit, retry limit, reset to the last good commit, wrong-spec path |
-| Unsafe autonomy | The agent runs a step that it cannot undo | Worktree, undo steps, undo rating, guard rules, audience, risk judge |
-| Stopping to ask | The agent stops for the user who is away | Night and day mode, night stop hook, night decisions table, morning queue |
+| Unsafe autonomy | The agent runs a step that it cannot undo | Worktree, undo steps, undo rating, guard rules, scope setting (solo or team), risk judge |
+| Stopping to ask | The agent stops for the user who is away | Work_mode away and here, away stop hook, away decisions table, morning queue |
 | Stale code knowledge | The agent works from an old picture of the service | Service contract, contract reader, contract hook |
 | Silent harness errors | A failed step hides, so nobody fixes the harness | Errors speak out loud, the error log |
 | Stale harness | A part stays after the model outgrew it | Retro |
@@ -67,7 +67,7 @@ How: the spec lists each check with its pass rule and its evidence. Verify runs 
 
 The JSON check list: each new task has `work/state.json`, and only `scripts/task-state.py` writes it. Every write checks the whole file against `templates/state.schema.json` first and after, so a hand edit fails out loud. At approval, `review-check.sh lock` also runs `task-state.py checks-from-plan`, which gives each plan check an id (`c1`, `c2`, and so on) in `checks[]`. Each evidence line carries its id as `[check:<id>]`. `task-state.py pass` marks a check as passed only when its evidence file exists. Verify runs `task-state.py reset-passes` at the start of each run. When `state.json` exists, the gate needs `passes: true` and a tagged evidence line for each id, and it names each id that fails. So one evidence line can no longer hide a missing check. An old task with no `state.json` keeps the count check only.
 
-The task page shows the run log as a Timeline and the queued steps as a Queue, so the user can check a night run in the morning.
+The task page shows the run log as a Timeline and the queued steps as a Queue, so the user can check an away run in the morning.
 
 Files: `skills/start-task/references/verify.md`, `skills/capture-evidence/SKILL.md`, `scripts/review-check.sh`, `scripts/task-state.py`, `templates/state.schema.json`, `scripts/find-test-skips.sh`, `scripts/find-stale-refs.sh`, `scripts/build-task-page.sh`.
 
@@ -97,27 +97,29 @@ Bet: without a fixed target and a stop rule, the model loops on surface fixes.
 
 Problem: an agent that runs alone can do a step that it cannot take back. Examples are a merge, a force push, a delete, and a deploy.
 
-How: the work happens in a worktree on a task branch, so the default branch stays clean. Verify writes the undo steps under `## Decisions` and proves that they work. The spec gets an undo rating from the risk map in the service contract, and Verify rates the changed files again. The guard runs its rules first. The `audience` of the repository decides a risky step: `me` runs it and records it, and `team` queues it at night and asks by day. An `allow_risk_move` entry in `wStack.yaml` (a move, an undo command, and a reason) lets one day-time team step run without the ask. A grant, from `audience: me` or from an entry, applies only to a plain command that provably runs in the session repository. A command with `cd`, `git -C`, another folder, or a push to anything but a named remote of the repository does not get it. The `risk-judge` agent rates only a night step that no rule places, and it returns proceed, hold, or stop. Hold and stop wait for the user. The judge records its judgment from a command file (`--command-file`), so the record holds the exact command, and the guard looks it up. By day the guard asks the user for such a step.
+How: the work happens in a worktree on a task branch, so the default branch stays clean. Verify writes the undo steps under `## Decisions` and proves that they work. The spec gets an undo rating from the risk map in the service contract, and Verify rates the changed files again. The guard runs its rules first. The `scope` setting of the repository decides a risky step: `solo` runs it and records it, and `team` queues it in work_mode away and asks in work_mode here. An `allow_risk_move` entry in `wStack.yaml` (a move, an undo command, and a reason) lets one team step in work_mode here run without the ask. A grant, from `scope: solo` or from an entry, applies only to a plain command that provably runs in the session repository. A command with `cd`, `git -C`, another folder, or a push to anything but a named remote of the repository does not get it. The `risk-judge` agent rates only an away step that no rule places, and it returns proceed, hold, or stop. Hold and stop wait for the user. The judge records its judgment from a command file (`--command-file`), so the record holds the exact command, and the guard looks it up. In work_mode here the guard asks the user for such a step.
 
-The queue does not need a task. A session can still start ticket work without a task and hold its outward steps only in chat. To stop that, `scripts/ticket-nudge.sh` runs on each prompt in a repository with a service contract and no open task. A prompt with a ticket key or a work word gets the mode, the audience, and that the user starts a task with `/wstack:start-task`.
+The queue does not need a task. A session can still start ticket work without a task and hold its outward steps only in chat. To stop that, `scripts/ticket-nudge.sh` runs on each prompt in a repository with a service contract and no open task. A prompt with a ticket key or a work word gets a hint. It names the work_mode and the scope setting, and says that the user starts a task with `/wstack:start-task`.
 
 Files: `scripts/guard.sh`, `scripts/risk_rate.py`, `scripts/risk-record.sh`, `scripts/ticket-nudge.sh`, `agents/risk-judge.md`, `skills/mode/SKILL.md`, `hooks/hooks.json`.
 
-Known limit: the guard watches Bash commands. A post through an MCP tool, such as a Slack or Jira message, is outside its scope, so the night queue does not hold it. See `docs/roadmap.md`.
+Known limit: the guard watches Bash commands. The guard does not see a post through an MCP tool, such as a Slack or Jira message. So the morning queue does not hold it. See `docs/roadmap.md`.
 
-Known limit: the guard reads the remote name, not where it points. A `me` repository that pushes to a remote named like `upstream`, which points to a team repository, still gets the audience `me` grant.
+Known limit: the guard reads the remote name, not where it points. A `solo` repository that pushes to a remote named like `upstream`, which points to a team repository, still gets the scope `solo` grant.
 
 Bet: the model does not judge the reach of a command well, and a mistake outside the worktree is costly.
 
-## Night and day
+## Away and here (work_mode)
 
-Problem: a long task stops at night for a question, and no one answers it. A task that answers alone can also post a step that other people see, while they sleep.
+Problem: a long task stops for a question while the user is away, and no one answers it. A task that answers alone can also post a step that other people see, while they sleep.
 
-How: each repository is in night mode or day mode. The `night` window of `wStack.yaml` (default `22:00-08:00`) sets the mode, and `/wstack:mode night|day|auto` flips it until the next window edge. At night, the guard denies `AskUserQuestion`, and the Stop hook blocks a reply that ends with a question while the task runs. The agent picks the option that the spec and the code favor, or the one that is local and easy to undo, and it writes each pick as a row in `night-decisions.md`. The task page shows the rows sorted by impact, the run log as a Timeline, and the held steps as a Queue. In a team repository, every step that others see waits in the morning queue until the user ships it from the Inbox. The band shows `night · until 08:00 · audience me · queue N`. The spec approval and a guard ask still stop for the user. With audience `team`, a step it cannot undo waits in the queue. With audience `me`, it runs and the report marks it "no undo".
+How: each repository has a work_mode, away or here. The `away_window` of `wStack.yaml` (default `22:00-08:00`) sets the work_mode, and `/wstack:mode away|here|auto` flips it until the next window edge. In work_mode away, the guard denies `AskUserQuestion`, and the Stop hook blocks a reply that ends with a question while the task runs. The agent picks the option that the spec and the code favor, or the one that is local and easy to undo, and it writes each pick as a row in `away-decisions.md`. The task page shows the rows sorted by impact, the run log as a Timeline, and the held steps as a Queue. In a team repository, every step that others see waits in the morning queue until the user ships it from the Inbox. The band shows `away · until 08:00 · solo · queue N`. The spec approval and a guard ask still stop for the user. With scope `team`, a step it cannot undo waits in the queue. With scope `solo`, it runs and the report marks it "no undo".
 
-Files: `skills/start-task/references/decisions.md`, `scripts/sleep_stop.py`, `scripts/wstack-mode.sh`, `skills/mode/SKILL.md`, `skills/deliver-task/SKILL.md`, `scripts/build-task-page.sh`.
+Rename (0.29.0): the band read `night (flipped) · until 22:00` in the afternoon, and `audience` read as "push or not". The names are now `work_mode` (`away` or `here`), `away_window`, and `scope` (`solo` or `team`). `scripts/lib/settings.sh` reads the new keys first, then the old keys `night` and `audience` (value `me`). `status` prints a `note:` line for each old key or value. The old words `night` and `day` of `/wstack:mode` work with a warning. The band reads both the old and the new `status` lines. The guard reads both word sets and keeps every rule as it was. Readers accept the old `night-decisions.md`. These old names go away after one release.
 
-Bet: the model stops to ask when it can decide, a decision log is enough for the user to check the picks later, and a queue the user ships by hand is enough to keep the team from seeing a night step.
+Files: `skills/start-task/references/decisions.md`, `scripts/sleep_stop.py`, `scripts/wstack-mode.sh`, `scripts/lib/settings.sh`, `hooks/register.tsx`, `skills/mode/SKILL.md`, `skills/deliver-task/SKILL.md`, `scripts/build-task-page.sh`.
+
+Bet: the model stops to ask when it can decide, a decision log is enough for the user to check the picks later, and a queue the user ships by hand is enough to keep the team from seeing an away step.
 
 ## Service contract
 
@@ -161,8 +163,8 @@ Each bet above can go stale at a model release. Test one part at a time: turn it
 | JSON check list | No task ever reaches the gate with a check id that has no pass or no tagged line |
 | Reviewer agent | Reviews of solo runs find no blocking issue that the builder missed |
 | Retry limit | Tasks never reach the limit |
-| Stop hook for night | The model never ends a running task with a question |
-| Night queue | Team repositories see no harm from a night step that ran, over many nights |
+| Stop hook for work_mode away | The model never ends a running task with a question |
+| Morning queue | Team repositories see no harm from an away step that ran, over many nights |
 | Narrow grant (plain command only) | No run shows a grant used by a command that left the session repository |
 
 ## Open gaps

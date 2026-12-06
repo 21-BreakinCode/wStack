@@ -69,21 +69,21 @@ chmod +x "$work_dir/failing-python/python3"
 risk_contract="$HOME/.wstack/risk-contract.json"
 source_entries() { jq --arg source "$1" '[.[] | select(.source == $source)] | length' "$risk_contract" 2>/dev/null || echo 0; }  # expected: no contract yet counts 0
 queue_entries() { source_entries queue; }
-check_queued() {  # <category> <command>: night with audience team denies and records one queue entry with this category
+check_queued() {  # <category> <command>: away with scope team denies and records one queue entry with this category
   before="$(queue_entries)"; actual="$(decide "$2")"; queued="$1"
   assert "queue: $1: $2" '[ "$actual" = deny ] && [ "$(queue_entries)" = "$((before + 1))" ] && [ "$(jq -r ".[-1].category" "$risk_contract")" = "$queued" ]'
 }
-queue_reason() { echo "wStack night: $1 waits in the morning queue for ${2:-$feature_repo} (audience team)."; }  # <category> [<folder whose rule queued it>]
-# set_mode <night|day> <me|team> [<allow block>]: the settings file in both repositories, and the clock that picks the mode.
+queue_reason() { echo "wStack away: $1 waits in the morning queue for ${2:-$feature_repo} (scope team)."; }  # <category> [<folder whose rule queued it>]
+# set_mode <away|here> <solo|team> [<allow block>]: the settings file in both repositories, and the clock that picks the mode.
 night_clock="1 23 30" day_clock="1 12 0"
 set_mode() {
   local repo
   for repo in "$main_repo" "$feature_repo"; do
-    printf 'night: 22:00-08:00\naudience: %s\n%s' "$2" "${3-}" > "$repo/wStack.yaml"
+    printf 'away_window: 22:00-08:00\nscope: %s\n%s' "$2" "${3-}" > "$repo/wStack.yaml"
   done
-  if [ "$1" = night ]; then export WSTACK_CLOCK="$night_clock"; else export WSTACK_CLOCK="$day_clock"; fi
+  if [ "$1" = away ]; then export WSTACK_CLOCK="$night_clock"; else export WSTACK_CLOCK="$day_clock"; fi
 }
-clear_mode() { rm -f "$main_repo/wStack.yaml" "$feature_repo/wStack.yaml"; export WSTACK_CLOCK="$night_clock"; }  # no file is day, even at 23:30
+clear_mode() { rm -f "$main_repo/wStack.yaml" "$feature_repo/wStack.yaml"; export WSTACK_CLOCK="$night_clock"; }  # no file is here, even at 23:30
 clear_mode
 now_ms() { python3 -c 'import time; print(int(time.time() * 1000))'; }
 timed_decision() {  # <command>: sets decision and elapsed_ms for the guard under /bin/bash
@@ -116,7 +116,7 @@ rc.append({"time": when.strftime("%Y-%m-%dT%H:%M:%SZ"), "source": "judge", "cwd"
            "decision": rc.decision_for("judge", level, False), "reason": "test", "task_id": None})
 EOF
 }
-consent_reason() { echo "wStack night: $1 needs the user's own yes. It waits in the morning queue."; }
+consent_reason() { echo "wStack away: $1 needs the user's own yes. It waits in the morning queue."; }
 
 make_stack_fixture() {  # rule 1: a stack with a main repo, a feature tree, and its plan.json
   stack_main="$work_dir/ws/example-service"

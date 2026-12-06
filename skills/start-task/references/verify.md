@@ -50,10 +50,10 @@ Any edit to the work after the last review needs a new review, also a fix for a 
 
 Every task stops at the ship ask "Ship this task?" before Deliver. The Inbox asks it, with the task page attached. The table at the end of the Develop details section lists each target, who sees it, and its undo. Set `page` to `$HOME/.wstack/pages/<task_id>/task.html`.
 
-1. Read the mode once: run `bash "$scripts/wstack-mode.sh" status` in `workspace_cwd`, and read its `mode:` line.
-2. With `mode: night`, do not ask. Answer the ship ask yourself. If `result` in `review.md` is `pass` and `blocking_findings` is `0`, pick Deliver. Otherwise pick Hold. Append one row to `$task_dir/night-decisions.md`, as "night" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/decisions.md` says. The row has Topic `Ship this task?`. Decision is the pick and its why. Options is `Deliver, Fix first, Hold` with pros and cons. Impact scope names each target and its undo. By day, skip this step.
+1. Read the work_mode once: run `bash "$scripts/wstack-mode.sh" status` in `workspace_cwd`, and read its `work_mode:` line.
+2. With `work_mode: away`, do not ask. Answer the ship ask yourself. If `result` in `review.md` is `pass` and `blocking_findings` is `0`, pick Deliver. Otherwise pick Hold. Append one row to `$task_dir/away-decisions.md`, as "away" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/decisions.md` says. The row has Topic `Ship this task?`. Decision is the pick and its why. Options is `Deliver, Fix first, Hold` with pros and cons. Impact scope names each target and its undo. In work_mode here, skip this step.
 3. Run the `build-task-page` skill with `--active develop`, so the page shows the gate result and the row of step 2.
-4. With `mode: night`, act on the pick of step 2. For Deliver, go to "Go on to Deliver". For Hold, stop as Hold in "After the ship answer" says. Never set `ship_approved_at`. Only the user's Deliver sets it. Without it, Deliver queues each target that others see in a team repository, and sends each other risky target to the risk judge when no rule places it.
+4. With `work_mode: away`, act on the pick of step 2. For Deliver, go to "Go on to Deliver". For Hold, stop as Hold in "After the ship answer" says. Never set `ship_approved_at`. Only the user's Deliver sets it. Without it, Deliver queues each target that others see in a team repository, and sends each other risky target to the risk judge when no rule places it.
 5. In any other mode, set `status` to `awaiting-ship`. Say that the ship ask approves the pull request and the other targets, and that the merge happens later in `/wstack:start-task --task <task_id>`. Ask with the ask `ship` and the typed words `deliver`, `fix first <what>`, or `hold`, as "Post the ask" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/inbox.md` says. The ship ask also attaches the evidence files.
 
 ## After the ship answer
@@ -102,7 +102,7 @@ Execute and Verify both use this rule, after the second failed try. Two fixes on
 1. Read `handoff.last_good_commit` in `$task_dir/state.json` with `jq -r .handoff.last_good_commit`. If `state.json` does not exist, or the value is `null`, skip this rule and fix the work as before.
 2. In `workspace_cwd`, run `git rev-parse HEAD` and `git branch --show-current`. If the branch is not `task_branch` of `spec.md`, skip this rule and write the `step` line `no reset: on branch <branch>, not <task_branch>`.
 3. Write the `step` line `reset to last good <last_good_commit> from <old HEAD>. Undo: git reset --hard <old HEAD>`. The old commits stay in the reflog, so that command brings them back.
-4. In `workspace_cwd`, run `git reset --hard <last_good_commit>`. No guard rule names a reset, so it runs with no prompt, by day and at night. If the guard asks or denies it, follow "Stop before a non-undoable step" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/execute.md`.
+4. In `workspace_cwd`, run `git reset --hard <last_good_commit>`. No guard rule names a reset, so it runs with no prompt, in work_mode here and away. If the guard asks or denies it, follow "Stop before a non-undoable step" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/execute.md`.
 5. Run `python3 "$scripts/task-state.py" reset-passes "$task_dir"`, because the checks passed on the work that the reset threw away.
 6. Pick a new approach, not a third fix of the old one. Write the `step` line `new approach: <what changes and why>`. Keep `retries` as it is. The reset does not give the task new tries.
 

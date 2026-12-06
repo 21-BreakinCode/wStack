@@ -39,22 +39,22 @@ Iterate on your own. Test your work as you go.
 
 A non-undoable step is one the spec lists under `## Non-undoable steps`. A merge, a push to the default branch, a force push, a delete, and a deploy are always non-undoable.
 
-Execute never pushes the task branch and never opens the pull request. The Deliver stage does both. When the spec lists `open a pull request` under `## Deliver targets`, the user's approval of the spec removes the stop of Deliver for those two actions. A merge needs the user's Deliver on the ship ask. At night, a `proceed` from the risk judge counts instead, for a step that no rule places.
+Execute never pushes the task branch and never opens the pull request. The Deliver stage does both. When the spec lists `open a pull request` under `## Deliver targets`, the user's approval of the spec removes the stop of Deliver for those two actions. A merge needs the user's Deliver on the ship ask. In work_mode away, a `proceed` from the risk judge counts instead, for a step that no rule places.
 
-Read the mode once: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh" status` and read its `mode:` and `audience:` lines.
+Read the work_mode once: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh" status` and read its `work_mode:` and `scope:` lines.
 
-With `mode: night`, do not stop yet. In a team repository, the guard queues each step that others see (the morning queue), so do not run it by hand. With audience `me`, the guard runs risky steps and records them. For a step that no rule places, dispatch the `wstack:risk-judge` agent with the command, the folder, the task id, and "main worktree: <path>". Find the path as the first `worktree` line of `git worktree list --porcelain`, run plainly in the folder, with no `-C`. A `proceed` line stands in for the user's yes: run the step, and name the judgment in `run-log.md`. A `hold` or `stop` line is a stop for the user. Stop as below, and do not go around the step.
+With `work_mode: away`, do not stop yet. In a team repository, the guard queues each step that others see (the morning queue), so do not run it by hand. With scope `solo`, the guard runs risky steps and records them. For a step that no rule places, dispatch the `wstack:risk-judge` agent with the command, the folder, the task id, and "main worktree: <path>". Find the path as the first `worktree` line of `git worktree list --porcelain`, run plainly in the folder, with no `-C`. A `proceed` line stands in for the user's yes: run the step, and name the judgment in `run-log.md`. A `hold` or `stop` line is a stop for the user. Stop as below, and do not go around the step.
 
-By day, stop before a non-undoable step:
+In work_mode here, stop before a non-undoable step:
 
 1. Write a `stop` line in `run-log.md` with the reason.
 2. Append a stop item with `"stage":"execute"` and the reason, as "Stop items" in `SKILL.md` says.
 3. Set `status` to `waiting-user` in `spec.md`.
 4. Tell the user the step and the reason. Ask for a yes or no. End the reply. Wait.
 
-If the guard hook asks or denies a command by day, treat it as a non-undoable step and stop the same way. At night, a deny with the text `wStack night: no risk judgment ...` goes to the judge as above. Any other ask or deny is a stop.
+If the guard hook asks or denies a command in work_mode here, treat it as a non-undoable step and stop the same way. In work_mode away, a deny with the text `wStack away: no risk judgment ...` goes to the judge as above. Any other ask or deny is a stop.
 
-Stop also when the spec is wrong or unclear. Stop the same way with the reason `spec unclear: <question>`. In step 4, ask the question instead of a yes or no. Each question follows `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/decisions.md`. With `mode: night`, answer the question there and go on without a stop.
+Stop also when the spec is wrong or unclear. Stop the same way with the reason `spec unclear: <question>`. In step 4, ask the question instead of a yes or no. Each question follows `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/decisions.md`. With `work_mode: away`, answer the question there and go on without a stop.
 
 ## After the user answers a stop
 

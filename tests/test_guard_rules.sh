@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The guard rules table of the night mode spec: one case per row, at night and by day, for audience me and team.
+# The guard rules table of the night mode spec: one case per row, at night and by day, for scope solo and team.
 set -euo pipefail
 repo_root="${BASH_SOURCE[0]}"; repo_root="${repo_root%/*}"; [ "$repo_root" != "${BASH_SOURCE[0]}" ] || repo_root=.; repo_root="$(cd "$repo_root/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
@@ -38,16 +38,16 @@ a substitution approval|$subs_call
 a stack hook change|$hooks_call"
 unplaced="git push --mirror origin"
 
-for mode in night day; do
-  for audience in me team; do
+for mode in away here; do
+  for audience in solo team; do
     set_mode "$mode" "$audience"
-    label="$mode, audience $audience"
+    label="$mode, scope $audience"
     # Row: a local step runs.
     rule Bash 'npm test'; assert "$label: a local step runs" '[ "$decision" = pass ]'
     # Row: a step others see that can be undone, and a post to a channel through Bash.
     while IFS='|' read -r cmd category; do
       before="$(queue_entries)"; rule Bash "$cmd"
-      if [ "$mode $audience" = "night team" ]; then
+      if [ "$mode $audience" = "away team" ]; then
         assert "$label: $cmd: queued" '[ "$decision" = deny ] && [ "$reason" = "$(queue_reason "$category")" ] && [ "$(queue_entries)" = "$((before + 1))" ] && [ "$(last_entry)" = "queue - - hold" ]'
       else
         assert "$label: $cmd: runs" '[ "$decision" = pass ] && [ "$(queue_entries)" = "$before" ]'
@@ -57,70 +57,70 @@ for mode in night day; do
     while IFS='|' read -r row cmd step_reason undo; do
       before="$(queue_entries)"; night_before="$(night_entries)"; rule Bash "$cmd"
       case "$mode $audience" in
-        "night team")
+        "away team")
           assert "$label: $row: queued" '[ "$decision" = deny ] && [ "$(queue_entries)" = "$((before + 1))" ] && [ "$(last_entry)" = "queue - - hold" ]' ;;
-        *" me")
-          assert "$label: $row: runs, recorded with undo $undo" '[ "$decision" = allow ] && [ "$reason" = "wStack $mode: audience me runs $step_reason" ] && [ "$(night_entries)" = "$((night_before + 1))" ] && [ "$(last_entry)" = "night $undo self proceed" ]' ;;
-        "day team")
+        *" solo")
+          assert "$label: $row: runs, recorded with undo $undo" '[ "$decision" = allow ] && [ "$reason" = "wStack $mode: scope solo runs $step_reason" ] && [ "$(night_entries)" = "$((night_before + 1))" ] && [ "$(last_entry)" = "night $undo self proceed" ]' ;;
+        "here team")
           assert "$label: $row: asks" '[ "$decision" = ask ] && [ "$reason" = "wStack guard: $step_reason. This step cannot be undone. Ask the user first." ] && [ "$(night_entries)" = "$night_before" ]' ;;
       esac
     done <<< "$risky_steps"
     # Row: a /stack approval runs at night and is listed; by day it asks.
     while IFS='|' read -r category cmd; do
       night_before="$(night_entries)"; rule Bash "$cmd"
-      if [ "$mode" = night ]; then
-        assert "$label: $category: runs and is recorded" '[ "$decision" = allow ] && [ "$reason" = "wStack night: $category runs and is listed in the report." ] && [ "$(night_entries)" = "$((night_before + 1))" ] && [ "$(jq -r ".[-1].category" "$risk_contract")" = "$category" ]'
+      if [ "$mode" = away ]; then
+        assert "$label: $category: runs and is recorded" '[ "$decision" = allow ] && [ "$reason" = "wStack away: $category runs and is listed in the report." ] && [ "$(night_entries)" = "$((night_before + 1))" ] && [ "$(jq -r ".[-1].category" "$risk_contract")" = "$category" ]'
       else
         assert "$label: $category: asks" '[ "$decision" = ask ] && [ "$(night_entries)" = "$night_before" ]'
       fi
     done <<< "$approvals"
-    # Row: a risky step that no rule places goes to the judge with audience me, is queued at night in a team
+    # Row: a risky step that no rule places goes to the judge with scope solo, is queued at night in a team
     # repository even with a proceed judgment (controller correction), and asks by day in a team repository.
     rm -f "$risk_contract"
     rule Bash "$unplaced"
     case "$mode $audience" in
-      "night me") assert "$label: no rule places it, no judgment: deny with the run-the-judge text" '[ "$decision" = deny ] && [ "$reason" = "wStack night: no risk judgment for this step in folder $feature_repo. Run the wstack:risk-judge agent on it with that folder, then run it again." ]' ;;
-      "day me") assert "$label: no rule places it, no judgment: asks" '[ "$decision" = ask ] && [ "$reason" = "wStack guard: $push_reason. This step cannot be undone. Ask the user first." ]' ;;
-      "night team") assert "$label: no rule places it: queued" '[ "$decision" = deny ] && [ "$reason" = "$(queue_reason "a git push")" ] && [ "$(queue_entries)" = 1 ]' ;;
-      "day team") assert "$label: no rule places it: asks" '[ "$decision" = ask ]' ;;
+      "away solo") assert "$label: no rule places it, no judgment: deny with the run-the-judge text" '[ "$decision" = deny ] && [ "$reason" = "wStack away: no risk judgment for this step in folder $feature_repo. Run the wstack:risk-judge agent on it with that folder, then run it again." ]' ;;
+      "here solo") assert "$label: no rule places it, no judgment: asks" '[ "$decision" = ask ] && [ "$reason" = "wStack guard: $push_reason. This step cannot be undone. Ask the user first." ]' ;;
+      "away team") assert "$label: no rule places it: queued" '[ "$decision" = deny ] && [ "$reason" = "$(queue_reason "a git push")" ] && [ "$(queue_entries)" = 1 ]' ;;
+      "here team") assert "$label: no rule places it: asks" '[ "$decision" = ask ]' ;;
     esac
     record_judgment yes others "$unplaced"
     rule Bash "$unplaced"
     case "$mode $audience" in
-      *" me") assert "$label: no rule places it, a proceed judgment: allow" '[ "$decision" = allow ] && [ "$reason" = "wStack $mode: a proceed judgment covers $push_reason" ]' ;;
-      "night team") assert "$label: no rule places it, a proceed judgment: still queued" '[ "$decision" = deny ] && [ "$(queue_entries)" = 2 ]' ;;
-      "day team") assert "$label: no rule places it, a proceed judgment: still asks" '[ "$decision" = ask ]' ;;
+      *" solo") assert "$label: no rule places it, a proceed judgment: allow" '[ "$decision" = allow ] && [ "$reason" = "wStack $mode: a proceed judgment covers $push_reason" ]' ;;
+      "away team") assert "$label: no rule places it, a proceed judgment: still queued" '[ "$decision" = deny ] && [ "$(queue_entries)" = 2 ]' ;;
+      "here team") assert "$label: no rule places it, a proceed judgment: still asks" '[ "$decision" = ask ]' ;;
     esac
     record_judgment no self "$unplaced"
     rule Bash "$unplaced"
     case "$mode $audience" in
-      *" me") assert "$label: no rule places it, a stop judgment: deny" '[ "$decision" = deny ] && [ "$reason" = "wStack $mode: stop (level 3): $push_reason" ]' ;;
+      *" solo") assert "$label: no rule places it, a stop judgment: deny" '[ "$decision" = deny ] && [ "$reason" = "wStack $mode: stop (level 3): $push_reason" ]' ;;
     esac
     rm -f "$risk_contract"
   done
 done
 
 # A step that no rule places, in its own form: --all pushes every branch, so the judge sees it.
-set_mode night me
-rule Bash 'git push --all origin'; assert "night, audience me: git push --all goes to the judge" '[ "$decision" = deny ] && [[ "$reason" == "wStack night: no risk judgment"* ]]'
-rule Bash 'git push origin main --force'; assert "night, audience me: a force push to main is two kinds, so the judge sees it" '[ "$decision" = deny ] && [[ "$reason" == "wStack night: no risk judgment"* ]]'
+set_mode away solo
+rule Bash 'git push --all origin'; assert "night, scope solo: git push --all goes to the judge" '[ "$decision" = deny ] && [[ "$reason" == "wStack away: no risk judgment"* ]]'
+rule Bash 'git push origin main --force'; assert "night, scope solo: a force push to main is two kinds, so the judge sees it" '[ "$decision" = deny ] && [[ "$reason" == "wStack away: no risk judgment"* ]]'
 # Two risky steps in one command: the record marks no undo when either step has none.
 rule Bash 'gh pr merge 1 && gh repo delete acme/x'
-assert "night, audience me: a merge and a repository delete: runs, recorded with undo no" '[ "$decision" = allow ] && [ "$(last_entry)" = "night no self proceed" ]'
+assert "night, scope solo: a merge and a repository delete: runs, recorded with undo no" '[ "$decision" = allow ] && [ "$(last_entry)" = "night no self proceed" ]'
 # A risky step that no rule places, next to one that a rule places: the judge decides the whole command.
 rule Bash 'gh pr merge 1 && git push --mirror origin'
-assert "night, audience me: a merge and a mirror push: the judge decides" '[ "$decision" = deny ] && [[ "$reason" == "wStack night: no risk judgment"* ]]'
+assert "night, scope solo: a merge and a mirror push: the judge decides" '[ "$decision" = deny ] && [[ "$reason" == "wStack away: no risk judgment"* ]]'
 # Ruling 3: a night record that fails does not block the step. errors.log names it.
 rm -f "$HOME/.wstack/errors.log"
 PATH="$work_dir/failing-python:$PATH" rule Bash 'gh pr merge 1'
-assert "night, audience me: a failed night record still allows" '[ "$decision" = allow ]'
-assert "night, audience me: a failed night record: errors.log names it" 'grep_all "guard.sh: risk-record.sh night record in $feature_repo (exit 1)" "$HOME/.wstack/errors.log"'
+assert "night, scope solo: a failed night record still allows" '[ "$decision" = allow ]'
+assert "night, scope solo: a failed night record: errors.log names it" 'grep_all "guard.sh: risk-record.sh night record in $feature_repo (exit 1)" "$HOME/.wstack/errors.log"'
 rm -f "$HOME/.wstack/errors.log"
-# An approval and a risky step at night, audience me: both run, and both are recorded.
+# An approval and a risky step at night, scope solo: both run, and both are recorded.
 night_before="$(night_entries)"; rule Bash "$tree_call && gh pr merge 1"
-assert "night, audience me: an approval and a merge: allow, two night entries" '[ "$decision" = allow ] && [ "$(night_entries)" = "$((night_before + 2))" ]'
+assert "night, scope solo: an approval and a merge: allow, two night entries" '[ "$decision" = allow ] && [ "$(night_entries)" = "$((night_before + 2))" ]'
 # At night the push that skips the stack check and an approval record change still need the user's own yes.
-set_mode night team
+set_mode away team
 before="$(consent_entries)"; rule Bash "echo ok > ~/.wstack/stacks/x/confirmed/subs-1"
 assert "night: an approval record change: consent hold" '[ "$decision" = deny ] && [ "$reason" = "$(consent_reason "an approval record change")" ] && [ "$(consent_entries)" = "$((before + 1))" ]'
 before="$(consent_entries)"; rule Write "" "$HOME/.wstack/stacks/x/confirmed/tree-1"
@@ -128,8 +128,8 @@ assert "night: a Write of an approval record: consent hold" '[ "$decision" = den
 before="$(consent_entries)"; rule Bash "$tree_call && echo ok > ~/.wstack/stacks/x/confirmed/subs-1"
 assert "night: an approval with a record change: the hold wins" '[ "$decision" = deny ] && [ "$(consent_entries)" = "$((before + 1))" ]'
 # allow_risk_move at night does not lift the queue.
-set_mode night team "$(printf 'allow_risk_move:\n  - move: push-main\n    undo: git revert HEAD && git push\n')"
-rule Bash 'git push origin main'; assert "night, audience team: allow_risk_move does not lift the queue" '[ "$decision" = deny ] && [ "$reason" = "$(queue_reason "a git push")" ]'
+set_mode away team "$(printf 'allow_risk_move:\n  - move: push-main\n    undo: git revert HEAD && git push\n')"
+rule Bash 'git push origin main'; assert "night, scope team: allow_risk_move does not lift the queue" '[ "$decision" = deny ] && [ "$reason" = "$(queue_reason "a git push")" ]'
 
 # allow_risk_move by day in a team repository.
 allow_block='allow_risk_move:
@@ -140,56 +140,56 @@ allow_block='allow_risk_move:
     match: "kubectl apply --context dev"
     undo: kubectl rollout undo
 '
-set_mode day team "$allow_block"
+set_mode here team "$allow_block"
 rule Bash 'git push origin main'
-assert "day, audience team: allow_risk_move push-main covers the push" '[ "$decision" = allow ] && [ "$reason" = "wStack day: allow_risk_move push-main covers $push_reason. Undo: git revert <sha> && git push" ]'
+assert "day, scope team: allow_risk_move push-main covers the push" '[ "$decision" = allow ] && [ "$reason" = "wStack here: allow_risk_move push-main covers $push_reason. Undo: git revert <sha> && git push" ]'
 rule Bash 'kubectl apply --context dev -f k.yaml'
-assert "day, audience team: a deploy that matches: allow" '[ "$decision" = allow ] && [ "$reason" = "wStack day: allow_risk_move deploy covers a deploy or publish (kubectl apply). Undo: kubectl rollout undo" ]'
-rule Bash 'kubectl apply --context prod -f k.yaml'; assert "day, audience team: a deploy that does not match: asks" '[ "$decision" = ask ]'
-rule Bash 'kubectl apply --context dev -f k.yaml && helm upgrade prod chart'; assert "day, audience team: a second deploy outside the match: asks" '[ "$decision" = ask ]'
-rule Bash 'git push origin main && gh repo delete acme/x'; assert "day, audience team: an allowed push and a repository delete: asks" '[ "$decision" = ask ]'
+assert "day, scope team: a deploy that matches: allow" '[ "$decision" = allow ] && [ "$reason" = "wStack here: allow_risk_move deploy covers a deploy or publish (kubectl apply). Undo: kubectl rollout undo" ]'
+rule Bash 'kubectl apply --context prod -f k.yaml'; assert "day, scope team: a deploy that does not match: asks" '[ "$decision" = ask ]'
+rule Bash 'kubectl apply --context dev -f k.yaml && helm upgrade prod chart'; assert "day, scope team: a second deploy outside the match: asks" '[ "$decision" = ask ]'
+rule Bash 'git push origin main && gh repo delete acme/x'; assert "day, scope team: an allowed push and a repository delete: asks" '[ "$decision" = ask ]'
 for cmd in 'git push origin main --force' 'git push origin +main' 'git push origin :main' 'git push -f origin main'; do
-  rule Bash "$cmd"; assert "day, audience team: push-main does not cover $cmd, in any word order" '[ "$decision" = ask ]'
+  rule Bash "$cmd"; assert "day, scope team: push-main does not cover $cmd, in any word order" '[ "$decision" = ask ]'
 done
-rule Bash 'gh pr merge 1'; assert "day, audience team: a move the block does not name: asks" '[ "$decision" = ask ]'
-rule Bash "$unplaced"; assert "day, audience team: a step no rule places: asks" '[ "$decision" = ask ]'
+rule Bash 'gh pr merge 1'; assert "day, scope team: a move the block does not name: asks" '[ "$decision" = ask ]'
+rule Bash "$unplaced"; assert "day, scope team: a step no rule places: asks" '[ "$decision" = ask ]'
 for bad_block in $'allow_risk_move:\n  - move: merge\n' $'allow_risk_move:\n  - move: everything\n    undo: x\n' \
   $'allow_risk_move:\n  - match: "gh pr merge"\n    undo: x\n' $'allow_risk_move:\n  - move: merge\n    match: "(("\n    undo: x\n'; do
-  set_mode day team "$bad_block"
-  rule Bash 'gh pr merge 1'; assert "day, audience team: a malformed allow entry asks: ${bad_block//$'\n'/ }" '[ "$decision" = ask ]'
+  set_mode here team "$bad_block"
+  rule Bash 'gh pr merge 1'; assert "day, scope team: a malformed allow entry asks: ${bad_block//$'\n'/ }" '[ "$decision" = ask ]'
 done
 
 # Review fix 3: the push class of a refspec, a lease force, and a branch whose name starts with main.
-set_mode day team "$allow_block"
-rule Bash 'git push origin HEAD:main'; assert "day, audience team: HEAD:main is push-main, so the entry covers it" '[ "$decision" = allow ] && [[ "$reason" == "wStack day: allow_risk_move push-main covers"* ]]'
-rule Bash 'git push --force-with-lease origin main'; assert "day, audience team: a lease force push to main is not covered by push-main" '[ "$decision" = ask ]'
-rule Bash 'git push origin main-fix'; assert "day, audience team: a push of main-fix is no push to the default branch" '[ "$decision" = pass ]'
+set_mode here team "$allow_block"
+rule Bash 'git push origin HEAD:main'; assert "day, scope team: HEAD:main is push-main, so the entry covers it" '[ "$decision" = allow ] && [[ "$reason" == "wStack here: allow_risk_move push-main covers"* ]]'
+rule Bash 'git push --force-with-lease origin main'; assert "day, scope team: a lease force push to main is not covered by push-main" '[ "$decision" = ask ]'
+rule Bash 'git push origin main-fix'; assert "day, scope team: a push of main-fix is no push to the default branch" '[ "$decision" = pass ]'
 # Review fix 4: a push whose option names a deploy word is two kinds, so no entry covers it.
-set_mode day team "$(printf 'allow_risk_move:\n  - move: force-push\n    undo: x\n  - move: deploy\n    undo: y\n')"
-rule Bash 'git push -f origin wstack/x -o "kubectl apply"'; assert "day, audience team: a force push with a deploy word: asks" '[ "$decision" = ask ]'
-set_mode night me
-rule Bash 'git push -f origin wstack/x -o "kubectl apply"'; assert "night, audience me: a force push with a deploy word goes to the judge" '[ "$decision" = deny ] && [[ "$reason" == "wStack night: no risk judgment"* ]]'
+set_mode here team "$(printf 'allow_risk_move:\n  - move: force-push\n    undo: x\n  - move: deploy\n    undo: y\n')"
+rule Bash 'git push -f origin wstack/x -o "kubectl apply"'; assert "day, scope team: a force push with a deploy word: asks" '[ "$decision" = ask ]'
+set_mode away solo
+rule Bash 'git push -f origin wstack/x -o "kubectl apply"'; assert "night, scope solo: a force push with a deploy word goes to the judge" '[ "$decision" = deny ] && [[ "$reason" == "wStack away: no risk judgment"* ]]'
 # Review fix 5: a merge that deletes the branch needs both the merge and the branch-delete entry.
-set_mode day team "$(printf 'allow_risk_move:\n  - move: merge\n    undo: gh pr reopen\n')"
+set_mode here team "$(printf 'allow_risk_move:\n  - move: merge\n    undo: gh pr reopen\n')"
 for cmd in 'gh pr merge 1 --delete-branch' 'gh pr merge 1 -d'; do
-  rule Bash "$cmd"; assert "day, audience team: a merge entry alone does not cover $cmd" '[ "$decision" = ask ]'
+  rule Bash "$cmd"; assert "day, scope team: a merge entry alone does not cover $cmd" '[ "$decision" = ask ]'
 done
-rule Bash 'gh pr merge 1'; assert "day, audience team: the merge entry covers a plain merge" '[ "$decision" = allow ]'
-set_mode day team "$(printf 'allow_risk_move:\n  - move: merge\n    undo: gh pr reopen\n  - move: branch-delete\n    undo: git push origin <sha>:refs/heads/<branch>\n')"
-rule Bash 'gh pr merge 1 -d'; assert "day, audience team: merge and branch-delete entries cover a merge with -d" '[ "$decision" = allow ] && [[ "$reason" == "wStack day: allow_risk_move merge and branch-delete covers"* ]]'
+rule Bash 'gh pr merge 1'; assert "day, scope team: the merge entry covers a plain merge" '[ "$decision" = allow ]'
+set_mode here team "$(printf 'allow_risk_move:\n  - move: merge\n    undo: gh pr reopen\n  - move: branch-delete\n    undo: git push origin <sha>:refs/heads/<branch>\n')"
+rule Bash 'gh pr merge 1 -d'; assert "day, scope team: merge and branch-delete entries cover a merge with -d" '[ "$decision" = allow ] && [[ "$reason" == "wStack here: allow_risk_move merge and branch-delete covers"* ]]'
 
 # Review fix 1: the rules of the repository a step acts on count, not those of the hook cwd. The hook cwd is
 # feature_repo. main_repo is the target, through git -C, cd, or neither (gh -R names a repository the guard cannot map).
-write_settings() {  # <repo> <audience> [<allow block>]
-  printf 'night: 22:00-08:00\naudience: %s\n%s' "$2" "${3-}" > "$1/wStack.yaml"
+write_settings() {  # <repo> <scope> [<allow block>]
+  printf 'away_window: 22:00-08:00\nscope: %s\n%s' "$2" "${3-}" > "$1/wStack.yaml"
 }
 c_push="git -C $main_repo push --force origin wstack/x"
 cd_merge="cd $main_repo && gh pr merge 1"
 other_merge='gh pr merge 1 -R acme/other'
 for clock in "$night_clock" "$day_clock"; do
   export WSTACK_CLOCK="$clock"; when=day; [ "$clock" = "$night_clock" ] && when=night
-  # From an audience me repository into a team repository: the team rules apply.
-  write_settings "$feature_repo" me; write_settings "$main_repo" team
+  # From an scope solo repository into a team repository: the team rules apply.
+  write_settings "$feature_repo" solo; write_settings "$main_repo" team
   for cmd in "$c_push" "$cd_merge"; do
     before="$(queue_entries)"; rule Bash "$cmd"
     if [ "$when" = night ]; then
@@ -200,16 +200,16 @@ for clock in "$night_clock" "$day_clock"; do
   done
   rule Bash "$other_merge"
   if [ "$when" = night ]; then
-    assert "$when: from a me repository, gh -R: no audience me, the judge decides" '[ "$decision" = deny ] && [[ "$reason" == "wStack night: no risk judgment"* ]]'
+    assert "$when: from a me repository, gh -R: no scope solo, the judge decides" '[ "$decision" = deny ] && [[ "$reason" == "wStack away: no risk judgment"* ]]'
   else
     assert "$when: from a me repository, gh -R: asks" '[ "$decision" = ask ]'
   fi
-  # From a team repository into an audience me repository: no grant (review fix 2), and the cwd's team rule queues at night.
-  write_settings "$feature_repo" team; write_settings "$main_repo" me
+  # From a team repository into an scope solo repository: no grant (review fix 2), and the cwd's team rule queues at night.
+  write_settings "$feature_repo" team; write_settings "$main_repo" solo
   for cmd in "$c_push" "$cd_merge"; do
     rule Bash "$cmd"
     if [ "$when" = night ]; then
-      assert "$when: from a team repository into a me repository: $cmd: queued by the cwd's rule" '[ "$decision" = deny ] && [[ "$reason" == *"for $feature_repo (audience team)." ]]'
+      assert "$when: from a team repository into a me repository: $cmd: queued by the cwd's rule" '[ "$decision" = deny ] && [[ "$reason" == *"for $feature_repo (scope team)." ]]'
     else
       assert "$when: from a team repository into a me repository: $cmd: no grant, asks" '[ "$decision" = ask ]'
     fi
@@ -228,18 +228,18 @@ rule Bash "git -C $main_repo push origin main"; assert "day: the cwd's push-main
 rule Bash "cd $main_repo && git push origin main"; assert "day: nor after a cd" '[ "$decision" = ask ]'
 rule Bash "git push origin main"; assert "day: the cwd's push-main entry covers its own push" '[ "$decision" = allow ]'
 # A subshell can leave the cd behind, so every folder the command visits counts, and the strictest wins.
-write_settings "$feature_repo" team; write_settings "$main_repo" me
+write_settings "$feature_repo" team; write_settings "$main_repo" solo
 rule Bash "(cd $main_repo && ls) && gh pr merge 1"; assert "day: after a subshell cd, the cwd's team rules still count" '[ "$decision" = ask ]'
 rule Bash "cd \$X && gh pr merge 1"; assert "day: a cd to a folder the guard cannot read: asks" '[ "$decision" = ask ]'
-write_settings "$feature_repo" me
-rule Bash "cd \$X && gh pr merge 1"; assert "day, from a me repository: a cd to a folder the guard cannot read: no audience me, asks" '[ "$decision" = ask ]'
+write_settings "$feature_repo" solo
+rule Bash "cd \$X && gh pr merge 1"; assert "day, from a me repository: a cd to a folder the guard cannot read: no scope solo, asks" '[ "$decision" = ask ]'
 # A cd into a repository on its default branch makes a bare push a push to the default branch.
-write_settings "$feature_repo" me; write_settings "$main_repo" team
+write_settings "$feature_repo" solo; write_settings "$main_repo" team
 rule Bash "cd $main_repo && git push"; assert "day: a bare push after a cd into a repository on main: asks as push-main" '[ "$decision" = ask ]'
 
-# Review fix 2: the reviewer's probes. The hook cwd is feature_repo (audience me), and main_repo is a team repository.
+# Review fix 2: the reviewer's probes. The hook cwd is feature_repo (scope solo), and main_repo is a team repository.
 # A command that is not plain gets no grant: by day it asks; at night a night + team target queues it, else the judge.
-write_settings "$feature_repo" me; write_settings "$main_repo" team; mkdir -p "$main_repo/sub"
+write_settings "$feature_repo" solo; write_settings "$main_repo" team; mkdir -p "$main_repo/sub"
 team_name="${main_repo##*/}"
 while IFS='|' read -r label cmd night_expect; do
   [ -n "$label" ] || continue
@@ -248,8 +248,8 @@ while IFS='|' read -r label cmd night_expect; do
   assert "day, from a me repository: $label: asks" '[ "$decision" = ask ]'
   export WSTACK_CLOCK="$night_clock"; rule Bash "$cmd"
   case "$night_expect" in
-    queue) assert "night, from a me repository: $label: queued for the team repository" '[ "$decision" = deny ] && [[ "$reason" == *"waits in the morning queue for "*"$team_name"*" (audience team)." ]]' ;;
-    judge) assert "night, from a me repository: $label: the judge decides" '[ "$decision" = deny ] && [[ "$reason" == "wStack night: no risk judgment"* ]]' ;;
+    queue) assert "night, from a me repository: $label: queued for the team repository" '[ "$decision" = deny ] && [[ "$reason" == *"waits in the morning queue for "*"$team_name"*" (scope team)." ]]' ;;
+    judge) assert "night, from a me repository: $label: the judge decides" '[ "$decision" = deny ] && [[ "$reason" == "wStack away: no risk judgment"* ]]' ;;
   esac
 done <<EOF
 two cds|cd /tmp && cd $main_repo && git push --force origin wstack/x|queue
@@ -272,7 +272,7 @@ assert "night, from a me repository: two -C, a task branch push: queued for the 
 # A failed cd never hides a visible step from the queue of a night + team cwd.
 write_settings "$feature_repo" team
 for cmd in 'cd /nonexistent-dir 2>/dev/null; git push origin wstack/x' 'cd /nonexistent-dir || true; gh pr comment 1 --body x'; do
-  rule Bash "$cmd"; assert "night, team cwd: $cmd: queued" '[ "$decision" = deny ] && [[ "$reason" == *"for $feature_repo (audience team)." ]]'
+  rule Bash "$cmd"; assert "night, team cwd: $cmd: queued" '[ "$decision" = deny ] && [[ "$reason" == *"for $feature_repo (scope team)." ]]'
 done
 # P1: 20 cd steps keep the folder list short, and past 16 folders the guard decides without reading them all.
 many_cds="$(for n in $(seq 1 10); do printf 'cd sub && cd .. && '; done)git push origin main"
@@ -287,19 +287,19 @@ assert "day: cd steps into 20 folders: past 16 folders the guard asks" '[ "$deci
 export WSTACK_CLOCK="$day_clock"
 rule Bash 'git -C sub push' "" "$main_repo"; assert "day: git -C sub push in a repository on main: asks" '[ "$decision" = ask ]'
 rule Bash "git -C $team_name push" "" "${main_repo%/*}"; assert "day: git -C <repo> push from its parent folder: asks" '[ "$decision" = ask ]'
-# The positive case: a plain force push in an audience me cwd still runs, at night and by day.
-write_settings "$feature_repo" me
+# The positive case: a plain force push in an scope solo cwd still runs, at night and by day.
+write_settings "$feature_repo" solo
 for clock in "$night_clock" "$day_clock"; do
   export WSTACK_CLOCK="$clock"; rule Bash 'git push --force origin wstack/x'
-  assert "clock $clock: a plain force push in a me cwd runs" '[ "$decision" = allow ] && [[ "$reason" == *"audience me runs"* ]]'
+  assert "clock $clock: a plain force push in a me cwd runs" '[ "$decision" = allow ] && [[ "$reason" == *"scope solo runs"* ]]'
 done
 # Review fix 2 (D): every spelling of a merge that deletes the branch needs the branch-delete entry too.
-set_mode day team "$(printf 'allow_risk_move:\n  - move: merge\n    undo: gh pr reopen\n')"
+set_mode here team "$(printf 'allow_risk_move:\n  - move: merge\n    undo: gh pr reopen\n')"
 for cmd in 'gh pr merge 1 -sd' 'gh pr merge 1 -ds' 'gh pr merge 1 --delete-branch=true'; do
-  rule Bash "$cmd"; assert "day, audience team: a merge entry alone does not cover $cmd" '[ "$decision" = ask ]'
+  rule Bash "$cmd"; assert "day, scope team: a merge entry alone does not cover $cmd" '[ "$decision" = ask ]'
 done
 # Review fix 3: a gh repository flag in any spelling drops the grant of a me cwd.
-write_settings "$feature_repo" me; write_settings "$main_repo" team
+write_settings "$feature_repo" solo; write_settings "$main_repo" team
 for cmd in 'gh pr merge 1 -Racme/other' 'gh pr merge 1 -sR acme/other' 'gh -Racme/other pr merge 1' 'gh pr merge 1 --repo=acme/other'; do
   export WSTACK_CLOCK="$day_clock"; rule Bash "$cmd"; assert "day, from a me repository: $cmd: asks" '[ "$decision" = ask ]'
   export WSTACK_CLOCK="$night_clock"; rule Bash "$cmd"; assert "night, from a me repository: $cmd: not allowed" '[ "$decision" = deny ]'
@@ -357,7 +357,7 @@ for cmd in "GIT_WORK_TREE=/tmp git push" "GIT_WORK_TREE=$feature_repo git push" 
 done
 rule Bash "GIT_DIR=$feature_repo/.git git push" "" "$main_repo"; assert "day, team cwd on main: GIT_DIR of a repository on wstack/feature: a bare push runs" '[ "$decision" = pass ]'
 
-# Ruling 2: a repository with no settings file is always day, audience team, even at 23:30.
+# Ruling 2: a repository with no settings file is always day, scope team, even at 23:30.
 clear_mode; rm -f "$risk_contract"
 rule Bash 'git push origin main'; assert "no settings file: a push to main asks" '[ "$decision" = ask ]'
 rule Bash 'git push origin wstack/feature'; assert "no settings file: a task branch push runs" '[ "$decision" = pass ]'
@@ -365,7 +365,7 @@ rule Bash "$tree_call"; assert "no settings file: a tree approval asks" '[ "$dec
 rule Bash "$unplaced"; assert "no settings file: a step no rule places asks" '[ "$decision" = ask ]'
 assert "no settings file: nothing recorded" '[ ! -e "$risk_contract" ] || [ "$(jq length "$risk_contract")" = 0 ]'
 
-# Every user-facing reason uses the night words only.
-assert "no reason names an old mode word" '! grep_all -i -E "away|quiet|sleep|interact|to_remote|only_local|held" <<<"$all_reasons"'
+# Every user-facing reason uses the work_mode words (away, here) and the scope words (solo, team) only.
+assert "no reason names an old mode word" '! grep_all -i -E "wStack (night|day)|audience|quiet|sleep|interact|to_remote|only_local|held" <<<"$all_reasons"'
 
 finish
