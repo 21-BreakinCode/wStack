@@ -3,8 +3,8 @@
 # It reads command text only, so a command that builds its words at run time (see "Known limit" below) can get past it.
 set -euo pipefail
 
-emit() {  # <decision> <reason>
-  if [ "$1" = ask ] && command -v jq >/dev/null 2>&1; then emit_json "$@"; return; fi  # expected: a probe for jq; without it the printf below emits
+emit() {  # <decision> <reason>: JSON escapes through jq; the printf (no escapes) only when jq is missing
+  if command -v jq >/dev/null 2>&1; then emit_json "$@"; return; fi  # expected: a probe for jq; without it the printf below emits
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"%s","permissionDecisionReason":"%s"}}\n' "$1" "$2"
 }
 

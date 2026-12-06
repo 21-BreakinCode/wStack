@@ -376,5 +376,12 @@ assert "a new line: a read-only command starts no python3" '[ -z "$(starts_for $
 assert "a quote on one line: python3 makes the exemption copy" '[ "$(starts_for "grep -n \"a|b\" f")" = "python3 " ]'
 assert "no quotes: a merge after a read is still judged" '[ "$(PATH="$work_dir/failing-python:$PATH" decide "ls; gh pr merge 5")" = ask ]'
 
+# emit escapes every decision: a deny or allow reason with a quote or a backslash stays valid JSON, so it still blocks.
+emit_functions="$(sed -n '/^emit() {/,/^}/p; /^ask_impact() {/,/^}/p; /^emit_json() {/,/^}/p' "$guard")"
+for decision in deny allow; do
+  emit_output="$(eval "$emit_functions"; emit "$decision" 'folder /tmp/a"b\c')"
+  assert "emit $decision: a quote and a backslash in the reason give valid JSON" '[ "$(printf "%s" "$emit_output" | jq -r .hookSpecificOutput.permissionDecision)" = "$decision" ] && [ "$(printf "%s" "$emit_output" | jq -r .hookSpecificOutput.permissionDecisionReason)" = "folder /tmp/a\"b\\c" ]'
+done
+
 
 finish
