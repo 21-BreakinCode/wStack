@@ -133,7 +133,7 @@ wstack/
 ├── types/
 │   └── index.d.ts                 state type of the settings band
 ├── themes/
-│   └── night-shift.json           Night Shift theme of every wStack page
+│   └── night-shift.json           Night Shift theme of every wStack page (a copy of cr-nightshift)
 ├── templates/
 │   ├── retro-note.md              exit note of a task
 │   ├── facts.md                   project facts file next to the contract
@@ -738,7 +738,7 @@ The name is `retro`, not `review`, because "review" already means the final revi
 
 ### 13.1 Page theme
 
-- `render-page.sh` takes an optional `--theme-file <path>`. Without it, every page uses the Night Shift theme.
+- `render-page.sh` takes an optional `--theme-file <path>`. Without it, every page uses the Night Shift theme. If `<AM_HOME or ~/.answer-me-with-html>/themes/cr-nightshift.json` exists, that file is the theme. Else the bundled `themes/night-shift.json` is the theme.
 
 ## 14. Approval rules, in one place
 

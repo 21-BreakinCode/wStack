@@ -5,6 +5,7 @@ source "$repo_root/tests/_assert.sh"
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
 render="$repo_root/scripts/render-page.sh"
+export HOME="$work_dir/home"; mkdir -p "$HOME"; unset AM_HOME  # the default theme must not come from this Mac's answer-me-with-html
 printf '# Title\n\n## Goal\n\nShort text.\n' > "$work_dir/draft.md"
 
 # fake page CLI that fails
@@ -69,4 +70,10 @@ assert "render with --theme-file carries the theme name" '[ "$theme_exit" -le 1 
 printf '# Pick\n\n## Choice\n\n```ask\nWhich one?\n* Alpha\n- Beta\n```\n' > "$work_dir/ask.md"
 bash "$render" "$work_dir/ask.md" "$work_dir/default.html" >/dev/null 2>&1 || true
 assert "a render with no theme file uses Night Shift" 'grep -q "data-theme=\"night-shift\"" "$work_dir/default.html"'
+mkdir -p "$HOME/.answer-me-with-html/themes"; cp "$repo_root/themes/night-shift.json" "$HOME/.answer-me-with-html/themes/cr-nightshift.json"
+bash "$render" "$work_dir/draft.md" "$work_dir/am.html" >/dev/null 2>&1 || true
+assert "with answer-me-with-html installed, the default is its cr-nightshift theme" 'grep -q "data-theme=\"cr-nightshift\"" "$work_dir/am.html"'
+mkdir -p "$work_dir/am-home/themes"; mv "$HOME/.answer-me-with-html/themes/cr-nightshift.json" "$work_dir/am-home/themes/"
+AM_HOME="$work_dir/am-home" bash "$render" "$work_dir/draft.md" "$work_dir/am-home.html" >/dev/null 2>&1 || true
+assert "AM_HOME picks the theme folder, as answer-me-with-html does" 'grep -q "data-theme=\"cr-nightshift\"" "$work_dir/am-home.html"'
 finish
