@@ -39,8 +39,11 @@ repo_dir="$(fm_get "$task_dir/spec.md" workspace_cwd)"
 [ -n "$repo_dir" ] && [ -d "$repo_dir" ] || fail "workspace_cwd is not a folder: ${repo_dir:-empty}"
 
 merge_base="$(git -C "$repo_dir" merge-base "$base_ref" HEAD)" || fail "no merge base of $base_ref and HEAD in $repo_dir"
-patch="$(git -C "$repo_dir" diff "$merge_base")"
-[ -n "$patch" ] || fail "no changes against $base_ref in $repo_dir, so there is nothing to review"
+# The patch goes through a file, so a large diff never hits the argument size limit of jq.
+patch_file="$(mktemp "${TMPDIR:-/tmp}/wstack-guide-patch.XXXXXX")"
+trap 'rm -f "$patch_file"' EXIT
+git -C "$repo_dir" diff "$merge_base" >"$patch_file"
+[ -s "$patch_file" ] || fail "no changes against $base_ref in $repo_dir, so there is nothing to review"
 changed_json="$(git -C "$repo_dir" diff --name-only "$merge_base" | jq -R . | jq -sc .)"
 
 # One line per problem: a changed file the guide leaves out, a file placed twice, or a file the patch does not have.
@@ -54,7 +57,7 @@ problems="$(jq -r --argjson changed "$changed_json" '
 $problems"
 
 body="**$task_id**: a guided review of the task branch against $base_ref. Comment on any diff line; your reply comes back to the task."
-request="$(jq -n --slurpfile guide "$guide_file" --arg patch "$patch" --arg thread "$task_id" --arg body "$body" --arg project "$repo_dir" \
+request="$(jq -n --slurpfile guide "$guide_file" --rawfile patch "$patch_file" --arg thread "$task_id" --arg body "$body" --arg project "$repo_dir" \
   '{guide:$guide[0], patch:$patch, thread:$thread, subject:$thread, body:$body, project_path:$project}')"
 result="$(inbox_call submit_guide "$request")"
 
