@@ -300,6 +300,12 @@ rule Bash "GIT_DIR=$main_repo/.git git push origin wstack/x"; assert "night, fro
 rule Bash "env GIT_WORK_TREE=$main_repo git push origin wstack/x"; assert "night, from a me repository: env GIT_WORK_TREE into a team repository: queued" '[ "$decision" = deny ] && [[ "$reason" == *"waits in the morning queue for $main_repo"* ]]'
 export WSTACK_CLOCK="$day_clock"
 rule Bash "GIT_DIR=$main_repo/.git git push"; assert "day: a bare push with GIT_DIR of a repository on main asks as push-main" '[ "$decision" = ask ] && [[ "$reason" == *"a git push to the default branch"* ]]'
+# Review fix 4: a prefix never weakens the branch check. GIT_WORK_TREE alone does not pick the repository (git finds it
+# from the cwd), and a GIT_DIR the guard cannot read fails closed. The cwd is a team repository on main.
+for cmd in "GIT_WORK_TREE=/tmp git push" "GIT_WORK_TREE=$feature_repo git push" 'GIT_DIR=$G git push' 'GIT_DIR=~/x git push' "GIT_DIR=$work_dir/no-repo git push"; do
+  rule Bash "$cmd" "" "$main_repo"; assert "day, team cwd on main: $cmd: asks as push-main" '[ "$decision" = ask ] && [[ "$reason" == *"a git push to the default branch"* ]]'
+done
+rule Bash "GIT_DIR=$feature_repo/.git git push" "" "$main_repo"; assert "day, team cwd on main: GIT_DIR of a repository on wstack/feature: a bare push runs" '[ "$decision" = pass ]'
 
 # Ruling 2: a repository with no settings file is always day, audience team, even at 23:30.
 clear_mode; rm -f "$risk_contract"

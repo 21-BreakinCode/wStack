@@ -155,7 +155,7 @@ deploy_commands=("npm publish" "gh release create" "docker push" "terraform appl
 # force-push, or branch-delete. The class reads every word, so the word order never picks it. --mirror, --all, and a
 # push with two kinds (a force push to the default branch) set no class: no rule places them, so the judge or the user does.
 push_is_risky() {  # <words...>, starting at the word "git"
-  local word bare repo_dir="${prefix_work_tree:-}" git_dir="${prefix_git_dir:-}" git_dir_path current positional=0 seen_push=0 skip_next="" refspec_is_current=0 push_kinds="" base branch_dir
+  local word bare repo_dir="" git_dir="${prefix_git_dir:-}" git_dir_path current positional=0 seen_push=0 skip_next="" refspec_is_current=0 push_kinds="" base branch_dir
   add_push_kind() { [[ "$push_kinds" == *" $1"* ]] || push_kinds+=" $1"; }
   push_class=""
   shift  # drop "git"
@@ -205,7 +205,8 @@ push_is_risky() {  # <words...>, starting at the word "git"
       case "$repo_dir" in "") branch_dir="${base:-$cwd}" ;; /*) branch_dir="$repo_dir" ;; *) branch_dir="${base:-$cwd}/$repo_dir" ;; esac
       if [ -n "$git_dir" ]; then
         case "$git_dir" in /*) git_dir_path="$git_dir" ;; *) git_dir_path="$branch_dir/$git_dir" ;; esac
-        current="$(safe_git --git-dir="$git_dir_path" symbolic-ref --short HEAD 2>/dev/null || true)"  # expected: a folder that is no git folder is no default branch
+        case "$git_dir" in *'$'*|*'`'*|*[*?[{]*|"~"*) add_push_kind push-main; continue ;; esac  # the shell expands it, so the guard cannot read the branch: fail closed
+        current="$(safe_git --git-dir="$git_dir_path" symbolic-ref --short HEAD 2>/dev/null)" || { add_push_kind push-main; continue; }  # handled: a git folder the guard cannot read fails closed as push-main
       else
         current="$(safe_git -C "$branch_dir" symbolic-ref --short HEAD 2>/dev/null || true)"  # expected: a detached HEAD or no repository is no default branch
       fi
@@ -345,10 +346,10 @@ judge_segment() {
   done
   # shellcheck disable=SC2086
   set -- $segment
-  prefix_git_dir="" prefix_work_tree=""  # a GIT_DIR= or GIT_WORK_TREE= prefix tells push_is_risky which branch is current
+  prefix_git_dir=""  # a GIT_DIR= prefix tells push_is_risky which branch is current; GIT_WORK_TREE= alone does not pick the repository
   while [ "$#" -gt 0 ]; do
     first_word="${1//[\'\"]/}"
-    case "$first_word" in GIT_DIR=*) prefix_git_dir="${first_word#*=}" ;; GIT_WORK_TREE=*) prefix_work_tree="${first_word#*=}" ;; esac
+    case "$first_word" in GIT_DIR=*) prefix_git_dir="${first_word#*=}" ;; esac
     if [ "${first_word##*/}" = "git" ] && push_is_risky "$@"; then
       add_risky_kind "a git push to the default branch, a force push, or a remote delete" "$push_class"
       break
