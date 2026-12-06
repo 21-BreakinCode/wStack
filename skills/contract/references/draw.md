@@ -37,7 +37,9 @@ In every step below, "stop" means: outside a task, print the stderr text and sto
    - If the output has `diagram` warnings, edges cross nodes or labels. Use the allowed merges, or split the drawing into an overview panel and one panel for each part. Render again, at most two more times.
    - Exit 2: stop.
 
-   To look at an HTML file with `playwright-cli`:
+   To look at the drawn file, run `bash "$scripts/diagram-preview.sh" "<folder>/<subject>.html" "<folder>/<subject>.png"` and read the PNG. It serves the folder on a local server and screenshots the full page with `playwright-cli`. Exit 2 prints the reason: show it to the user. To check a rendered page for raw backticks, a dark-theme break, and overflow at 1366 and 375 px, run `bash "$scripts/probe-page.sh" "<page.html>"`. Each finding is one line, and exit 1 means it found one.
+
+   To look at an HTML file with `playwright-cli` by hand:
    - `playwright-cli` blocks `file://` URLs. Serve the folder of the file with `python3 -m http.server --bind 127.0.0.1`.
    - A node in a page SVG has a `data-key` attribute with its label, not a DOM id. Find it with `querySelector('[data-key="<label>"]')`.
    - In `playwright-cli eval`, use the `() => { ...; return x }` form.

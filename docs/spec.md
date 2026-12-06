@@ -175,6 +175,8 @@ wstack/
 │   ├── archive-candidates.sh      prints the delivered or cancelled tasks that a retro read, for the archive question
 │   ├── session-id-add.sh          adds a session id to session_ids in spec.md
 │   ├── base-moved.sh              Deliver's warning when the base branch moved since base_commit
+│   ├── diagram-preview.sh         screenshots a diagram HTML to a PNG with playwright-cli behind a local server
+│   ├── probe-page.sh              finds raw backticks, a dark-theme break, and overflow at 1366 and 375 px in a page
 │   ├── transcript-stats.sh        tool use, errors and time range of the sessions of a task
 │   ├── lib/transcripts.sh         finds transcripts and subagent folders by session id
 │   ├── lib/task-dir.sh            task_dir_of finds a task root (top level, then the archive), work_dir_of and task_root_of map between root and work/

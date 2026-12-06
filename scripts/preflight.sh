@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Usage: preflight.sh base | preflight.sh plan <need>...
+# Usage: preflight.sh base | preflight.sh plan <need>... | preflight.sh plan --spec <spec.md>
 # needs: web video webp terminal diagram. Reports only; never installs.
+# plan --spec reads the needs from the words of `## Verification plan` (see plan_needs) and prints "needs: <list>|none" first.
 set -euo pipefail
 
 failed=0
@@ -106,12 +107,33 @@ check_need() {
   esac
 }
 
+# plan_needs <spec.md>: print the needs that the words of `## Verification plan` name, one per line, case-insensitive.
+# shortcut: a keyword match, so the plan must name the kind in words; upgrade to a kind field per check if it misses one.
+plan_needs() {
+  local plan_text
+  [ -f "$1" ] || { echo "preflight: no such spec: $1" >&2; exit 2; }
+  plan_text="$(awk '/^## /{in_plan=($0=="## Verification plan")} in_plan' "$1")"
+  [ -n "$plan_text" ] || { echo "preflight: no ## Verification plan in $1" >&2; exit 2; }
+  if grep -qiE 'screenshot|browser|playwright|web (page|check)|rubric: ui|[0-9]+ ?px' <<<"$plan_text"; then echo web; fi
+  if grep -qiE 'diagram' <<<"$plan_text"; then echo diagram; fi
+  if grep -qiE 'video|\.mp4|\.webm' <<<"$plan_text"; then echo video; fi
+  if grep -qiE 'webp' <<<"$plan_text"; then echo webp; fi
+  if grep -qiE 'terminal (recording|check|session)|vhs|\.tape' <<<"$plan_text"; then echo terminal; fi
+  return 0
+}
+
 mode="${1:-}"
 case "$mode" in
   base) check_base ;;
   plan)
     shift
+    if [ "${1:-}" = --spec ]; then
+      [ "$#" -eq 2 ] || { echo "usage: preflight.sh plan --spec <spec.md>" >&2; exit 2; }
+      spec_needs="$(plan_needs "$2")"
+      echo "needs: $(printf '%s' "${spec_needs:-none}" | tr '\n' ' ')"
+      set -- $spec_needs  # the needs are single words
+    fi
     for need in "$@"; do check_need "$need"; done ;;
-  *) echo "usage: preflight.sh base | plan <need>..." >&2; exit 2 ;;
+  *) echo "usage: preflight.sh base | plan <need>... | plan --spec <spec.md>" >&2; exit 2 ;;
 esac
 exit "$failed"
