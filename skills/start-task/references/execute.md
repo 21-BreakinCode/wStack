@@ -32,7 +32,7 @@ Execute never pushes the task branch and never opens the pull request. The Deliv
 
 Read the mode once: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh" status` and read its `away:` and `quiet:` lines.
 
-In away mode, do not stop yet. Dispatch the `wstack:risk-judge` agent with the command, the folder, and the task id. A `proceed` line stands in for the user's yes: run the step, and name the judgment in `run-log.md`. A `hold` or `stop` line is a stop for the user. Stop as below, and do not go around the step.
+In away mode, do not stop yet. Dispatch the `wstack:risk-judge` agent with the command, the folder, the task id, and "main worktree: <path>". Find the path as the first `worktree` line of `git worktree list --porcelain`, run plainly in the folder, with no `-C`. A `proceed` line stands in for the user's yes: run the step, and name the judgment in `run-log.md`. A `hold` or `stop` line is a stop for the user. Stop as below, and do not go around the step.
 
 Outside away mode, stop before a non-undoable step:
 

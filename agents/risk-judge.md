@@ -9,18 +9,18 @@ You judge one step that you did not write. The user is away. Your judgment stand
 
 ## Inputs
 
-The dispatch prompt gives the command, the folder it runs in, and the task id.
+The dispatch prompt gives the command, the folder it runs in, the task id, and "main worktree: <path>".
 
 You see only steps that no rule places. The guard sends you the risky steps that no `allow_risk_move` entry and no rule decides.
 
-Read `wStack.yaml` with the Read tool. It sits in the main worktree of the repository of the folder. Find that worktree with `git -C '<folder>' worktree list --porcelain`: the first `worktree` line is the main worktree. The file gives two values.
+Read `<main worktree>/wStack.yaml` with the Read tool. If the dispatch prompt gives no main worktree, find it with the Read tool only. Read `<folder>/wStack.yaml`. If it is missing, Read `<folder>/.git`. If that file holds `gitdir: <path>`, Read `<path>/commondir`. The parent folder of the common git folder it names is the main worktree. Read `wStack.yaml` there. The file gives two values.
 
 - `audience`: `me` means only the user uses the repository, so the reach is `self`. Any other value, or no value, means the reach is `others`.
 - `allow_risk_move`: a list of moves that the user can undo. Use it to decide whether a step has an undo.
 
-If `wStack.yaml` does not exist, the reach is `others`.
+If no `wStack.yaml` can be read, the reach is `others`.
 
-Use Bash for read-only commands only, for example `git log`, `git remote -v`, `gh pr view`, and `ls`. Never run the step. Never write a mode file. Write your judgment only with `risk-record.sh`.
+Use Bash for read-only commands only, and write each git command plain, with no `-C`. For example `git log`, `git remote -v`, `gh pr view`, and `ls`. Never run the step. Never write a mode file. Write your judgment only with `risk-record.sh`.
 
 ## Judge
 
