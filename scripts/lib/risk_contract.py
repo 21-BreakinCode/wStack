@@ -37,14 +37,14 @@ def level_for(undo: str, reach: str) -> int:
     return {"others": 2, "self": 1, "local": 0}[reach]
 
 
-def decision_for(source: str, level: int, quiet: bool) -> str:
+def decision_for(source: str, level: int, queue_on: bool) -> str:
     if source == "night":
         return "proceed"
     if source == "queue":
         return "hold"
     if source == "consent" or level == 3:
         return "stop"
-    return "hold" if quiet and level == 2 else "proceed"
+    return "hold" if queue_on and level == 2 else "proceed"
 
 
 def queue_on(cwd: str) -> bool:
@@ -215,9 +215,7 @@ def report_md(since: str | None, cwd: str | None = None) -> str:
 def _record(args: argparse.Namespace) -> str:
     source = args.source
     level = FIXED_LEVELS.get(source)
-    if level is None and source == "night" and args.undo is None and args.reach is None:
-        level = 1
-    elif level is None:
+    if level is None:
         level = level_for(args.undo or "yes", args.reach or "self") if source == "night" else level_for(args.undo, args.reach)
     decision = decision_for(source, level, queue_on(args.cwd) if source == "judge" else False)
     append({

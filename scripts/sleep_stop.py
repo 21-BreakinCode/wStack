@@ -81,15 +81,6 @@ def log_error(message: str) -> None:
         print(f"sleep_stop.py: cannot write {log_dir / 'errors.log'}: {error}", file=sys.stderr)
 
 
-def block_reason(task_id: str) -> str:
-    return (
-        f"wStack night is on for task {task_id}, and this reply ends with a question or an offer. "
-        'Do not wait for the user: decide by "night" in skills/start-task/references/decisions.md, '
-        "log the row in night-decisions.md, and go on. If the step needs the user's own yes, "
-        "append a stop item and set status to waiting-user first."
-    )
-
-
 def main() -> int:
     try:
         hook_input = json.load(sys.stdin)
@@ -110,7 +101,13 @@ def main() -> int:
         reason = f"{type(error).__name__}: {error}" + (f" stderr: {detail.strip().splitlines()[-1]}" if detail.strip() else "")
         log_error(f"sleep_stop.py: let the stop through: {reason}")
         return 0
-    print(json.dumps({"decision": "block", "reason": block_reason(task_id)}))
+    reason = (
+        f"wStack night is on for task {task_id}, and this reply ends with a question or an offer. "
+        'Do not wait for the user: decide by "night" in skills/start-task/references/decisions.md, '
+        "log the row in night-decisions.md, and go on. If the step needs the user's own yes, "
+        "append a stop item and set status to waiting-user first."
+    )
+    print(json.dumps({"decision": "block", "reason": reason}))
     return 0
 
 
