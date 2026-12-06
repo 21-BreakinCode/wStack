@@ -40,7 +40,7 @@ assert "reader reads the facts file and replies with Project facts" 'grep -qF ".
 assert "reviewer judges skipped cases and stale references" 'grep -qF "skipped cases" "$repo_root/agents/reviewer.md" && grep -qF "stale reference" "$repo_root/agents/reviewer.md"'
 assert "reviewer audit mode writes Mismatches in audit.md with the two picks" 'grep -qx "## Audit mode" "$repo_root/agents/reviewer.md" && grep -qF "under \`## Mismatches\` in \`audit.md\`" "$repo_root/agents/reviewer.md" && grep -qF -- "- Picks: fix code to design | update design to code" "$repo_root/agents/reviewer.md"'
 judge="$repo_root/agents/risk-judge.md"
-assert "risk-judge has the read-only tool list" 'grep -qx "tools: Read, Grep, Glob, Bash" "$judge"'
+assert "risk-judge has the read tools and Write for its command file" 'grep -qx "tools: Read, Grep, Glob, Bash, Write" "$judge" && grep -qF "Use the Write tool only for your command file" "$judge"'
 assert "risk-judge reads audience from wStack.yaml with the Read tool and never names personal-repos" 'grep -qF "/wStack.yaml\` with the Read tool" "$judge" && grep -qF "\`audience\`" "$judge" && ! grep -qF "personal-repos" "$judge"'
 assert "risk-judge text has no git -C and no worktree list, and takes the main worktree from the dispatch" '! grep -qF -- "git -C" "$judge" && ! grep -qF "worktree list" "$judge" && grep -qF "main worktree: <path>" "$judge"'
 assert "risk-judge records only through risk-record.sh --source judge --command-file" 'grep -qF "risk-record.sh" "$judge" && grep -qF -- "--source judge" "$judge" && grep -qF -- "--command-file" "$judge" && ! grep -qF -- "--command '"'"'" "$judge"'
