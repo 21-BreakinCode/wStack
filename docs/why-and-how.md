@@ -148,9 +148,9 @@ Bet: the model stops to ask when it can decide, a decision log is enough for the
 
 Problem: a fresh agent reads a large service with no map, or with an old map.
 
-How: each service has a contract file in the vault. It lists the abilities, interfaces, dependencies, consumers, gotchas, and risk paths, each with a code ref at a verified commit. The contract gate in Confirmation checks that the contract is fresh, and the `contract-reader` agent writes a brief for the task. The contract hook warns after a pull, merge, or switch that makes the contract stale.
+How: each service has a contract file in the vault. It lists the abilities, interfaces, dependencies, consumers, gotchas, and risk paths, each with a code ref at a verified commit. The contract gate in Confirmation checks that the contract is fresh, and the `contract-reader` agent writes a brief for the task. The contract hook warns after a pull, merge, or switch that makes the contract stale. On a rebuild, `contract-ref-shift.sh --write` moves each ref whose file did not change. With `--auto-same-lines`, it also moves a ref whose cited lines did not change. The agent moves no ref by hand. The script uses the grandparent of the repository folder as a workspace root, so it finds a clone at `<root>/<owner>/<repo>`.
 
-Files: `skills/align-contract/SKILL.md`, `agents/contract-reader.md`, `agents/contract-historian.md`, `scripts/contract-check.sh`, `scripts/contract-hook.sh`, `templates/contract.yaml`.
+Files: `skills/align-contract/SKILL.md`, `agents/contract-reader.md`, `agents/contract-historian.md`, `scripts/contract-check.sh`, `scripts/contract-hook.sh`, `scripts/contract-ref-shift.sh`, `templates/contract.yaml`.
 
 Bet: the model cannot learn a service fast from the code alone, and an unchecked map drifts from the code.
 

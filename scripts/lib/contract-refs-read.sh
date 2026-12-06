@@ -38,9 +38,12 @@ clone_for() {  # <owner/repo>: print the local clone path, or nothing
     remote_url="$(git -C "$mapped_repo_path" remote get-url origin 2>/dev/null)" || continue  # expected: a mapped path that is not a clone with an origin is no match
     case "$remote_url" in *[/:]"$slug" | *[/:]"$slug.git") echo "$mapped_repo_path"; return ;; esac
   done <<<"$mapping_rows"
-  [ -n "$workspace_root" ] || return 0  # expected: no workspace_root means no fallback clone path
-  local candidate
-  for candidate in "$workspace_root/$slug" "$workspace_root/${slug#*/}"; do  # <owner>/<repo> or <repo>
-    if [ -e "$candidate/.git" ]; then echo "$candidate"; return; fi  # a worktree has a .git file
+  local root candidate
+  # fallback_root: a caller may set a second workspace root, such as the grandparent of the repository folder.
+  for root in "$workspace_root" "${fallback_root:-}"; do
+    [ -n "$root" ] || continue
+    for candidate in "$root/$slug" "$root/${slug#*/}"; do  # <owner>/<repo> or <repo>
+      if [ -e "$candidate/.git" ]; then echo "$candidate"; return; fi  # a worktree has a .git file
+    done
   done
 }

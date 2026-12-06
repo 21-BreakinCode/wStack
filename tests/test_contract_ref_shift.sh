@@ -90,7 +90,33 @@ assert "cross-repo count line ($out)" '[ "$(printf "%s\n" "$out" | tail -1)" = "
 draft="$work_dir/task/contract.draft.yaml"
 mkdir -p "$(dirname "$draft")"; cp "$cross_contract" "$draft"
 run "$repo" "$draft" "$commit_a" "$commit_b"
-assert "a draft outside the org folder finds no clone" 'printf "%s\n" "$out" | grep_all -xF "unchecked: northwind/ledger@$ledger_old:keep.py:1: no local clone of northwind/ledger"'
+assert "a draft outside the org folder, with a repository folder outside any workspace root, finds no clone" 'printf "%s\n" "$out" | grep_all -xF "unchecked: northwind/ledger@$ledger_old:keep.py:1: no local clone of northwind/ledger"'
+# The repository folder sits at <root>/<owner>/<repo>, so its grandparent is the workspace root.
+svc_clone="$work_dir/ws/northwind/svc"
+git clone -q "$repo" "$svc_clone"
+run "$svc_clone" "$draft" "$commit_a" "$commit_b"
+assert "P1: without --mapping-from, a clone at <root>/<owner>/<repo> resolves through the grandparent root ($out)" '[ $rc = 0 ] && printf "%s\n" "$out" | grep_all -xF "shift: northwind/ledger@$ledger_old:keep.py:1 -> northwind/ledger@$ledger_head:keep.py:1"'
+run northwind/svc "$cross_contract" "$commit_a" "$commit_b"
+assert "P1: an owner/repo first argument resolves to its clone ($err)" '[ $rc = 0 ] && [ "$(printf "%s\n" "$out" | tail -1)" = "refs: 1 changed, 2 shifted, 2 unchanged, 2 unchecked" ]'
+run northwind/nowhere "$cross_contract" "$commit_a" "$commit_b"
+assert "P1: an owner/repo with no clone exits 2" '[ $rc = 2 ] && [[ "$err" == *"no local clone of northwind/nowhere"* ]]'
+written_draft="$work_dir/task/written.draft.yaml"; cp "$draft" "$written_draft"
+run "$svc_clone" "$written_draft" "$commit_a" "$commit_b" --write "$written_draft"
+assert "P1: --write changes the ref in the draft" '[ $rc = 0 ] && grep -qF "northwind/ledger@$ledger_head:keep.py:1" "$written_draft" && ! grep -qF "northwind/ledger@$ledger_old:keep.py:1" "$written_draft" && printf "%s\n" "$out" | grep_all -xF "wrote: 2 shifts to $written_draft"'
+patch_file="$work_dir/task/contract.patch.yaml"
+printf 'sections:\n  abilities:\n    items:\n      - text: One.\n        refs: ["northwind/ledger@%s:keep.py:1", "b.py:2"]\n' "$ledger_old" > "$patch_file"
+run "$svc_clone" "$cross_contract" "$commit_a" "$commit_b" --patch "$patch_file"
+assert "P1: --patch changes the ref in the patch file" '[ $rc = 0 ] && grep -qF "northwind/ledger@$ledger_head:keep.py:1" "$patch_file" && grep -qF "b.py:2" "$patch_file"'
+run "$svc_clone" "$draft" "$commit_a" "$commit_b" --write "$work_dir/none.yaml"
+assert "P1: --write with a missing file exits 2" '[ $rc = 2 ] && [[ "$err" == *"no file to write"* ]]'
+same_contract="$org_dir/Services/svc/same.contract.yaml"
+printf 'sections:\n  abilities:\n    items:\n      - text: One.\n        refs: ["northwind/ledger@%s:move.py:1", "northwind/ledger@%s:move.py:2", "a.py:2-3"]\n' \
+  "$ledger_old" "$ledger_old" > "$same_contract"
+run "$repo" "$same_contract" "$commit_a" "$commit_b"
+assert "P1: without --auto-same-lines a changed file is changed" 'printf "%s\n" "$out" | grep_all -xF "changed: northwind/ledger@$ledger_old:move.py:1" && printf "%s\n" "$out" | grep_all -xF "changed: a.py:2-3"'
+run "$repo" "$same_contract" "$commit_a" "$commit_b" --auto-same-lines
+assert "P1: --auto-same-lines accepts a shift with the same cited text ($out)" 'printf "%s\n" "$out" | grep_all -xF "shift: northwind/ledger@$ledger_old:move.py:1 -> northwind/ledger@$ledger_head:move.py:1" && ! printf "%s\n" "$out" | grep_all -F "a.py:2-3"'
+assert "P1: --auto-same-lines refuses a shift with changed cited text" 'printf "%s\n" "$out" | grep_all -xF "changed: northwind/ledger@$ledger_old:move.py:2"'
 run "$repo" "$draft" "$commit_a" "$commit_b" --mapping-from "$org_dir/Services/new-svc/new-svc.contract.yaml"
 assert "--mapping-from finds the clone for a draft" '[ $rc = 0 ] && [ "$(printf "%s\n" "$out" | tail -1)" = "refs: 1 changed, 2 shifted, 2 unchanged, 2 unchecked" ]'
 run "$repo" "$draft" "$commit_a" "$commit_b" --mapping-from
