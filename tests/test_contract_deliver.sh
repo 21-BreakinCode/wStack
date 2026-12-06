@@ -23,6 +23,8 @@ new_world() {  # sets REPO, CONTRACT, folder, task, archive, page; the task fold
   sed 's/^summary: .*/summary: New text./' "$CONTRACT" >"$task/contract.draft.yaml"
   printf -- '---\nid: "0001"\n---\n\n# 0001 Baseline\n' >"$task/decisions.draft/0001-baseline.md"
   printf -- '---\nid: "0002"\n---\n\n# 0002 Queue\n' >"$task/decisions.draft/0002-queue.md"
+  printf -- '---\ntask_id: %s\nrepo: acme-org/svc\n---\n\n## Vault docs\n\nNone\n\n## Deliver targets\n' "$task_id" >"$task/spec.md"
+  sed "s/{{task_id}}/$task_id/" "$repo_root/templates/review.md" >"$task/review.md"
 }
 run() {  # <script> <args>...
   set +e; out="$(bash "$@" 2>&1)"; rc=$?; set -e
@@ -188,6 +190,38 @@ assert "verify-draft writes four evidence files and exits 0 ($out)" '[ $rc = 0 ]
   [ -s "$evidence/check-contract-refs.txt" ] && [ -s "$evidence/check-undo-rehearsal.txt" ] &&
   has_line "PASS contract-check" && has_line "PASS contract-validate" && has_line "PASS contract-refs" && has_line "PASS undo-rehearsal" &&
   [ "$(grep -c "^unclaimed_count: 0$" "$evidence/check-contract-check.txt")" = 2 ]'
+
+evidence_of() { awk '$0 == "## Evidence" { inside = 1; next } /^## / { inside = 0 } inside && /^- / { print }' "$task/review.md"; }
+new_world; evidence="$work_dir/evidence $case_count"
+printf -- '- [check:c9] other check → other.txt → pass\n- [check:c1] contract-refs → check-contract-refs.txt → fail\n' >"$work_dir/old-lines"
+OLD_LINES="$(cat "$work_dir/old-lines")" awk '{ print } $0 == "## Evidence" { print ""; print ENVIRON["OLD_LINES"] }' "$task/review.md" >"$work_dir/review" && mv "$work_dir/review" "$task/review.md"
+printf -- '---\ntask_id: %s\nrepo: acme-org/svc\n---\n\n## Vault docs\n\n- PRD.md: archive\n- `docs/old.md`: archive\n- notes.md: keep\n\n## Deliver targets\n' "$task_id" >"$task/spec.md"
+echo '# PRD' >"$folder/PRD.md"; mkdir -p "$folder/docs"; echo '# old' >"$folder/docs/old.md"; echo n >"$folder/notes.md"
+printf '{"schema":1,"size":"normal","checks":[{"id":"c1","name":"contract draft checks","pass_rule":"exit 0","evidence":[],"passes":false}],"handoff":{}}\n' >"$task/state.json"
+run "$verify_draft" "$REPO" "$task" "$CONTRACT" "$task_id" "$evidence" --local-only-repos "acme-org/svc,acme-org/other"
+assert "P2: verify-draft writes the four evidence lines with the check id and the local only suffix ($(evidence_of))" '[ $rc = 0 ] && [ "$(evidence_of)" = "- [check:c9] other check → other.txt → pass
+- [check:c1] contract-check → check-contract-check.txt → pass → local only
+- [check:c1] contract-validate → check-contract-validate.txt → pass → local only
+- [check:c1] contract-refs → check-contract-refs.txt → pass → local only
+- [check:c1] undo-rehearsal → check-undo-rehearsal.txt → pass → local only" ]'
+assert "P2: verify-draft writes docs-archive.txt from the archive lines of ## Vault docs" '[ "$(cat "$task/docs-archive.txt")" = "PRD.md
+docs/old.md" ]'
+assert "P2: the undo rehearsal ran after docs-archive.txt was written" 'grep -q "^moved: .*/PRD.md" "$evidence/check-undo-rehearsal.txt"'
+run "$verify_draft" "$REPO" "$task" "$CONTRACT" "$task_id" "$evidence"
+assert "P2: a second run keeps one line per check, and a repository that is not local-only has no suffix" '[ $rc = 0 ] && [ "$(evidence_of | grep -c "contract-")" = 3 ] && [ "$(evidence_of | grep -c "check-")" = 4 ] && ! evidence_of | grep_all -F "local only"'
+cp "$task/docs-archive.txt" "$work_dir/archive-before"
+run "$deliver" write "$task" "$CONTRACT" "$task_id"
+assert "P2: a Deliver run leaves an existing docs-archive.txt with the same content ($out)" '[ $rc = 0 ] && cmp -s "$task/docs-archive.txt" "$work_dir/archive-before" && [ -f "$archive/PRD.md" ]'
+rm "$task/state.json"
+run "$verify_draft" "$REPO" "$task" "$CONTRACT" "$task_id" "$evidence" --check-id c7
+assert "P2: --check-id sets the tag" 'evidence_of | grep_all -xF -- "- [check:c7] contract-validate → check-contract-validate.txt → pass"'
+new_world; evidence="$work_dir/evidence $case_count"
+printf '{"schema":1,"size":"normal","checks":[{"id":"c1","name":"claim review","pass_rule":"x","evidence":[],"passes":false}],"handoff":{}}\n' >"$task/state.json"
+run "$verify_draft" "$REPO" "$task" "$CONTRACT" "$task_id" "$evidence"
+assert "P2: a state.json with no contract draft checks exits 2 and names the fix" '[ $rc = 2 ] && [[ "$out" == *"--check-id"* ]]'
+new_world; evidence="$work_dir/evidence $case_count"; rm "$task/review.md"
+run "$verify_draft" "$REPO" "$task" "$CONTRACT" "$task_id" "$evidence"
+assert "P2: a task with no review.md exits 2" '[ $rc = 2 ] && [[ "$out" == *"no review.md"* ]]'
 
 new_world; evidence="$work_dir/evidence $case_count"
 yq -i '.sections.abilities.items = [{"text": "Claim.", "refs": ["cmd/gone.go:1"]}]' "$task/contract.draft.yaml"

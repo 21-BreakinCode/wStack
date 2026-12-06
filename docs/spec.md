@@ -166,7 +166,7 @@ wstack/
 │   ├── contract-diagram.sh        stamps, installs, lists stale, and restores deep dives
 │   ├── contract-open.sh           finds a contract, renders stale views, opens the page or the note
 │   ├── contract-deliver.sh        write, undo, and rehearse the Deliver step of a contract task
-│   ├── contract-verify-draft.sh   runs the four scripted checks on contract.draft.yaml
+│   ├── contract-verify-draft.sh   writes docs-archive.txt, runs the scripted checks on contract.draft.yaml, writes their evidence lines
 │   ├── find-test-skips.sh         prints the skip lines of a saved test output
 │   ├── find-stale-refs.sh         lists the files that still name an old path or name after a rename
 │   ├── facts-add.sh               adds one confirmed or rejected fact to the facts file, under the contract lock
