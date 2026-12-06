@@ -100,8 +100,9 @@ def validate(document, file_path):
     rule = root["$defs"]["job"] if os.path.basename(file_path) == "job.json" else root
     errors = schema_errors(document, rule, root, "$")
     if errors:
+        rewrite_command = "job" if os.path.basename(file_path) == "job.json" else "init"
         raise Refused("%s does not match %s:\n  %s\nFix: only task-state.py writes this file. Undo the hand edit, "
-                      "or run task-state.py init again." % (file_path, SCHEMA_PATH, "\n  ".join(errors)))
+                      "or run task-state.py %s again." % (file_path, SCHEMA_PATH, "\n  ".join(errors), rewrite_command))
 
 
 def read_checked(file_path):

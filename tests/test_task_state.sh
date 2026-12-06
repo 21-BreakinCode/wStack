@@ -148,6 +148,7 @@ assert "job: --done and --blocker replace the lists of the task" '[ "$rc" = 0 ] 
 jq '.agents = "builder"' "$job" >"$job_dir/bad.json"; mv "$job_dir/bad.json" "$job"
 run check "$job"
 assert "job: check names a broken job.json field" '[ "$rc" = 1 ] && [[ "$err" == *'"'"'$.agents'"'"'* ]]'
+assert "job: the fix hint for a broken job.json names the job command" '[[ "$err" == *"run task-state.py job again"* ]]'
 
 # check and the schema refusals: a hand edit fails out loud, and no command writes over it
 cp "$state" "$work_dir/good.json"
