@@ -144,7 +144,7 @@ assert "queue: a heredoc body that runs a command: unreadable command" '[ "$(jq 
 assert "queue: a failed queue check queues the step" '[ "$(PATH="$work_dir/failing-python:$PATH" decide "gh pr list")" = deny ]'
 check pass $'git commit -F - <<\'EOF\'\nfix: x\n\nDon\'t run git push yet.\nEOF'
 check pass $'git commit -m "$(cat <<\'EOF\'\nfix: x\n\nDon\'t run git push yet.\nEOF\n)"'
-# Ruling RF2e: a heredoc body is data only for cat, tee, git, or gh, outside a substitution that a shell runs.
+# Ruling RF2e: a heredoc body is data only for cat, tee, git, gh, or an interpreter that runs a script file, outside a substitution that a shell runs.
 check_queued "a git push" $'bash <<\'EOF\'\ngit push origin wstack/x\nEOF'
 check_queued "an HTTP write" $'bash -s <<EOF\ncurl -d @body.json https://api.example.com/x\nEOF'
 check_queued "a git push" $'eval "$(cat <<\'EOF\'\ngit push origin wstack/x\nEOF\n)"'
@@ -169,6 +169,13 @@ check pass $'cat <<\'EOF\' >> f\ngit push origin wstack/x\nEOF'
 check pass $'cat > f <<\'EOF\'\nRun git push later.\nEOF'
 check pass $'tee notes.md <<\'EOF\'\ngit push origin wstack/x\nEOF'
 check pass 'curl -X POST localhost:3000/x -o out.json'
+# A heredoc body is the stdin of the script file that an interpreter runs, so it is data (studio report, CR-2948).
+check pass $'node ~/am/scripts/am.mjs render --no-open - <<\'AM_EOF\'\n```bash\ncurl -s https://api.example.com/graphql -d \'{"q":1}\'\n```\nAM_EOF'
+check pass $'python3 tools/render.py <<\'EOF\'\ngit push origin wstack/x\nEOF'
+check_queued "a git push" $'node - <<\'EOF\'\ngit push origin wstack/x\nEOF'
+check_queued "a git push" $'node -e x <<\'EOF\'\ngit push origin wstack/x\nEOF'
+check_queued "an HTTP write" $'node am.mjs render - <<\'EOF\' | bash\ncurl -X POST -d @f https://api.example.com/x\nEOF'
+check_queued "an HTTP write" 'curl -X POST -d @f https://api.example.com/x'
 # Ruling RF2c: under /bin/bash, the queue check decides a long command well inside the 10 s hook timeout.
 long_text="$(for n in $(seq 1 700); do printf 'word%04d ' "$n"; done)"
 long_curl="curl -X POST https://api.example.com/x -H 'Content-Type: application/json' -d '{\"text\": \"$long_text\"}'"

@@ -16,6 +16,8 @@ QUOTED_TOKEN = re.compile(r"""([^\\"']*)(\\.|"(?:[^"\\]|\\.)*"|'[^']*')""", re.D
 ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 WORD_START = " \t\n;&|(<>"
 DROP_OWNERS = {"cat", "tee", "git", "gh"}  # their heredoc body is data, as in git commit -F - <<'EOF'
+INTERPRETERS = {"node", "python", "python3", "ruby", "perl"}  # with a script file, their heredoc body is the script's stdin
+SCRIPT_FILE = re.compile(r"[^\s-][^\s]*\.(js|mjs|cjs|py|rb|pl)")
 RUNNERS = {"eval", "source", ".", "bash", "sh", "zsh", "dash", "ksh", "ssh"}  # they run text as commands
 REDIRECTS = {">&", "<&", "&>", "&>>", ">|", "<>"}
 HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^'\n]*)'|\"([^\"\n]*)\"|\\?([^\s;&|()<>'\"]+))")
@@ -137,7 +139,9 @@ class _Scan:
 
     def heredoc(self, match: re.Match) -> None:
         owner = _words("".join(self.out[self.command_start:]))
-        data = bool(owner) and _basename(owner[0]) in DROP_OWNERS and not any(self.parens)
+        runs_script_file = (len(owner) > 1 and _basename(owner[0]) in INTERPRETERS
+                            and SCRIPT_FILE.fullmatch(owner[1]) is not None)  # node am.mjs render - <<'EOF'
+        data = bool(owner) and (_basename(owner[0]) in DROP_OWNERS or runs_script_file) and not any(self.parens)
         delimiter = next(group for group in match.group(2, 3, 4) if group is not None)
         quoted = match.group(4) is None or "\\" in match.group(0)
         self.pending.append((delimiter, match.group(1) == "-", quoted, data))
