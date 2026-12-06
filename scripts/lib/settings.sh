@@ -221,7 +221,12 @@ allow_risk_entries() {
   file="$(settings_file "${1:-$PWD}")" || return 0  # handled: no file means no entries
   awk '
     BEGIN { split("push-main force-push merge branch-delete repo-delete r2-delete deploy", names, " "); for (i in names) valid_move[names[i]] = 1 }
-    function value(text) { sub(/^[^:]*:[ \t]*/, "", text); sub(/[ \t]+#.*$/, "", text); sub(/[ \t]+$/, "", text); if (text ~ /^".*"$/) text = substr(text, 2, length(text) - 2); return text }
+    function value(text, drop_comment,   quote, close_at) {  # a quoted value ends at its closing quote
+      sub(/^[^:]*:[ \t]*/, "", text); quote = substr(text, 1, 1)
+      if (quote == "\"" || quote == "'"'"'") { close_at = index(substr(text, 2), quote); if (close_at > 0) return substr(text, 2, close_at - 1) }
+      if (drop_comment) sub(/[ \t]+#.*$/, "", text)
+      sub(/[ \t]+$/, "", text); return text
+    }
     function flush(   why) {
       if (!in_entry) return
       if (move == "") why = "needs move:"
@@ -235,7 +240,7 @@ allow_risk_entries() {
     in_block && /^[^ \t#]/ { flush(); in_block = 0 }
     !in_block { next }
     /^[ \t]*-[ \t]/ { flush(); in_entry = 1; entry_number++; sub(/^[ \t]*-[ \t]+/, "") }
-    in_entry && /^[ \t]*move:/ { move = value($0) }
+    in_entry && /^[ \t]*move:/ { move = value($0, 1) }
     in_entry && /^[ \t]*undo:/ { undo = value($0) }
     in_entry && /^[ \t]*match:/ { match_text = value($0) }
     END { flush() }' "$file"

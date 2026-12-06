@@ -108,6 +108,17 @@ assert "allow list: two names in one move are rejected with the entry number" '[
 assert "allow list: an inline comment after move: is dropped" '[ "$(lib allow_risk_moves "$repo" 2>/dev/null)" = "$(printf "deploy\targocd app sync")" ]'  # expected: the warning has its own check
 undo_err="$(lib allow_risk_move_undo deploy "$repo" 2>&1 >/dev/null)"
 assert "allow list: the undo reader still warns on an invalid entry and prints the undo" '[ "$undo_err" = "$whole_name_err" ] && [ "$(lib allow_risk_move_undo deploy "$repo" 2>/dev/null)" = "argocd app rollback <app>" ]'  # expected: the warning is checked on the line above
+cat >"$repo/wStack.yaml" <<'YAML'
+allow_risk_move:
+  - move: "deploy"
+    match: "a #b"
+    undo: rollback #123
+  - move: merge  # comment
+    match: x#y
+    undo: "git revert" # note
+YAML
+assert "allow list: a quoted move reads, and # stays inside quoted and unquoted match" '[ "$(lib allow_risk_moves "$repo")" = "$(printf "deploy\ta #b\nmerge\tx#y")" ]'
+assert "allow list: undo keeps # in an unquoted value, a quoted undo ends at its quote" '[ "$(lib allow_risk_move_undo deploy "$repo")" = "rollback #123" ] && [ "$(lib allow_risk_move_undo merge "$repo")" = "git revert" ]'
 assert "allow list: no file, no entries" '[ -z "$(lib allow_risk_moves "$work_dir")" ]'
 
 # settings_set takes audience and night only
