@@ -162,7 +162,7 @@ status_out="$(cd "$repo" && bash "$repo_root/scripts/wstack-mode.sh" status)"
 assert "status: a device line gets the unused note and no row" 'grep -qx "note: device in wStack.yaml is unused since 0.26.3: delete that line" <<<"$status_out" && ! grep -q "^device:" <<<"$status_out"'
 no_repo="$work_dir/plain"; mkdir -p "$no_repo"
 status_out="$(cd "$no_repo" && bash "$repo_root/scripts/wstack-mode.sh" status)"
-assert "status: no file" 'grep -qx "settings: none" <<<"$status_out" && grep -qx "dev_mode: not set" <<<"$status_out" && ! grep -q "device" <<<"$status_out"'
+assert "status: no file" 'grep -qx "settings: none" <<<"$status_out" && grep -qx "mode: day (no wStack.yaml)" <<<"$status_out" && grep -qx "audience: team" <<<"$status_out" && ! grep -q "device" <<<"$status_out"'
 
 # status names the open task of the session: its session id in any folder, else the worktree that wStack made for it.
 vault="$work_dir/vault"
@@ -200,7 +200,7 @@ assert "status task: no vault prints none" '[ "$no_vault_line" = "task: none" ]'
 write_spec "$vault/Tasks/2026-12-03-epsilon/work" 2026-12-03-epsilon executing code "" half-launched "$alpha_session-x"
 assert "status task: a task_branch with an empty workspace_cwd claims no folder" '[ "$(task_line "$no_repo" "$other_session")" = "task: none" ]'
 
-# status prints guard and enforce: enforce is on only for an open task with away or sleep on and the guard on.
+# status prints guard and enforce: enforce is on only for an open task at night and the guard on.
 mode_status() {  # <folder> <session id>: all of status, with the test vault
   (cd "$1" && WSTACK_VAULT_PATH="$vault" WSTACK_TASKS_DIR=Tasks CLAUDE_CODE_SESSION_ID="$2" bash "$repo_root/scripts/wstack-mode.sh" status)
 }
@@ -213,14 +213,14 @@ rm -f "$HOME/.wstack/errors.log"
 mkdir -p "$HOME/.wstack"; printf 'a\nb\n' > "$HOME/.wstack/errors.log"
 assert "status errors: counts the lines of the error log" 'grep -qx "errors: 2" <<<"$(mode_status "$worktree" "$beta_session")"'
 rm -f "$HOME/.wstack/errors.log"
-assert "status enforce: off without away or sleep" '[ "$(enforce_line "$worktree" "$beta_session")" = "enforce: off" ]'
+assert "status enforce: off by day" '[ "$(enforce_line "$worktree" "$beta_session")" = "enforce: off" ]'
 assert "status task: stays the last line" '[[ "$(mode_status "$worktree" "$beta_session" | tail -1)" == "task: "* ]]'
-mkdir -p "$HOME/.wstack"; touch "$HOME/.wstack/away"
-assert "status enforce: on with the away flag and a task" '[ "$(enforce_line "$worktree" "$beta_session")" = "enforce: on" ]'
+printf 'flip: night %s\n' "$(( $(date +%s) + 3600 ))" >"$repo/wStack.yaml"
+assert "status enforce: on at night with a task" '[ "$(enforce_line "$worktree" "$beta_session")" = "enforce: on" ]'
 assert "status enforce: off with no task" '[ "$(enforce_line "$worktree-2" "$other_session")" = "enforce: off" ]'
 touch "$HOME/.wstack/guard-off"
 assert "status enforce: off with the kill switch" '[ "$(enforce_line "$worktree" "$beta_session")" = "enforce: off" ] && grep -qx "guard: off" <<<"$(mode_status "$worktree" "$beta_session")"'
-rm -f "$HOME/.wstack/away" "$HOME/.wstack/guard-off"
+rm -f "$HOME/.wstack/guard-off"
 assert "status task: an empty field prints nothing on stderr" '[ -z "$(cd "$no_repo" && WSTACK_VAULT_PATH="$vault" WSTACK_TASKS_DIR=Tasks bash "$repo_root/scripts/wstack-mode.sh" status 2>&1 >/dev/null)" ]'
 zeta_session=66666666-6666-4666-8666-666666666666
 write_spec "$vault/Workflow/Tasks/2026-12-03-zeta/work" 2026-12-03-zeta executing thinking "$no_repo" "" "$zeta_session"
@@ -238,7 +238,7 @@ guard_decision() {  # <cwd> <tool> <command> [<file_path>]
   if [ -z "$output" ]; then echo pass; else jq -r '.hookSpecificOutput.permissionDecision' <<<"$output"; fi
 }
 assert "guard: quiet project holds a push" '[ "$(guard_decision "$repo" Bash "git push origin feature")" = deny ]'
-assert "guard: the held push is in the list" '[ "$(cd "$repo" && bash "$repo_root/scripts/wstack-mode.sh" status | sed -n "s/^held: //p")" = 1 ]'
+assert "guard: the held push is in the queue count" '[ "$(cd "$repo" && bash "$repo_root/scripts/wstack-mode.sh" status | sed -n "s/^queue: //p")" = 1 ]'
 plain_repo="$work_dir/plain repo"; git init -q -b main "$plain_repo"
 assert "guard: a project without the file is not held" '[ "$(guard_decision "$plain_repo" Bash "git push origin main")" = ask ]'
 assert "guard: Write of wStack.yaml asks" '[ "$(guard_decision "$no_repo" Write "" "$repo/wStack.yaml")" = ask ]'
@@ -253,7 +253,7 @@ record_judge() { bash "$repo_root/scripts/risk-record.sh" --source judge --cwd "
   --category "a pull request" --undo yes --reach others --undo-steps "gh pr close" --reason test; }
 assert "judge: level 2 in a quiet project holds" '[ "$(record_judge)" = "hold level 2" ]'
 assert "judge: lookup in a quiet project holds" '[ "$(bash "$repo_root/scripts/risk-record.sh" lookup --cwd "$repo" --command "gh pr create")" = hold ]'
-printf 'decision: sleep\n' >"$repo/wStack.yaml"
+printf 'flip: night %s\n' "$(( $(date +%s) + 3600 ))" >"$repo/wStack.yaml"
 assert "guard: sleep denies a Write of the file" '[ "$(guard_decision "$repo" Write "" "$repo/wStack.yaml")" = deny ]'
 
 # wstack-mode.sh init writes the file once, and the guard lets it run.

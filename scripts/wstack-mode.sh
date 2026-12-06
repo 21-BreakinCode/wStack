@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Usage: wstack-mode.sh away on|off | quiet on|off | status | init | set <key> <value> | report [--since <ISO time>] | personal add <repo path>
-# Sets the mode flags under ~/.wstack, prints the risk contract, and keeps the personal repository list.
-# status also prints the wStack.yaml settings of the current project: dev_mode and decision. A device line, unused since 0.26.3, gets a note.
-# It also prints "guard: on|off" (the kill switch) and "enforce: on|off" (away or sleep with an open task and the guard on).
-# Its last line is the open task of this session, "task: <task_id>" or "task: none". The vault is WSTACK_VAULT_PATH,
-# else CLAUDE_PLUGIN_OPTION_VAULT_PATH; the session id is CLAUDE_CODE_SESSION_ID.
+# Usage: wstack-mode.sh status | init | night | day | auto | set audience|night <value>
+#        | allow add <move> <undo> <why> [<match>] | allow remove <move> | report [--since <ISO time>] [--cwd <dir>]
+# night, day, and auto flip the mode of this repository until its next window edge (auto removes the flip).
+# status prints: mode, audience, queue (holds since the last night began), allow, guard (the kill switch), errors, settings,
+# an error line per old key, a note per old file, enforce (night with an open task and the guard on), and last "task: <task_id>|none".
+# The vault is WSTACK_VAULT_PATH, else CLAUDE_PLUGIN_OPTION_VAULT_PATH; the session id is CLAUDE_CODE_SESSION_ID.
 # Exit 0 done, 1 error, 2 bad call.
 set -euo pipefail
 
@@ -15,45 +15,60 @@ source "$script_dir/lib/frontmatter.sh"
 source "$script_dir/lib/task-dir.sh"
 contract_py="$script_dir/lib/risk_contract.py"
 wstack_dir="$HOME/.wstack"
+risk_moves="push-main force-push merge branch-delete repo-delete r2-delete deploy"
 
 usage() {
-  echo "usage: wstack-mode.sh away on|off | quiet on|off | status | init | set <key> <value> | report [--since <ISO time>] | personal add <repo path>" >&2
+  echo "usage: wstack-mode.sh status | init | night | day | auto | set audience|night <value> | allow add <move> <undo> <why> [<match>] | allow remove <move> | report [--since <ISO time>] [--cwd <dir>]" >&2
   exit 2
 }
 on_or_off() { if "$1"; then echo on; else echo off; fi; }
+mode_line() {  # "mode: night (window 22:00-08:00)"
+  local mode_name mode_rest
+  read -r mode_name mode_rest <<<"$(mode_with_source "$PWD")"
+  echo "mode: $mode_name ($mode_rest)"
+}
+need_settings_file() { settings_file "$PWD" || { echo "wstack-mode.sh: no wStack.yaml here: run wstack-mode.sh init first" >&2; exit 1; }; }
 
 case "${1:-}" in
   away|quiet)
-    [ $# -eq 2 ] || usage
-    case "$2" in
-      on) mkdir -p "$wstack_dir"; touch "$wstack_dir/$1" ;;
-      off) rm -f "$wstack_dir/$1" ;;
-      *) usage ;;
-    esac
-    echo "$1: $2"
-    if [ "$1:$2" = quiet:off ] && quiet_on; then
-      read -r value value_source <<<"$(project_setting_with_source dev_mode "$PWD")"
-      echo "quiet is still on: dev_mode $value ($value_source) in wStack.yaml. Run wstack-mode.sh set dev_mode to_remote for this project, or /wstack-set dev_mode to_remote."
-    fi ;;
+    echo "wstack-mode: $1 is gone since 0.27.0: use night|day|auto" >&2
+    exit 2 ;;
+  personal)
+    echo "wstack-mode: personal is gone since 0.27.0: add audience: me to wStack.yaml of that repository" >&2
+    exit 2 ;;
+  night|day|auto)
+    [ $# -eq 1 ] || usage
+    settings_path="$(need_settings_file)"
+    settings_flip "$settings_path" "$1" >/dev/null
+    mode_line ;;
   status)
     [ $# -eq 1 ] || usage
-    settings_cache_init "$PWD"  # status reads wStack.yaml seven times, with one lookup
-    echo "away: $(on_or_off away_on)"
-    echo "quiet: $(on_or_off quiet_on)"
-    held_count="$(python3 "$contract_py" held-count)"
-    echo "held: $held_count"
+    settings_cache_init "$PWD"  # status reads wStack.yaml many times, with one lookup
+    mode_line
+    echo "audience: $(settings_audience "$PWD")"
+    if settings_path="$(settings_file "$PWD")"; then
+      echo "queue: $(python3 "$contract_py" queue-count --cwd "$PWD" --since "$(settings_last_night_start_epoch "$PWD")")"
+    else
+      settings_path="none"; echo "queue: 0"
+    fi
+    allow_names="$(allow_risk_moves "$PWD" | cut -f1 | paste -sd, - | sed 's/,/, /g')"
+    echo "allow: ${allow_names:-none}"
     if guard_off; then echo "guard: off"; else echo "guard: on"; fi
     error_count=0  # the lines of the error log that fail-open hooks write (lib/error_log.sh)
     [ ! -f "$wstack_dir/errors.log" ] || error_count="$(wc -l < "$wstack_dir/errors.log" | tr -d ' ')"
     echo "errors: $error_count"
-    settings_path="$(settings_file "$PWD")" || settings_path="none"
     echo "settings: $settings_path"
+    settings_gone_keys "$PWD" | sed 's/^/error: /'
     if [ "$settings_path" != none ] && [ -n "$(settings_raw_value "$settings_path" device)" ]; then
       echo "note: device in wStack.yaml is unused since 0.26.3: delete that line"
     fi
-    for key in dev_mode decision; do
-      read -r value value_source <<<"$(project_setting_with_source "$key" "$PWD")" || true  # expected: an unset key reads an empty line, and the next line prints "not set"
-      if [ -n "${value:-}" ]; then echo "$key: $value ($value_source)"; else echo "$key: not set"; fi
+    if [ -e "$wstack_dir/personal-repos.txt" ]; then
+      while IFS= read -r personal_path || [ -n "$personal_path" ]; do
+        [ -z "$personal_path" ] || echo "note: personal-repos.txt is gone since 0.27.0: add audience: me to wStack.yaml of $personal_path"
+      done <"$wstack_dir/personal-repos.txt"
+    fi
+    for old_flag in away quiet; do
+      [ ! -e "$wstack_dir/$old_flag" ] || echo "note: the $old_flag file in ~/.wstack is gone since 0.27.0: delete it"
     done
     # The open task of this session: its id in session_ids, in any folder, else the worktree that wStack made for a task_branch.
     vault="${WSTACK_VAULT_PATH:-${CLAUDE_PLUGIN_OPTION_VAULT_PATH:-}}"
@@ -71,15 +86,55 @@ case "${1:-}" in
       done < <(bash "$script_dir/list-open-tasks.sh" --vault "$vault" --tasks-dir "$tasks_dir")
     fi
     session_task="${session_task:-${worktree_task:-none}}"
-    # enforce: the sleep hooks act. The kill switch turns them off too, so the band never claims more than the guard does.
-    if away_on && [ "$session_task" != none ] && ! guard_off; then echo "enforce: on"; else echo "enforce: off"; fi
+    # enforce: the night hooks act. The kill switch turns them off too, so the band never claims more than the guard does.
+    if night_on && [ "$session_task" != none ] && ! guard_off; then echo "enforce: on"; else echo "enforce: off"; fi
     echo "task: $session_task" ;;
   set)
     [ $# -eq 3 ] || usage
-    settings_path="$(settings_file "$PWD")" || { echo "wstack-mode.sh: no wStack.yaml here: run /wstack:align-contract first" >&2; exit 1; }
+    settings_path="$(need_settings_file)"
     settings_set "$settings_path" "$2" "$3" || exit 2
-    read -r value value_source <<<"$(project_setting_with_source "$2" "$PWD")"
-    echo "$2: $value ($value_source)" ;;
+    echo "$2: $3" ;;
+  allow)
+    case "${2:-}:$#" in
+      add:5|add:6)
+        move="$3" undo="$4" why="$5" match_text="${6:-}"
+        case " $risk_moves " in *" $move "*) ;; *) echo "wstack-mode.sh: unknown move $move: use one of $risk_moves" >&2; exit 2 ;; esac
+        [ -n "$undo" ] && [ -n "$why" ] || usage
+        case "$undo$why$match_text" in *\"*) echo "wstack-mode.sh: undo, why, and match cannot hold a double quote" >&2; exit 2 ;; esac
+        settings_path="$(need_settings_file)"
+        if allow_risk_moves "$PWD" | cut -f1 | grep -qx "$move"; then
+          echo "wstack-mode.sh: $move is already allowed: run allow remove $move first" >&2; exit 1
+        fi
+        entry="  - move: $move"
+        [ -z "$match_text" ] || entry="$entry"$'\n'"    match: \"$match_text\""
+        entry="$entry"$'\n'"    undo: \"$undo\""$'\n'"    why: \"$why\""
+        temp_file="$(mktemp "$settings_path.XXXXXX")"
+        if grep -q '^allow_risk_move:' "$settings_path"; then
+          ENTRY="$entry" awk '
+            function put() { if (in_block && !put_done) { print ENVIRON["ENTRY"]; put_done = 1 } }
+            /^allow_risk_move:/ { in_block = 1; print; next }
+            in_block && /^[^ \t#]/ { put(); in_block = 0 }
+            { print }
+            END { put() }' "$settings_path" >"$temp_file"
+        else
+          { cat "$settings_path"; printf 'allow_risk_move:\n%s\n' "$entry"; } >"$temp_file"
+        fi
+        mv "$temp_file" "$settings_path"
+        echo "allow: $move added" ;;
+      remove:3)
+        settings_path="$(need_settings_file)"
+        allow_risk_moves "$PWD" | cut -f1 | grep -qx "$3" || { echo "wstack-mode.sh: $3 is not allowed here" >&2; exit 1; }
+        temp_file="$(mktemp "$settings_path.XXXXXX")"
+        awk -v move="$3" '
+          function entry_move(text) { sub(/^[ \t]*-?[ \t]*move:[ \t]*/, "", text); sub(/[ \t]+#.*$/, "", text); gsub(/["'"'"']/, "", text); sub(/[ \t]+$/, "", text); return text }
+          /^allow_risk_move:/ { in_block = 1; print; next }
+          in_block && /^[^ \t#]/ { in_block = 0; skipping = 0 }
+          in_block && /^[ \t]*-[ \t]/ { skipping = ($0 ~ /^[ \t]*-[ \t]+move:/ && entry_move($0) == move) }
+          !skipping { print }' "$settings_path" >"$temp_file"
+        mv "$temp_file" "$settings_path"
+        echo "allow: $3 removed" ;;
+      *) usage ;;
+    esac ;;
   init)
     [ $# -eq 1 ] || usage
     settings_path="$(settings_init "$PWD")" || { echo "wstack-mode.sh: $PWD is not in a git repository" >&2; exit 1; }
@@ -87,13 +142,5 @@ case "${1:-}" in
   report)
     shift
     exec python3 "$contract_py" report "$@" ;;
-  personal)
-    [ $# -eq 3 ] && [ "$2" = add ] || usage
-    [ -d "$3" ] || { echo "wstack-mode.sh: no folder $3" >&2; exit 1; }
-    repo_path="$(cd "$3" && pwd)"
-    personal_list="$wstack_dir/personal-repos.txt"
-    mkdir -p "$wstack_dir"
-    grep -qxF "$repo_path" "$personal_list" 2>/dev/null || echo "$repo_path" >>"$personal_list"  # expected: no list yet or no match, so add the line
-    echo "personal: $repo_path" ;;
   *) usage ;;
 esac
