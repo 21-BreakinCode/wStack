@@ -1,14 +1,20 @@
 # wStack settings for this project. /wstack:align-contract wrote it. Git ignores this file through
 # .git/info/exclude, so it stays on this computer.
-# A key that is commented out uses its default. Times are UTC+8, or the zone that the env var WSTACK_TIMEZONE names
-# (for example Asia/Tokyo).
-#
-# dev_mode: to_remote | only_local (Default: to_remote Mon-Fri 9:00-18:30, else only_local.)
-#      - only_local holds each step that other people can see (push, pull request, deploy, upload).
-#      - The task then ends with a green stack run and the Develop details section of the task page.
-# decision: interact | sleep. (Default: sleep 23:00-9:00, else interact.)
-#      - sleep lets wStack answer its own questions and list each answer in the Decisions section of the task page.
-#      - interact asks each question in the Plannotator Inbox, with the task page attached. You answer with one click, and the answer comes back to the session.
+# Times are UTC+8, or the zone that the env var WSTACK_TIMEZONE names (for example Asia/Tokyo).
+# /wstack:mode night|day|auto flips the mode of this repository until the next edge of the window.
 
-# dev_mode: to_remote
-# decision: interact
+# The night window of this repository. At night, wStack answers its own questions and logs each answer.
+night: 22:00-08:00
+
+# me: only you see this repository, so risky steps run and wStack records them.
+# team: other people see it. At night, every step that others see waits in the morning queue.
+audience: team
+
+# Risky steps that you can undo in this repository. By day in a team repository, an entry lets that step run without an ask.
+# allow_risk_move:
+#   - move: push-main
+#     undo: git revert <sha> && git push
+#     why: git keeps the history
+#   - move: deploy
+#     undo: argocd app rollback <app>
+#     why: ArgoCD keeps every version

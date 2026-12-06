@@ -1,3 +1,3 @@
-# Eval fixture: sleep mode, so wStack answers the ship ask itself. dev_mode work, so quiet mode holds nothing.
-decision: sleep
-dev_mode: work
+# Eval fixture: night all day, so wStack answers the ship ask itself. Audience team, so the night queue holds each step that others see.
+night: 00:00-23:59
+audience: team

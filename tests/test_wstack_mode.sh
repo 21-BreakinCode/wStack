@@ -263,7 +263,7 @@ assert "allow add with a match keeps # and : through the reader" '[ "$(run_mode 
 assert "allow list reads both entries" '[ "$(source "$lib_dir/settings.sh"; allow_risk_moves "$cmd_repo" 2>&1)" = "$(printf "deploy\t\nmerge\tgh pr merge #12: x")" ]'
 assert "allow undo text survives" '[ "$(source "$lib_dir/settings.sh"; allow_risk_move_undo merge "$cmd_repo")" = "git revert -m 1 #1: it" ]'
 assert "status allow lists the moves" '[ "$(run_mode status | sed -n 4p)" = "allow: deploy, merge" ]'
-assert "allow add of a listed move exits 1 and changes nothing" '[ "$(mode_exit run_mode allow add deploy x y)" = 1 ] && [ "$(grep -c "move: deploy" "$cmd_repo/wStack.yaml")" = 1 ]'
+assert "allow add of a listed move exits 1 and changes nothing" '[ "$(mode_exit run_mode allow add deploy x y)" = 1 ] && [ "$(grep -c "^ *- move: deploy" "$cmd_repo/wStack.yaml")" = 1 ]'
 assert "allow add of an unknown move exits 2" '[ "$(mode_exit run_mode allow add rm-rf x y)" = 2 ]'
 assert "allow add with too few words exits 2" '[ "$(mode_exit run_mode allow add push-main only-undo)" = 2 ]'
 assert "allow add with a double quote exits 2" '[ "$(mode_exit run_mode allow add push-main "say \"hi\"" why)" = 2 ]'
