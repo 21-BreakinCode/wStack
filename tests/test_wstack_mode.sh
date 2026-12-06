@@ -214,7 +214,18 @@ assert "queue-count leaves out the other repository" '[ "$(count_in "$other_repo
 assert "queue-count from epoch 0 counts every hold in the repository" '[ "$(count_in "$queue_repo" 0)" = 3 ]'
 assert "queue-count outside a repository counts that folder" '[ "$(count_in "$work_dir/not-a-repo" 0)" = 0 ]'
 assert "queue-count needs --since" '[ "$(exit_code_of python3 "$risk_py" queue-count --cwd "$queue_repo")" = 2 ]'
-assert "held-count still counts every hold and stop" '[ "$(python3 "$risk_py" held-count)" -ge 4 ]'
+assert "held-count is gone" '[ "$(exit_code_of python3 "$risk_py" held-count)" = 2 ]'
+# The queue of a repository counts the holds of its linked worktrees too, from the main worktree and from each worktree.
+git -C "$queue_repo" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m init
+linked_worktree="$work_dir/linked-worktree"; git -C "$queue_repo" worktree add -q -b linked "$linked_worktree"
+record_in queue "$linked_worktree" "git push from a task worktree" >/dev/null || true
+assert "queue-count counts a linked worktree from the main worktree" '[ "$(count_in "$queue_repo" "$since_epoch")" = 2 ]'
+assert "queue-count counts the main worktree from a linked worktree" '[ "$(count_in "$linked_worktree" "$since_epoch")" = 2 ]'
+# A Ship handles the queue of its task folder: holds up to the done file's time drop out, later holds count.
+sleep 1; touch "$work_dir/ask-queue.done.md"; sleep 1
+record_in queue "$linked_worktree" "git push after the ship" >/dev/null || true
+assert "queue-count drops the holds a Ship handled" '[ "$(python3 "$risk_py" queue-count --cwd "$queue_repo" --since "$since_epoch" --handled "$linked_worktree" "$work_dir/ask-queue.done.md")" = 2 ]'
+assert "queue-count with a done file that does not exist drops nothing" '[ "$(python3 "$risk_py" queue-count --cwd "$queue_repo" --since "$since_epoch" --handled "$linked_worktree" "$work_dir/none.md")" = 3 ]'
 
 report_repo_out="$(python3 "$risk_py" report --cwd "$queue_repo" 2>&1 || true)"
 assert "report --cwd keeps this repository" 'printf "%s\n" "$report_repo_out" | grep_all -F "git push below"'
@@ -281,6 +292,20 @@ printf 'decision: sleep\ndev_mode: only_local\n' >"$cmd_repo/wStack.yaml"
 old_key_status="$(run_mode status)"
 assert "status: an error line per old key, and the mode ignores them" 'grep_all -x "error: decision in wStack.yaml is gone since 0.27.0: delete the line, and use night: and /wstack:mode night|day|auto" <<<"$old_key_status" && grep_all -x "error: dev_mode in wStack.yaml is gone since 0.27.0: delete the line, and use audience:" <<<"$old_key_status" && grep_all -x "mode: day (window 22:00-08:00)" <<<"$old_key_status"'
 assert "status: the error lines sit between settings and enforce" '[ "$(grep -n "" <<<"$old_key_status" | sed -n "7,10p" | cut -d: -f2- | cut -c1-9 | tr "\n" " ")" = "settings: error: de error: de enforce:  " ]'
+# P3: a bad value falls back to its default, and status shows an error line for it.
+printf 'night: 23:00-7:00\naudience: Me\nflip: tonight 5\nallow_risk_move:\n  - move: push_main\n    undo: git revert\n  - move: deploy\n' >"$cmd_repo/wStack.yaml"
+bad_value_status="$(run_mode status)"
+assert "status: an error line for a bad night window" 'grep_all -x "error: night: 23:00-7:00 is not HH:MM-HH:MM: uses 22:00-08:00" <<<"$bad_value_status"'
+assert "status: an error line for a bad audience" 'grep_all -x "error: audience: Me is not me or team: uses team" <<<"$bad_value_status" && grep_all -x "audience: team" <<<"$bad_value_status"'
+assert "status: an error line for a bad flip line" 'grep_all -x "error: flip line '"'"'flip: tonight 5'"'"' is not '"'"'flip: night|day <epoch>'"'"': ignored" <<<"$bad_value_status"'
+assert "status: an error line per invalid allow entry" 'grep_all -x "error: allow_risk_move entry 1: unknown move push_main" <<<"$bad_value_status" && grep_all -x "error: allow_risk_move entry 2: needs undo:" <<<"$bad_value_status" && grep_all -x "allow: none" <<<"$bad_value_status"'
+assert "status: good settings print no error line" '! grep_all "^error:" <<<"$(printf "night: 23:00-07:00\naudience: me\n" >"$cmd_repo/wStack.yaml"; run_mode status)"'
+# A1: allow add on a file whose last line has no new line keeps that line.
+printf 'audience: me' >"$cmd_repo/wStack.yaml"
+assert "allow add after a last line with no new line keeps it" '[ "$(run_mode allow add deploy "redeploy old" why)" = "allow: deploy added" ] && grep_all -x "audience: me" "$cmd_repo/wStack.yaml" && [ "$(run_mode status | sed -n 2p)" = "audience: me" ] && [ "$(run_mode status | sed -n 4p)" = "allow: deploy" ]'
+# A2: an entry with move: on a later line is removed too.
+printf 'allow_risk_move:\n  - undo: git revert x\n    move: push-main\n  - move: deploy\n    undo: redeploy\nnight: 22:00-08:00\n' >"$cmd_repo/wStack.yaml"
+assert "allow remove finds move: on a later line of its entry" '[ "$(run_mode allow remove push-main)" = "allow: push-main removed" ] && [ "$(run_mode status | sed -n 4p)" = "allow: deploy" ] && ! grep_all "git revert x" "$cmd_repo/wStack.yaml" && grep_all -x "night: 22:00-08:00" "$cmd_repo/wStack.yaml"'
 printf 'audience: me\n' >"$cmd_repo/wStack.yaml"
 mkdir -p "$HOME/.wstack"
 printf '/p/one\n/p/two\n' >"$HOME/.wstack/personal-repos.txt"; touch "$HOME/.wstack/away" "$HOME/.wstack/quiet"

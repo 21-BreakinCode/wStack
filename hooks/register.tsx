@@ -32,7 +32,7 @@ export function parseStatus(stdout: string): SettingsView {
     guard: !lines.includes('guard: off'),
     errors: Number(valueOf(lines, 'errors')) || 0,
     enforce: lines.includes('enforce: on'),
-    gone: lines.filter(line => line.startsWith('error: ')).map(line => line.slice('error: '.length).split(' ')[0]),
+    settingErrors: lines.filter(line => line.startsWith('error: ')).map(line => line.slice('error: '.length)),
     notes: lines.filter(line => line.startsWith('note: ')).map(line => line.slice('note: '.length)),
   }
 }
@@ -42,6 +42,12 @@ function noteLabel(note: string): string {
   if (/^the \S+ file in /.test(note)) return 'old mode file is gone'
   if (note.startsWith('device ')) return 'device is unused'
   return note.split(' since ')[0]
+}
+
+/** The short band label of an `error:` line: an old key points to /wstack:mode, a bad value shows its own text. */
+function settingErrorLabel(text: string): string {
+  const goneKey = text.match(/^(\S+) in wStack\.yaml is gone/)
+  return goneKey ? `${goneKey[1]} is gone: see /wstack:mode` : text
 }
 
 /** The time the mode lasts to: a flip names it, a window ends at its other edge. */
@@ -58,7 +64,7 @@ export function warnings(settings: SettingsView): BandWarning[] {
   return [
     ...(settings.guard ? [] : [{ label: 'GUARD OFF', color: 'error' as const }]),
     ...(settings.errors > 0 ? [{ label: `errors: ${settings.errors}`, color: 'error' as const }] : []),
-    ...settings.gone.map(key => ({ label: `${key} is gone: see /wstack:mode`, color: 'error' as const })),
+    ...settings.settingErrors.map(text => ({ label: settingErrorLabel(text), color: 'error' as const })),
     ...settings.notes.map(note => ({ label: noteLabel(note), color: 'warning' as const })),
   ]
 }

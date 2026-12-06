@@ -52,14 +52,14 @@ assert "last night start at 23:30 is 90 minutes ago" '[ "$(WSTACK_CLOCK="1 23 30
 assert "last night start at 03:00 is 300 minutes ago" '[ "$(WSTACK_CLOCK="1 3 0" WSTACK_NOW=$now_epoch lib settings_last_night_start_epoch "$repo")" = "$((now_epoch - 300 * 60))" ]'
 assert "last night start at exactly 22:00 is now" '[ "$(WSTACK_CLOCK="1 22 0" WSTACK_NOW=$now_epoch lib settings_last_night_start_epoch "$repo")" = "$now_epoch" ]'
 flip_out="$(WSTACK_CLOCK="1 23 30" WSTACK_NOW=$now_epoch lib settings_flip "$repo/wStack.yaml" day)"
-assert "flip day: prints the mode and the end" '[ "$flip_out" = "mode: day (flip until 08:00)" ]'
+assert "flip day: prints nothing" '[ -z "$flip_out" ]'
 assert "flip day: writes flip: day <epoch>" 'grep -qx "flip: day $((now_epoch + 510 * 60))" "$repo/wStack.yaml" && grep -qx "# empty" "$repo/wStack.yaml"'
 assert "flip day: the mode is day until the edge" '[ "$(mode_at "1 23 30" "$now_epoch")" = "day flip until 08:00" ]'
 assert "flip night: replaces the flip line" 'WSTACK_CLOCK="1 23 30" WSTACK_NOW=$now_epoch lib settings_flip "$repo/wStack.yaml" night >/dev/null && [ "$(grep -c "^flip:" "$repo/wStack.yaml")" = 1 ] && [ "$(mode_at "1 23 30" "$now_epoch")" = "night flip until 08:00" ]'
 assert "flip day at 10:00 runs until 22:00" 'WSTACK_CLOCK="1 10 0" WSTACK_NOW=$now_epoch lib settings_flip "$repo/wStack.yaml" day >/dev/null && [ "$(mode_at "1 10 0" "$now_epoch")" = "day flip until 22:00" ]'
 assert "an expired flip is ignored" '[ "$(mode_at "1 23 30" "$((now_epoch + 720 * 60))")" = "night window 22:00-08:00" ]'
-auto_out="$(WSTACK_CLOCK="1 23 30" WSTACK_NOW=$now_epoch lib settings_flip "$repo/wStack.yaml" auto)"
-assert "flip auto: removes the line and prints the window line" '[ "$auto_out" = "night window 22:00-08:00" ] && ! grep -q "^flip:" "$repo/wStack.yaml" && grep -qx "# empty" "$repo/wStack.yaml"'
+WSTACK_CLOCK="1 23 30" WSTACK_NOW=$now_epoch lib settings_flip "$repo/wStack.yaml" auto
+assert "flip auto: removes the line, and the window counts again" '! grep -q "^flip:" "$repo/wStack.yaml" && grep -qx "# empty" "$repo/wStack.yaml" && [ "$(mode_at "1 23 30" "$now_epoch")" = "night window 22:00-08:00" ]'
 assert "flip: a bad mode fails" '! lib settings_flip "$repo/wStack.yaml" sideways 2>/dev/null'  # expected: the failure is the check
 printf 'flip: night soon\n' >"$repo/wStack.yaml"
 assert "a bad flip line is ignored" '[ "$(mode_at "1 12 0" 6000000 2>/dev/null)" = "day window 22:00-08:00" ]'  # expected: the warning has its own check
@@ -324,9 +324,9 @@ assert "raw value: an unset key prints nothing" '[ -z "$(raw nothing | od -c | h
 # settings_cache_init finds wStack.yaml once; later reads of the same folder start no git. settings_init clears it.
 mkdir -p "$work_dir/no-git"; printf '#!/bin/sh\nexit 1\n' > "$work_dir/no-git/git"; chmod +x "$work_dir/no-git/git"
 mkdir -p "$repo/sub"  # a subfolder: finding its wStack.yaml needs git, unless the cache holds it
-printf 'dev_mode: only_local\n' >"$repo/wStack.yaml"
-cached_read() { (source "$repo_root/scripts/lib/settings.sh"; settings_cache_init "$repo/sub" || exit 1; PATH="$work_dir/no-git:$PATH"; settings_file "$repo/sub"; project_setting dev_mode "$repo/sub"); }
-assert "cache: a cached folder reads with no git" '[ "$(cached_read)" = "$(printf "%s\nonly_local" "$repo/wStack.yaml")" ]'
+printf 'audience: me\n' >"$repo/wStack.yaml"
+cached_read() { (source "$repo_root/scripts/lib/settings.sh"; settings_cache_init "$repo/sub" || exit 1; PATH="$work_dir/no-git:$PATH"; settings_file "$repo/sub"; settings_audience "$repo/sub"); }
+assert "cache: a cached folder reads with no git" '[ "$(cached_read)" = "$(printf "%s\nme" "$repo/wStack.yaml")" ]'
 assert "cache: another folder still asks git" '(source "$repo_root/scripts/lib/settings.sh"; settings_cache_init "$repo"; PATH="$work_dir/no-git:$PATH"; ! settings_file "$work_dir/no-git")'
 cache_repo="$work_dir/cache repo"; git init -q -b main "$cache_repo"
 assert "cache: no file is cached as none, and settings_init clears it" '(source "$repo_root/scripts/lib/settings.sh"; settings_cache_init "$cache_repo"; ! settings_file "$cache_repo" && settings_init "$cache_repo" >/dev/null && [ "$(settings_file "$cache_repo")" = "$cache_repo/wStack.yaml" ])'

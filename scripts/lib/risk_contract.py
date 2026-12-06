@@ -163,13 +163,31 @@ def lookup(cwd: str, command: str, max_age_s: int = 3600) -> dict | None:
     return {**newest, "decision": decision_for("judge", newest["level"], queue_on(cwd))}  # night can start after the judgment
 
 
-def queue_count(cwd: str, since_epoch: int) -> int:
-    top = repository_top(cwd)
-    return sum(
-        1 for e in load()
-        if e.get("decision") in ("hold", "stop") and parse_time(str(e.get("time"))).timestamp() >= since_epoch
-        and inside_repository(e, top)
-    )
+def repository_folders(cwd: str) -> list:
+    """The main worktree and every linked worktree of the repository of cwd. Outside a repository: cwd itself."""
+    import subprocess  # here, not at the top: only queue-count needs it
+
+    listing = subprocess.run(["git", "-C", cwd, "worktree", "list", "--porcelain"], capture_output=True, text=True, check=False)
+    folders = [os.path.realpath(line[len("worktree "):]) for line in listing.stdout.splitlines() if line.startswith("worktree ")]
+    return folders if listing.returncode == 0 and folders else [repository_top(cwd)]
+
+
+def queue_count(cwd: str, since_epoch: int, handled: list = ()) -> int:
+    """Holds since since_epoch in any worktree of the repository. A (folder, done file) pair of handled drops the holds
+    of that folder up to the time of the done file: Deliver writes it when the user ships the queued steps."""
+    folders = repository_folders(cwd)
+    handled_until = [(os.path.realpath(folder), os.path.getmtime(done)) for folder, done in handled if os.path.exists(done)]
+    count = 0
+    for e in load():
+        if e.get("decision") not in ("hold", "stop"):
+            continue
+        entry_time = parse_time(str(e.get("time"))).timestamp()
+        if entry_time < since_epoch or not any(inside_repository(e, folder) for folder in folders):
+            continue
+        if any(inside_repository(e, folder) and entry_time <= until for folder, until in handled_until):
+            continue
+        count += 1
+    return count
 
 
 def report_md(since: str | None, cwd: str | None = None) -> str:
@@ -234,14 +252,12 @@ def _parser() -> argparse.ArgumentParser:
     queue_count_parser = actions.add_parser("queue-count")
     queue_count_parser.add_argument("--cwd", required=True)
     queue_count_parser.add_argument("--since", required=True, type=int)
-    actions.add_parser("held-count")
+    queue_count_parser.add_argument("--handled", nargs=2, action="append", default=[], metavar=("FOLDER", "DONE_FILE"))
     return parser
 
 
 def _fast_args(argv: list[str]) -> SimpleNamespace | None:
-    """The band asks held-count each turn, and the guard asks lookup for each judged step: both skip argparse."""
-    if argv == ["held-count"]:
-        return SimpleNamespace(action="held-count")
+    """The guard asks lookup for each judged step: it skips argparse."""
     # A value that starts with "-" goes to argparse, which refuses it, as before.
     if len(argv) == 5 and argv[0] == "lookup" and argv[1] == "--cwd" and argv[3] == "--command" \
             and os.path.isabs(argv[2]) and argv[4] and not argv[4].startswith("-"):
@@ -290,9 +306,7 @@ def main(argv: list[str]) -> int:
         elif args.action == "report":
             print(report_md(args.since, args.cwd))
         elif args.action == "queue-count":
-            print(queue_count(args.cwd, args.since))
-        else:
-            print(sum(1 for e in load() if e.get("decision") in ("hold", "stop")))
+            print(queue_count(args.cwd, args.since, args.handled))
     except ContractError as error:  # handled: printed to stderr, exit 1
         print(f"risk-record: {error}", file=sys.stderr)
         return 1

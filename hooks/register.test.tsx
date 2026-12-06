@@ -41,7 +41,7 @@ test('status lines become the view', OPTIONS, async () => {
     guard: true,
     errors: 0,
     enforce: false,
-    gone: [],
+    settingErrors: [],
     notes: [],
   })
   const noFile = parseStatus('mode: day (no wStack.yaml)\naudience: team\nqueue: 0\nallow: none\nsettings: none\ntask: none')
@@ -60,18 +60,20 @@ test('the button label names the mode, a flip, and when it ends', OPTIONS, async
   expect(otherMode(parseStatus(DAY_FLIPPED))).toBe('night')
 })
 
-test('warnings list only what applies: guard, errors, gone keys in red, notes in yellow', OPTIONS, async () => {
+test('warnings list only what applies: guard, errors, gone keys and bad values in red, notes in yellow', OPTIONS, async () => {
   const gone = 'error: decision in wStack.yaml is gone since 0.27.0: delete the line, and use night: and /wstack:mode night|day|auto'
+  const badWindow = 'error: night: 23:00-7:00 is not HH:MM-HH:MM: uses 22:00-08:00'
   const notes = [
     'note: device in wStack.yaml is unused since 0.26.3: delete that line',
     'note: personal-repos.txt is gone since 0.27.0: add audience: me to wStack.yaml of /p',
     'note: the away file in ~/.wstack is gone since 0.27.0: delete it',
   ]
-  const alert = statusOf('mode: night (window 22:00-08:00)', gone, ...notes).replace('guard: on', 'guard: off').replace('errors: 0', 'errors: 3')
+  const alert = statusOf('mode: night (window 22:00-08:00)', gone, badWindow, ...notes).replace('guard: on', 'guard: off').replace('errors: 0', 'errors: 3')
   expect(warnings(parseStatus(alert))).toEqual([
     { label: 'GUARD OFF', color: 'error' },
     { label: 'errors: 3', color: 'error' },
     { label: 'decision is gone: see /wstack:mode', color: 'error' },
+    { label: 'night: 23:00-7:00 is not HH:MM-HH:MM: uses 22:00-08:00', color: 'error' },
     { label: 'device is unused', color: 'warning' },
     { label: 'personal-repos.txt is gone', color: 'warning' },
     { label: 'old mode file is gone', color: 'warning' },

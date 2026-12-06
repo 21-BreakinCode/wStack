@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # Project settings in wStack.yaml at the repository root. Source this file.
-# project_setting <key> [dir] prints the value of dev_mode or decision for the project of dir.
 # device left in 0.26.3: the Plannotator Inbox shows every ask on the laptop and the phone, so nothing reads it.
-# It prints nothing when the project has no wStack.yaml, so a caller keeps its behavior from before the file.
 set -euo pipefail
 
 # settings_clock prints "<weekday 1-7> <hour 0-23> <minute 0-59>" in the zone of WSTACK_TIMEZONE, else in UTC+8.
@@ -72,33 +70,6 @@ settings_raw_value() {  # <file> <key>: the value after "<key>:", without quotes
   done <"$1"
 }
 
-settings_default() {  # <key>: the value for a key that wStack.yaml leaves unset
-  local weekday hour minute day_minute work_start_minute=$((9 * 60)) work_end_minute=$((18 * 60 + 30))
-  read -r weekday hour minute <<<"$(settings_clock)"
-  day_minute=$((hour * 60 + ${minute:-0}))
-  case "$1" in
-    dev_mode) if [ "$weekday" -le 5 ] && [ "$day_minute" -ge "$work_start_minute" ] && [ "$day_minute" -lt "$work_end_minute" ]; then echo to_remote; else echo only_local; fi ;;
-    decision) if [ "$hour" -ge 23 ] || [ "$hour" -lt 9 ]; then echo sleep; else echo interact; fi ;;
-  esac
-}
-
-# project_setting_with_source <key> [dir] prints "<value> <source>". The source is wStack.yaml, default, or invalid.
-# An invalid value counts as the value that shows the least to other people and asks the user: only_local, interact.
-# The old dev_mode names still read: work as to_remote, and quiet or local_only (0.16.0) as only_local, with a rename note in the source.
-project_setting_with_source() {
-  local key="$1" file raw
-  file="$(settings_file "${2:-$PWD}")" || return 0  # expected: no wStack.yaml prints nothing, as documented above
-  raw="$(settings_raw_value "$file" "$key")"
-  case "$key:$raw" in
-    *:) echo "$(settings_default "$key") default" ;;
-    dev_mode:to_remote|dev_mode:only_local|decision:sleep|decision:interact) echo "$raw wStack.yaml" ;;
-    dev_mode:work) echo "to_remote wStack.yaml, old name work: rename it" ;;
-    dev_mode:quiet|dev_mode:local_only) echo "only_local wStack.yaml, old name $raw: rename it" ;;
-    dev_mode:*) echo "only_local invalid" ;;
-    decision:*) echo "interact invalid" ;;
-  esac
-}
-
 # settings_set <file> <key> <value> sets one key: audience me|team, or night HH:MM-HH:MM.
 # It replaces the line that settings_raw_value reads (the first one that starts with "<key>:"), else the first "# <key>: <word>"
 # line (never a help line), else appends one. It drops each later "<key>:" line. Fails on an unknown key or value.
@@ -124,12 +95,6 @@ settings_set() {
     done && index($0, key ":") == 1 { next }  # a later key line is never read, and it would come back after a default
     { print }
     END { if (!done) print new_line }' "$file" "$file" >"$temp_file" && mv "$temp_file" "$file"
-}
-
-project_setting() {  # <key> [dir]
-  local value_and_source
-  value_and_source="$(project_setting_with_source "$@")"
-  [ -z "$value_and_source" ] || printf '%s\n' "${value_and_source%% *}"
 }
 
 # ---- night mode (0.27.0) ----
@@ -211,8 +176,6 @@ settings_flip() {
   next_edge="$(settings_next_edge_epoch "$dir")"
   temp_file="$(mktemp "$file.XXXXXX")"
   { grep -v '^flip:' "$file" || true; [ "$flip_mode" = auto ] || echo "flip: $flip_mode $next_edge"; } >"$temp_file" && mv "$temp_file" "$file"  # expected: grep -v exits 1 when no line is left
-  if [ "$flip_mode" = auto ]; then mode_with_source "$dir"; return 0; fi
-  echo "mode: $(mode_with_source "$dir" | sed 's/^\([a-z]*\) flip until \(.*\)$/\1 (flip until \2)/')"
 }
 
 # allow_risk_entries [dir]: "<move>\t<match>\t<undo>" per valid entry of the allow_risk_move block. Invalid entries warn on stderr.

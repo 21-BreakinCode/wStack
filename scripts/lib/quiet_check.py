@@ -44,7 +44,7 @@ GH_WRITES = (  # (command group, write verbs, category)
     ("gist", "create|edit|delete", "a gist write"),
 )
 MAX_DEPTH = 8
-READ_ONLY_ACTIONS = {"risk-record.sh": {"lookup"}, "risk_contract.py": {"lookup", "report", "held-count"}}
+READ_ONLY_ACTIONS = {"risk-record.sh": {"lookup"}, "risk_contract.py": {"lookup", "report", "queue-count"}}
 FREE_SOURCES = {"consent", "queue"}  # a record with these sources opens no step
 FAN_OUT = {"xargs", "parallel"}  # they add words that the guard cannot see
 EXPANSION = re.compile(r"[$`*?\[{]")  # a word that the shell can expand into more words, as $x into --source judge
