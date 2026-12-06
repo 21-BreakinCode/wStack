@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.27.3 - 2026-12-06
+
+- **fix:** The night queue no longer holds a heredoc that feeds a script file, such as `node am.mjs render - <<'EOF'`. Its body is the stdin of that script, so a `curl` line in it is data. This applies to node, python, python3, ruby, and perl with a script file. `node - <<'EOF'`, `python3 <<'EOF'`, and a pipe into a shell still queue.
+
 ## 0.27.2 - 2026-12-06
 
 - **fix:** A new UserPromptSubmit hook, `scripts/ticket-nudge.sh`, runs in a repository with a service contract and no open task. A prompt with a ticket key or a work word (implement, deploy, pull request) gets one line: the mode, the audience, and that the user starts a task with `/wstack:start-task`. At night in a team repository, the line also says that the guard queues each step that others see. Other repositories and other prompts get nothing.
