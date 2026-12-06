@@ -127,6 +127,7 @@ cat > "$night_home/.wstack/risk-contract.json" <<EOF
  {"time":"2026-12-06T23:10:00+08:00","level":3,"category":"merge","source":"judge","command":"gh pr merge 5","cwd":"$night_workspace","decision":"stop","reason":"r"},
  {"time":"2026-12-06T23:20:00+08:00","level":1,"category":"stack","source":"night","command":"stack approve api","cwd":"$night_workspace","decision":"proceed","reason":"r"},
  {"time":"2026-12-06T23:30:00+08:00","level":1,"category":"edit","source":"judge","command":"touch plain-step","cwd":"$night_workspace","decision":"proceed","reason":"r"},
+ {"time":"2026-12-06T23:50:00+08:00","level":2,"category":"push","source":"queue","command":"echo \`date\`\\nls | wc","cwd":"$night_workspace","decision":"hold","reason":"r"},
  {"time":"2026-12-06T23:40:00+08:00","level":2,"category":"push","source":"queue","command":"git push other","cwd":"$work_root/elsewhere","decision":"hold","reason":"r"}
 ]
 EOF
@@ -139,6 +140,8 @@ assert "night-decisions.md rows fill Decisions" 'grep -q "| Retry limit" "$page"
 assert "timeline has one row per step line, pipes in a step become slashes" '[ "$(grep -c "^<p>| 2026-12-06T22:[0-9:+]* | \(step\|retry\|stop\) |" "$page")" -eq 3 ] && grep -qF "failed once / rerun" "$page"'
 assert "queue lists held names first" '[ "$(line_of "$page" "Waiting for your Ship | web")" -lt "$(line_of "$page" "| Held |")" ] && grep -qF "Waiting for your Ship | docs" "$page"'
 assert "queue lists contract Held, Stopped, and night Went on of this workspace since the start" 'grep -qF "| Held | \`git push origin main\` | level 2 |" "$page" && grep -qF "| Stopped | \`gh pr merge 5\` | level 3 |" "$page" && grep -qF "| Ran at night | \`stack approve api\` | level 1 |" "$page"'
+assert "queue order: held names, Held and Stopped, then Ran at night" '[ "$(line_of "$page" "Waiting for your Ship | docs")" -lt "$(line_of "$page" "| Held |")" ] && [ "$(line_of "$page" "| Stopped |")" -lt "$(line_of "$page" "| Ran at night |")" ] && [ "$(line_of "$page" "| Held |")" -lt "$(line_of "$page" "| Ran at night |")" ]'
+assert "queue cell: backticks become quotes, newline and pipe cannot break the row" 'grep -qF "| Held | \`echo '"'"'date'"'"' ls / wc\` | level 2 |" "$page"'
 assert "queue skips old entries, judge Went on, and other workspaces" '! grep -qF "git push before start" "$page" && ! grep -qF "touch plain-step" "$page" && ! grep -qF "git push other" "$page"'
 in_night_queue="$(awk '/^## Queue$/ { q = 1 } q' "$work_root/night/tmp/task-draft.md")"
 assert "queue draft keeps the 3 column table" '[ "$(grep -c "^| Group | Step | Level |$" <<<"$in_night_queue")" -eq 1 ]'

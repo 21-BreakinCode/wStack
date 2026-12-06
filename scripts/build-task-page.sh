@@ -116,17 +116,27 @@ if [ -n "$workspace_cwd" ] && [ -n "$started_at" ]; then
     # shortcut: the page note keeps 80 characters, because a long path in it widens the page past 375 px. The warning above keeps the whole line.
     queue_note="queue: could not read the risk contract: ${contract_error_line:0:80}"
   else
+    # Held and Stopped rows come first, "Ran at night" rows last. A command may span lines, so lines that are no "- " entry and no "  - " detail join the entry.
     queue_rows="$queue_rows$(awk '
-      /^## Went on/ { group = "Ran at night"; next }
-      /^## Held/ { group = "Held"; next }
-      /^## Stopped/ { group = "Stopped"; next }
-      /^## / { group = ""; next }
-      group != "" && /^- / {
-        if (group == "Ran at night" && $0 !~ /\(night[,)]/) next
-        level = $0; sub(/^- [^ ]+ level /, "", level); sub(/ .*/, "", level)
-        command = $0; sub(/^[^`]*`/, "", command); sub(/`( in [^`]*)?$/, "", command); gsub(/\|/, "/", command)
-        printf "| %s | `%s` | level %s |\n", group, command, level
+      function flush(   level, command, last, rest) {
+        if (entry == "") return
+        level = entry; sub(/^- [^ ]+ level /, "", level); sub(/ .*/, "", level)
+        command = entry; sub(/^[^`]*`/, "", command)
+        rest = command; last = 0
+        while ((at = index(rest, "` in ")) > 0) { last += at; rest = substr(rest, at + 1) }
+        command = last > 0 ? substr(command, 1, last - 1) : command
+        gsub(/\|/, "/", command); gsub(/`/, "\047", command)
+        line = sprintf("| %s | `%s` | level %s |\n", group, command, level)
+        if (group == "Ran at night") night_rows = night_rows line; else waiting_rows = waiting_rows line
+        entry = ""
       }
+      /^## / { flush(); group = ""; if ($0 ~ /^## Went on/) group = "Ran at night"; else if ($0 ~ /^## Held/) group = "Held"; else if ($0 ~ /^## Stopped/) group = "Stopped"; next }
+      group == "" { next }
+      /^- / { flush(); if (group != "Ran at night" || $0 ~ /\(night[,)]/) entry = $0; next }
+      /^  - / { flush(); next }
+      /^[ \t]*$/ { next }
+      entry != "" { entry = entry " " $0 }
+      END { flush(); printf "%s%s", waiting_rows, night_rows }
     ' <<<"$contract_report")"
   fi
 fi
