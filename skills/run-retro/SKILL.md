@@ -29,7 +29,7 @@ The retro finds how the user works on each project. It turns each repeated patte
 - `facts`: a fact in the facts file of the project contract, which every later task of the project reads.
 - `wstack`: a change to wStack itself, for a pattern in a wStack step, such as a stage, a script, or an ask.
 
-Before it proposes a script, the retro asks whether the step can go away. A deleted step beats a scripted step (the "delete first" rule of first-principles-skill). The retro file also names what the retro did not check. Then an empty result never reads as "nothing to find" (the "no false zero" rule of history-find).
+Before it proposes a script, the retro asks whether the step can go away. A deleted step beats a scripted step (the "delete first" rule of first-principles-skill). `retro-check.py` fails a proposal with no `Delete first: yes|no, <why>` line. The retro file also names what the retro did not check, with counts from `retro-coverage.py`. Then an empty result never reads as "nothing to find" (the "no false zero" rule of history-find). For a project scope, `collect-sessions.py` also reads the Claude sessions of the repository that ran outside wStack tasks.
 
 ## Where to run
 
@@ -48,8 +48,12 @@ S3. Tell the user the scope in one line: `Retro scope: <scope>`.
 
 1. Set `$week` to `date -j -f %Y-%m-%d "$today" +%G-W%V`. Set `$retro_dir` to `$vault/$(dirname "$tasks_dir")/Retros`. Run `mkdir -p "$retro_dir"`. If `$repo_slug` is set, set `$retro_base` to `$week-$repo_slug`. Otherwise set it to `$week`. Set `$retro_name` to `$retro_base`. If `$retro_dir/$retro_name.md` exists, write `$retro_base-2` instead, then `$retro_base-3`, and so on, until the file does not exist. A second retro in the same week must never replace the first.
 2. Set `$data` to `mktemp "${TMPDIR:-/tmp}/retro-data.XXXXXX"`. Run `bash "$scripts/collect-week.sh" --vault "$vault" --tasks-dir "$tasks_dir" --today "$today" [--repo "$scope"] > "$data"`. If `$scope` is `all`, leave out `--repo "$scope"`. If it fails, print its stderr and stop.
-3. If `jq length "$data"` is `0`, tell the user that there is no task to read. Skip step 4. In step 5, write `Tasks read: 0 finished, 0 open, on <today>.` and use `No proposals.` as the analyst reply. Set `$proposals` to `No proposals.` The retro goes on, because the contract drift part needs no task folder.
-4. Dispatch the agent `wstack:retro-analyst`. In the prompt, give the path `$data`, the count of tasks, and the scope. For a project scope, also give the repository folder (`git rev-parse --show-toplevel`), so the analyst reads its scripts and CLAUDE.md. Its reply is a list of proposal blocks `P1`, `P2`, and so on, or `No proposals.` It can end with a `## Questions` block. Keep the proposal blocks as `$proposals`. Keep the `## Questions` block as `$questions`. Keep the `## Fact candidates` block as `$candidates`. If the reply has none, `$candidates` is empty. Then run "Ask the task sessions" below. If the reply has no `## Questions` block, it does nothing.
+   For a project scope, also collect the sessions outside tasks. If `$scope` is `all`, set `$sessions` and `$summary` to empty and skip this part. Set `$summary` to `mktemp "${TMPDIR:-/tmp}/retro-summary.XXXXXX"` and run `bash "$scripts/collect-week.sh" --vault "$vault" --tasks-dir "$tasks_dir" --today "$today" --summary > "$summary"`. If it fails, print its stderr and set `$summary` to empty. Set `$since` from the last retro of this scope: take the newest file of `ls -t "$retro_dir"/*-"$repo_slug".md "$retro_dir"/*-"$repo_slug"-[0-9]*.md`, and the date after `on ` in its `Tasks read:` line. With no such file, set `$since` to `date -j -v-28d -f %Y-%m-%d "$today" +%Y-%m-%d`. Set `$sessions` to `mktemp "${TMPDIR:-/tmp}/retro-sessions.XXXXXX"` and run `python3 "$scripts/collect-sessions.py" --repo-dir "$(git rev-parse --show-toplevel)" --since "$since" --tasks-root "$vault/$tasks_dir" > "$sessions"`.
+   - Exit 0: go on.
+   - Exit 3: the file is complete except for the files that stderr names. Tell the user the stderr text and go on.
+   - Any other exit: tell the user the stderr text, set `$sessions` to empty, and go on. Step 5 then names the gap.
+3. Count the sessions: `0` when `$sessions` is empty, else `jq '.sessions | length' "$sessions"`. If `jq length "$data"` and that count are both `0`, tell the user that there is no task to read and no session. Skip step 4. In step 5, write `Tasks read: 0 finished, 0 open, on <today>.` and use `No proposals.` as the analyst reply. Set `$proposals` to `No proposals.` The retro goes on, because the contract drift part needs no task folder.
+4. Dispatch the agent `wstack:retro-analyst`. In the prompt, give the path `$data`, the count of tasks, and the scope. For a project scope, also give the repository folder (`git rev-parse --show-toplevel`), so the analyst reads its scripts and CLAUDE.md. If `$sessions` is set, also give its path and the count of sessions. Its reply is a list of proposal blocks `P1`, `P2`, and so on, or `No proposals.` It can end with a `## Questions` block. Keep the proposal blocks as `$proposals`. Keep the `## Questions` block as `$questions`. Keep the `## Fact candidates` block as `$candidates`. If the reply has none, `$candidates` is empty. Then run "Check the proposals" below. Then run "Ask the task sessions" below. If the reply has no `## Questions` block, it does nothing.
 
 ## Ask the task sessions
 
@@ -70,7 +74,17 @@ R4. Run the fork with the Bash tool timeout set to `600000` (10 minutes). Do not
    If the call fails, the answer is the first line of its stderr, and it is an error line. If the call times out, the answer is `not reachable: timeout`. If it exits with empty stderr and no output, the answer is `not reachable: no output`. Go on.
 R5. If R2 created `$fork_dir`, run `rmdir "$fork_dir"`. Remove the prompt file. Go on to the next task.
 
-Write one entry per `### Q<n> <task id>` to `$answers`, in the shape of `## Task answers` in step 5. If at least one fork reply exists (an error line does not count), dispatch `wstack:retro-analyst` a second time. Give it the path `$data`, the path `$answers`, and the proposals of the first run. It revises the proposals with the answers, and it asks no new question. Its reply replaces `$proposals`. If it holds a `## Fact candidates` block, that block replaces `$candidates`.
+Write one entry per `### Q<n> <task id>` to `$answers`, in the shape of `## Task answers` in step 5. If at least one fork reply exists (an error line does not count), dispatch `wstack:retro-analyst` a second time. Give it the path `$data`, the path `$answers`, and the proposals of the first run. It revises the proposals with the answers, and it asks no new question. Its reply replaces `$proposals`. If it holds a `## Fact candidates` block, that block replaces `$candidates`. Run "Check the proposals" again on the new reply.
+
+## Check the proposals
+
+Write the analyst reply to `$reply_file` (from `mktemp "${TMPDIR:-/tmp}/retro-reply.XXXXXX"`) with the Write tool. Run `python3 "$scripts/retro-check.py" --proposals "$reply_file" --data "$data" --scope "$scope" [--sessions "$sessions"]`. If `$sessions` is empty, leave out `--sessions`.
+
+- Exit 0: go on.
+- Exit 1: send the stderr text to the same analyst once (SendMessage), with the line "Fix only these blocks. Change nothing else." Its reply replaces the reply. Run the check again. If it still exits 1, tell the user the stderr text, keep the reply, and set `$check_line` to `Proposal check: failed: <stderr lines joined by "; ">`.
+- Exit 2: tell the user the stderr text, and set `$check_line` to `Proposal check: not run: <first stderr line>`.
+
+Remove `$reply_file`. Otherwise `$check_line` is empty.
 
 ## Save the retro file
 
@@ -82,6 +96,7 @@ Write one entry per `### Q<n> <task id>` to `$answers`, in the shape of `## Task
 Tasks read: <finished count> finished, <open count> open, on <today>.
 Scope: <scope>.
 Not checked: <what this retro did not read>.
+<check line, only when $check_line is set>
 
 ## Proposals
 
@@ -96,14 +111,7 @@ Not checked: <what this retro did not read>.
 None yet.
 ```
 
-The `Not checked` line lists each gap, joined by commas. A gap can be one of these:
-
-- the unread tasks of other repositories, for a project scope (count them with `collect-week.sh --summary`)
-- the finished tasks with `transcript_stats` null
-- the tasks with no `retro-note.md`
-- the Claude sessions outside wStack tasks, which the retro never reads
-
-With no gap, write `None`.
+The `Not checked` line is the stdout of `python3 "$scripts/retro-coverage.py" --data "$data" --scope "$scope" [--summary "$summary"] [--sessions "$sessions"]`. Leave out a flag whose value is empty. Paste the line as it is. Never write it by hand. If the script fails, tell the user the stderr text and write `Not checked: unknown, retro-coverage.py failed: <first stderr line>.`
 
 Each entry under `## Task answers` has this shape.
 

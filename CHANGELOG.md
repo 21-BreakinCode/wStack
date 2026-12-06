@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.31.0 - 2026-12-06
+
+- **feat:** Inside a repository, the retro also reads the Claude sessions that ran outside wStack tasks. `collect-sessions.py` finds them by working folder: the repository, a live worktree, or the shared worktree root. It reads them since the last retro of that repository, and it drops the sessions that a task spec lists. The analyst reads one short card per session. No embedding model runs.
+- **feat:** `retro-check.py` checks the analyst reply before the retro saves it. A proposal fails without `Delete first: yes|no, <why>`, a known task or session id with a number, or a valid target. The skill sends the errors back to the analyst once. If the reply still fails, the retro file records the errors.
+- **feat:** `retro-coverage.py` writes the `Not checked:` line of the retro file with a count for each gap. The model no longer writes it by hand.
+
 ## 0.30.0 - 2026-12-06
 
 - **feat:** Before the ship ask of a code task, `scripts/inbox-guide.sh` sends the task branch diff to the task thread of the Plannotator Inbox as a guided code review. The user comments on diff lines, and the comments come back with the answer. The script refuses a guide that misses a changed file, places a file twice, or names a file with no change.
