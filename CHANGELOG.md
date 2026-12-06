@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.29.0 - 2026-12-06
+
+If another wStack task is mid-run, wait before you install this version. A session that changes version mid-run reads the renamed status lines.
+
+- **feat:** Each new task has `work/state.json`. Only `scripts/task-state.py` writes it, and `templates/state.schema.json` checks it. Old tasks with no file take the old path.
+- **feat:** The verification plan becomes a check list with ids `c1`, `c2`, and so on. Each evidence line carries `[check:<id>]`. The gate names each check id that has no pass or no evidence line.
+- **feat:** A `handoff` block in `state.json` holds the stage, the next step, the blockers, the smoke check, and the last good commit. Orientation reads the whole block, the whole run log, and the git log from the base commit, with no line limit. `/wstack:pause-work` writes `job.json`, and `--continue` reads and checks it before `job.md`.
+- **feat:** At the second failed try, the task branch resets to `last_good_commit`. The run log holds the undo command.
+- **breaking (with aliases for one release):** `night|day` is now `work_mode` `away|here`. The `night:` key is now `away_window`. `audience: me|team` is now `scope: solo|team`. Old keys, values, and `/wstack:mode night|day` still work and print a rename note in `status`. The band reads both the old and the new status lines. New tasks write `away-decisions.md`, and readers still accept `night-decisions.md`.
+- **feat:** Light path for small tasks: 3 planned paths or fewer and no non-undoable step, or `--light`. In work_mode here, a small task shows the spec in the chat and skips the spec page and ask. `--full` forces the full flow.
+- **feat:** Plan review: before the approval ask, the reviewer judges the verification plan and writes `plan-review.md`. A weak check blocks the away approval. A plan line with `rubric: ui` gets four UI scores, and a score below 3 is a blocking `ui-rubric` finding.
+- **feat:** `/run-retro` proposes `missed finding` examples for the private file `~/.wstack/reviewer-examples.md` (5 at most), and the reviewer reads it. `trial_off: <part>` and `trial_tasks: <n>` turn off one part (`orientation-smoke` or `reviewer`) for a trial. The retro compares the trial tasks with the tasks before.
+- **docs:** `docs/roadmap.md` drops the five gaps that this release closes.
+
 ## 0.28.0 - 2026-12-06
 
 - **feat:** Every wStack page (task page, evidence, retro, stack report, contract drawing) uses the answer-me-with-html theme `cr-nightshift`. If `<AM_HOME or ~/.answer-me-with-html>/themes/cr-nightshift.json` exists, `render-page.sh` reads it. Else it uses the bundled `themes/night-shift.json`, which is now a copy of `cr-nightshift`. The copy adds diagram colors and CJK fonts, and it drops the old phone toolbar rules.
