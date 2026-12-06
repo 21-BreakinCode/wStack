@@ -24,6 +24,6 @@ export type BandWarning = { label: string; color: 'error' | 'warning' }
 
 declare module 'claude-code' {
   interface PluginState {
-    'wstack': { view: SettingsView | null }
+    'wstack': { view: SettingsView | null; statusError: string | null }
   }
 }

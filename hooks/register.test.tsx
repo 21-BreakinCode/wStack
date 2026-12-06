@@ -206,3 +206,54 @@ test('the band shows night enforced and the warnings, with and without a setting
   expect(await alertUi.find({ type: 'Text', text: /night enforced/ })).toBeFalsy()
   await alertUi.unmount()
 })
+
+test('/wstack-set with no words answers the file, label, audience, queue, task, and usage', OPTIONS, async ($, on) => {
+  on('session.root', () => ({ value: '/repo' }))
+  on('process.hookEnv', hookEnv('session-0'))
+  on('process.run', () => ran(NIGHT))
+  const answer = JSON.stringify(await $.command.run(SHOW))
+  for (const part of ['/repo/wStack.yaml', 'night · until 08:00', 'audience: me', 'queue: 2', 'task: 2026-12-03-band-task', 'usage: /wstack-set night|day|auto']) {
+    expect(answer).toContain(part)
+  }
+})
+
+test('a press toasts the script line, or its stderr when the script fails', OPTIONS, async ($, on) => {
+  let flipFails = false
+  const toasts: string[] = []
+  on('session.root', () => ({ value: '/repo' }))
+  on('process.hookEnv', hookEnv('session-0'))
+  on('process.run', (_, e) => {
+    if (e.argv[2] === 'day') return flipFails ? failed('mode script: no wStack.yaml here') : ran('mode: day (flip until 22:00)\n')
+    return ran(NIGHT)
+  })
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+    return { value: undefined }
+  })
+  await $.command.run(SHOW)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.press({ key: 'mode' })
+  flipFails = true
+  await ui.press({ key: 'mode' })
+  expect(toasts).toEqual(['mode: day (flip until 22:00)', 'mode script: no wStack.yaml here'])
+  await ui.unmount()
+})
+
+test('repeated warning labels each show, and a failed status shows a red line with the first stderr line', OPTIONS, async ($, on) => {
+  let status = ran(statusOf('mode: night (window 22:00-08:00)', 'note: personal-repos.txt is gone since 0.27.0: a', 'note: personal-repos.txt is gone since 0.27.0: b'))
+  on('session.root', () => ({ value: '/repo' }))
+  on('process.hookEnv', hookEnv('session-0'))
+  on('process.run', () => status)
+  await $.command.run(SHOW)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /personal-repos\.txt is gone/ })).toBeTruthy()
+  await ui.unmount()
+
+  status = failed('python3 not found\nsecond line')
+  await $.command.run(SHOW)
+  const failedUi = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const line = await failedUi.find({ type: 'Text', text: /wStack status failed/ })
+  expect(line?.text).toContain('wStack status failed: python3 not found')
+  expect(line?.text).not.toContain('second line')
+  await failedUi.unmount()
+})

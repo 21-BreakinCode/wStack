@@ -5,6 +5,7 @@ import type { BandWarning, SettingsView } from '../types'
 
 const COMMAND = 'wstack-set'
 const view = atom({ plugin: 'wstack', key: 'view' } as const, null as SettingsView | null)
+const statusError = atom({ plugin: 'wstack', key: 'statusError' } as const, null as string | null)
 const USAGE = `usage: /${COMMAND} night|day|auto|audience <me|team>|night-window <HH:MM-HH:MM>`
 const TIME_WINDOW = /^\d\d:\d\d-\d\d:\d\d$/
 
@@ -82,7 +83,9 @@ async function runMode($: EngineInterface, optionEnv: OptionEnv, args: string[])
 async function refresh($: EngineInterface, optionEnv: OptionEnv): Promise<SettingsView | null> {
   const status = await runMode($, optionEnv, ['status'])
   const settings = status.exitCode === 0 ? parseStatus(status.stdout) : null
+  const failure = status.exitCode === 0 ? null : status.stderr.trim().split('\n')[0] || `exit ${status.exitCode}`
   await update($, view, () => settings)
+  await update($, statusError, () => failure)
   return settings
 }
 
@@ -132,11 +135,13 @@ export const register: Register = (on, options) => {
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const settings = await read($, view)
-    if (e.props.hasSurvey || !settings) return next(e)  // null until the status answers
+    const failure = await read($, statusError)
+    if (e.props.hasSurvey || (!settings && !failure)) return next(e)  // both null until the status answers
     const { Box, Button, Text } = $.ui.resolve(e)
+    if (!settings) return <Box><Text color="error">{`wStack status failed: ${failure}`}</Text></Box>
     const states = [
       ...(settings.enforce ? [<Text key="enforce" color="success">{' night enforced'}</Text>] : []),
-      ...warnings(settings).map(warning => <Text key={warning.label} color={warning.color}>{` ${warning.label}`}</Text>),
+      ...warnings(settings).map((warning, index) => <Text key={`${index}-${warning.label}`} color={warning.color}>{` ${warning.label}`}</Text>),
     ]
     // Shown in every project where the wstack plugin is on: the band is part of it.
     if (!settings.file) {
