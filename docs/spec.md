@@ -174,6 +174,7 @@ wstack/
 │   ├── archive-tasks.py           moves finished tasks into Tasks/_archive/<week>/ with the Obsidian CLI
 │   ├── archive-candidates.sh      prints the delivered or cancelled tasks that a retro read, for the archive question
 │   ├── session-id-add.sh          adds a session id to session_ids in spec.md
+│   ├── base-moved.sh              Deliver's warning when the base branch moved since base_commit
 │   ├── transcript-stats.sh        tool use, errors and time range of the sessions of a task
 │   ├── lib/transcripts.sh         finds transcripts and subagent folders by session id
 │   ├── lib/task-dir.sh            task_dir_of finds a task root (top level, then the archive), work_dir_of and task_root_of map between root and work/
@@ -371,7 +372,7 @@ A pause job is the agent view of paused work. A handover note of `/wstack:handov
 - The user types `/wstack:start-task <rough idea>` in the terminal or in the Claude app through Remote Control.
 - The worker agent works out the work type (section 9) and the steps. The user does not choose a type.
 - The agent creates the task folder with `scripts/new-task-folder.sh`.
-- A `code` task gets a worktree at `<root>/<repo>/<branch slug>`, recorded as `workspace_cwd`. `<root>` is the `directory` key in the `[worktrees]` section of the herdr config (`$HERDR_CONFIG_PATH`, else `~/.config/herdr/config.toml`). A missing or relative value gives `~/.herdr/worktrees`. The session moves into the worktree with `EnterWorktree`. If the tool refuses, the agent prints a `cd` line and stops. Other work types run in the current session.
+- A `code` task gets a worktree at `<root>/<repo>/<branch slug>`, recorded as `workspace_cwd`. It starts at `origin/<base_branch>` of the contract when the repository has one, else at `origin/HEAD`. A worktree with `poetry.lock` gets `poetry install`. `launch-task.sh` refuses a launch while another session of the task is live: a session id in `session_ids` whose transcript changed in the last 15 minutes. Deliver runs `base-moved.sh` and warns when the base branch moved since `base_commit`. `<root>` is the `directory` key in the `[worktrees]` section of the herdr config (`$HERDR_CONFIG_PATH`, else `~/.config/herdr/config.toml`). A missing or relative value gives `~/.herdr/worktrees`. The session moves into the worktree with `EnterWorktree`. If the tool refuses, the agent prints a `cd` line and stops. Other work types run in the current session.
 - Repeating jobs ("fixed workflows") also start by hand with `/wstack:start-task`.
 
 ### 7.2 Confirmation (confirmed)

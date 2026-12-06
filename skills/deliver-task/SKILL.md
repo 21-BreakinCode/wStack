@@ -19,6 +19,7 @@ Two things start Deliver. Verify starts it with `status` as `verifying` and `res
 1. If `status` is `awaiting-deliver-approval` or `waiting-user`, go to "After the user answers".
 2. Otherwise run `bash "$scripts/review-check.sh" gate "$task_dir" --check-only`. It recomputes the gate and sets nothing. If it exits non-zero, stop. Tell the user that Verify is not done, and give the stderr text.
 3. If `report.md` is not in the task folder, copy `${CLAUDE_PLUGIN_ROOT}/templates/report.md` there and set its `task_id`.
+4. Base check, for a `code` task whose `jq -r .handoff.base_commit "$task_dir/state.json"` is a sha: run `bash "$scripts/base-moved.sh" "<workspace_cwd>" <base_commit> [<base_branch>]`. Add `<base_branch>` when `contract-brief.md` has one. A `warning:` line means the base moved since the launch: write it as a `step` line in `run-log.md`, show it to the user, and go on. It never stops Deliver. If the script exits 1, write its stderr as a `step` line and go on.
 
 ## Sort the targets
 

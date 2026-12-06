@@ -243,7 +243,7 @@ for needle in 'contract-path.sh" --vault "$vault"' 'contract-check.sh' 'Set up t
 done
 assert "init-service contract phase comes after Phase 7" '[ -n "$(grep -n "^### Phase 8 " "$init_skill" | cut -d: -f1)" ] && [ "$(grep -n "^### Phase 7 " "$init_skill" | cut -d: -f1)" -lt "$(grep -n "^### Phase 8 " "$init_skill" | cut -d: -f1)" ]'
 assert "init-service runs no work mode inside Phase 8" 'has "$init_contract_part" "Do not run work mode yet." && ! has "$init_contract_part" "not inside herdr"'
-assert "init-service maps the launch exit codes" 'has "$init_contract_part" "\`task <task_id> started\`" && has "$init_contract_part" "exit 1, 6, or 7"'
+assert "init-service maps the launch exit codes" 'has "$init_contract_part" "\`task <task_id> started\`" && has "$init_contract_part" "exit 1, 6, 7, 8, or 9"'
 assert "init-service checks the file explicitly and runs gh from the repo" 'has "$init_contract_part" "file=yes" && has "$init_contract_part" "from \`\$REPO_ROOT\`"'
 assert "init-service reads contract-check status for exit 0 or 1" 'has "$init_contract_part" "Exit 0 or 1 prints a \`status:\` line." && has "$init_contract_part" "Exit 2 or 3 is an error"'
 assert "Contract: line appears only in Phase 8 text and the Phase 9 report block" '[ "$(grep -c "^    Contract: " "$init_skill")" = 1 ] && has "$init_report_part" "    Contract: "'

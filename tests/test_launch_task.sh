@@ -85,6 +85,18 @@ assert "P5: a session with no open task launches" '[ "$rc" = 0 ]'
 rc=0; (cd "$outside_dir" && CLAUDE_CODE_SESSION_ID="$busy_session" bash "$script" --task-dir "$ops_dir" >/dev/null) || rc=$?
 assert "P5: the session may launch its own task again" '[ "$rc" = 0 ]'
 
+live_session=34343434-3434-4434-8434-343434343434
+live_dir="$(new_task live-task ops)"
+bash "$repo_root/scripts/session-id-add.sh" "$live_dir/spec.md" "$live_session"
+mkdir -p "$HOME/.claude/projects/-p"; : >"$HOME/.claude/projects/-p/$live_session.jsonl"
+rc=0; (cd "$outside_dir" && bash "$script" --task-dir "$live_dir" >/dev/null 2>"$work_dir/err") || rc=$?
+assert "P10: a second launch on the same task stops with exit 9 while its session is live" '[ "$rc" = 9 ] && grep -q "session $live_session of this task is live" "$work_dir/err" && [ "$(fm_get "$live_dir/spec.md" status)" != cancelled ]'
+rc=0; (cd "$outside_dir" && CLAUDE_CODE_SESSION_ID="$live_session" bash "$script" --task-dir "$live_dir" >/dev/null) || rc=$?
+assert "P10: the live session itself may launch its task again" '[ "$rc" = 0 ]'
+touch -t 202001010000 "$HOME/.claude/projects/-p/$live_session.jsonl"
+rc=0; (cd "$outside_dir" && bash "$script" --task-dir "$live_dir" >/dev/null) || rc=$?
+assert "P10: a session idle for over 15 minutes does not stop the launch" '[ "$rc" = 0 ]'
+
 rc=0; bash "$script" --task-dir "$ops_dir" --mobile >/dev/null 2>&1 || rc=$?
 assert "an unknown argument exits 1" '[ "$rc" = 1 ]'
 assert "never calls herdr" '[ ! -s "$FAKE_LOG" ]'

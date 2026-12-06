@@ -193,7 +193,7 @@ Then read "Launch mode" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/SKILL.md` (a
 | Result | `Contract:` line |
 |---|---|
 | `launch-task.sh` exit 0 | `task <task_id> started` |
-| `launch-task.sh` exit 1, 6, 7, or 8, or a failed preflight | The first stderr line (or output line for the preflight). |
+| `launch-task.sh` exit 1, 6, 7, 8, or 9, or a failed preflight | The first stderr line (or output line for the preflight). |
 
 In every case go to Phase 9.
 

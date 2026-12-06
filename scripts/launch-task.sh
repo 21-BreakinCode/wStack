@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Usage: launch-task.sh --task-dir <abs work folder> [--repo-path <abs>]
+# Usage: launch-task.sh --task-dir <abs work folder> [--repo-path <abs>] [--vault <abs>]
 # Sets workspace_cwd in spec.md and prints it as the last stdout line. The calling session works there.
 # workspace_cwd: for a code task with a repository, a new worktree at <herdr worktrees root>/<repo>/<branch slug>;
 # for a contract task with a repository, the repository; else the current folder.
-# A code task worktree starts at a fresh fetch of origin/HEAD (the remote default branch), never at the checkout's
-# HEAD. Its branch is <email local part>/<ticket key>/<slug> when the Goal names a ticket key, else wstack/<slug>.
+# A code task worktree starts at a fresh fetch of origin/<base_branch> when --vault maps the repository to a contract
+# (contract-path.sh), else of origin/HEAD (the remote default branch), never at the checkout's HEAD.
+# A new worktree with poetry.lock gets `poetry install`; a failed install warns on stderr and the launch goes on.
+# Its branch is <email local part>/<ticket key>/<slug> when the Goal names a ticket key, else wstack/<slug>.
 # The branch name goes to task_branch in spec.md and to branch in task.md. The sha of the default branch goes to
 # base_commit in work/state.json (task-state.py handoff), when the task has that file.
 # A repository must have wStack.yaml (from /wstack:align-contract).
@@ -13,6 +15,8 @@
 #   6 git could not create the worktree ("could not create worktree: <stderr>")
 #   7 the repository has no wStack.yaml ("no wStack.yaml in <path>: run /wstack:align-contract in the repository first")
 #   8 this session (CLAUDE_CODE_SESSION_ID) is in session_ids of another open task ("this session already holds the open task <id>: ...")
+#   9 another session of this task is live ("session <id> of this task is live: ..."). Live: a session id in session_ids,
+#     not the launching session, whose main transcript changed in the last 15 minutes. The task stays as it is.
 # Exit 6, 7, and 8 set status to cancelled first, so the task leaves the open list.
 set -euo pipefail
 
@@ -20,6 +24,8 @@ script_dir="${BASH_SOURCE[0]:-$0}"; script_dir="${script_dir%/*}"; [ "$script_di
 source "$script_dir/lib/frontmatter.sh"
 source "$script_dir/lib/settings.sh"
 source "$script_dir/lib/task-dir.sh"
+source "$script_dir/lib/transcripts.sh"
+live_minutes=15
 fail() { echo "launch-task: $1" >&2; exit "${2:-1}"; }
 cancel_and_fail() {  # <message> <exit code>: frontmatter-set.sh also mirrors the status into task.md
   bash "$script_dir/frontmatter-set.sh" "$task_dir/spec.md" status cancelled
@@ -46,11 +52,11 @@ herdr_worktree_root() {  # the [worktrees] directory of the herdr config, or ~/.
   printf '%s\n' "$root"
 }
 
-task_dir="" repo_path=""
+task_dir="" repo_path="" vault=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --task-dir|--repo-path) [ "$#" -ge 2 ] || fail "missing value for $1"
-      if [ "$1" = --task-dir ]; then task_dir="$2"; else repo_path="$2"; fi; shift 2 ;;
+    --task-dir|--repo-path|--vault) [ "$#" -ge 2 ] || fail "missing value for $1"
+      case "$1" in --task-dir) task_dir="$2" ;; --repo-path) repo_path="$2" ;; *) vault="$2" ;; esac; shift 2 ;;
     *) fail "unknown argument: $1" ;;
   esac
 done
@@ -70,6 +76,14 @@ if [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then
     esac
   done < <(bash "$script_dir/list-open-tasks.sh" --vault "$(dirname "$tasks_root")" --tasks-dir "$(basename "$tasks_root")")
 fi
+# A second launch must not take a task from a session that still works on it.
+while IFS= read -r task_session; do
+  [ -n "$task_session" ] && [ "$task_session" != "${CLAUDE_CODE_SESSION_ID:-}" ] || continue
+  while IFS= read -r transcript; do
+    [ -z "$(find "$transcript" -mmin "-$live_minutes")" ] \
+      || fail "session $task_session of this task is live (transcript changed in the last $live_minutes minutes): continue the task there" 9
+  done < <(transcript_main_files "$task_session")
+done < <(fm_get "$task_dir/spec.md" session_ids | jq -r '.[]? // empty' 2>/dev/null || true)  # expected: no or bad session_ids means no session to check
 if [ -n "$repo_path" ] && ! settings_file "$repo_path" >/dev/null; then
   cancel_and_fail "no wStack.yaml in $repo_path: run /wstack:align-contract in the repository first" 7
 fi
@@ -85,6 +99,10 @@ if [ "$work_type" = code ] && [ -n "$repo_path" ]; then
     task_branch="wstack/$(slug_of "$task_id")"
   fi
   default_ref="$(git -C "$repo_path" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)" || default_ref=""  # expected: no origin/HEAD means no fetch and no base ref
+  if [ -n "$vault" ] && contract_file="$(bash "$script_dir/contract-path.sh" --vault "$vault" "$repo_path")" && [ -f "$contract_file" ]; then
+    contract_base="$(yq '.base_branch // ""' "$contract_file")" || fail "cannot read base_branch of $contract_file"
+    [ -z "$contract_base" ] || default_ref="origin/$contract_base"
+  fi
   if [ -n "$default_ref" ]; then  # a failed fetch still leaves the last fetched origin/<default>
     fetch_error="$(git -C "$repo_path" fetch -q origin "${default_ref#origin/}" 2>&1)" \
       || echo "launch-task: fetch failed, using the local $default_ref: $(printf '%s' "$fetch_error" | sed -E 's#://[^/@]+@#://***@#g' | tail -n 1)" >&2  # handled: the reason is printed with any URL credential masked
@@ -103,6 +121,10 @@ if [ -n "$repo_path" ] && [ "$work_type" = code ]; then  # a worktree keeps two 
     mkdir -p "$(dirname "$session_cwd")"
     worktree_output="$(git -C "$repo_path" worktree add -b "$task_branch" "$session_cwd" ${base_ref:+"$base_ref"} 2>&1)" \
       || cancel_and_fail "could not create worktree: $worktree_output" 6
+    if [ -f "$session_cwd/poetry.lock" ]; then
+      install_output="$(cd "$session_cwd" && poetry install 2>&1)" \
+        || echo "launch-task: poetry install failed, run it in $session_cwd: $(printf '%s' "$install_output" | tail -n 1)" >&2  # handled: the failure is printed and the launch goes on
+    fi
   fi
 fi
 fm_set "$task_dir/spec.md" workspace_cwd "$session_cwd"

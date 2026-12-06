@@ -54,7 +54,7 @@ The argument is a rough idea. Run these steps in order.
 3. Pick the slug. Write 2 to 4 English words from the idea, lowercase, joined by hyphens. It starts with a letter, holds only `a-z`, `0-9`, and `-`, and has 32 characters at most. For an idea in another language, use English words for its meaning.
 4. If this session entered a worktree with `EnterWorktree`, call `ExitWorktree` with `action: "keep"` first. After step 3, pick the repository for a `code` or `contract` task. Use the git repository of the current directory, or a repository that the idea names. Take the path from `git rev-parse --show-toplevel` and `owner/repo` from `gh repo view --json nameWithOwner -q .nameWithOwner`. If the task is `code` or `contract` and no repository exists, ask the user one question and stop until they answer.
 5. Run `bash "$scripts/new-task-folder.sh" --vault "$vault" --tasks-dir "$tasks_dir" --slug <slug> --work-type <type> [--repo owner/repo] --idea '<idea text>'`. The idea text is the arguments. Put it in single quotes, and write each `'` in it as `'\''`. If a task folder already has the slug, the script adds `-2`, `-3`, and so on. The last output line is `$task_dir`, the work folder. The task id is the name of its parent folder.
-6. Run `bash "$scripts/launch-task.sh" --task-dir "$task_dir" [--repo-path <path>]`. Add `--repo-path` only for a `code` or `contract` task with a repository. Act on the exit code:
+6. Run `bash "$scripts/launch-task.sh" --task-dir "$task_dir" --vault "$vault" [--repo-path <path>]`. Add `--repo-path` only for a `code` or `contract` task with a repository. Show the user each `launch-task:` line on stderr, such as a failed fetch or a failed `poetry install`. Act on the exit code:
 
 | Exit | Meaning | Action |
 |---|---|---|
@@ -62,6 +62,7 @@ The argument is a rough idea. Run these steps in order.
 | 6 | git failed to create the worktree | Print the error from stderr. Stop. |
 | 7 | the repository has no `wStack.yaml` | The script cancelled the task. Align the repository now: read `${CLAUDE_PLUGIN_ROOT}/skills/align-contract/SKILL.md` and run its flow with the repository path as the one target. Its Phase 4a still asks the user before any write. If the flow wrote the settings file, run steps 5 and 6 again. Otherwise stop. |
 | 8 | this session already holds another open task | The script cancelled the new task. Print stderr. Tell the user to start a fresh Claude session and run the idea there. Stop. |
+| 9 | another session of this task is live | Print stderr. Tell the user to continue the task in that session. Stop. |
 | 1 | bad input | Print stderr. Stop. |
 
 Size flag: `--light` asks for the light path of a small task, and `--full` forces the normal path. Drop the flag from the idea text. In step 5, add `--size-flag light` or `--size-flag full`. The script writes it as `size_flag` in `spec.md`, and Confirmation reads it in "Task size".
