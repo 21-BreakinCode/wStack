@@ -60,7 +60,7 @@ Run this after step 4 and before step 5. If `$task_dir/state.json` does not exis
 - Set it: `python3 "$scripts/task-state.py" size "$task_dir" <size>`. If it exits non-zero, show its stderr text to the user and use `normal`.
 - Write the `step` line `size: <size>, paths: <count>, flag: <light, full, or none>` in `run-log.md`. The retro counts the failed small tasks from this line.
 
-A small task takes the light path in "Show the spec". It skips steps 5 and 6, so it builds no spec page. Step 7 stays the same. Step 8 changes: set `status` to `awaiting-approval`, show the spec text in the chat, and ask the user to type `approve`, `change <what>`, or `stop`. Post no Inbox ask. On entry with `awaiting-approval`, a small task skips the page check and goes straight to "The answer". A changed spec runs "Task size" again.
+In `work_mode: here`, a small task takes the light path in "Show the spec". In `work_mode: away`, a small task runs steps 5, 6, and 8 as a normal task does. Then the user can answer the Inbox ask from the phone. The light path skips steps 5 and 6, so it builds no spec page. Step 7 stays the same. Step 8 changes: set `status` to `awaiting-approval`, show the spec text in the chat, and ask the user to type `approve`, `change <what>`, or `stop`. Post no Inbox ask. On entry with `awaiting-approval`, a small task skips the page check and goes straight to "The answer". A changed spec runs "Task size" again.
 
 ## Show the spec
 
