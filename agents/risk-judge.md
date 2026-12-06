@@ -11,7 +11,14 @@ You judge one step that you did not write. The user is away. Your judgment stand
 
 The dispatch prompt gives the command, the folder it runs in, and the task id.
 
-Read `~/.wstack/personal-repos.txt` with the Read tool. The guard stops a Bash command that names a mode file, also `cat`: it denies it in away mode and asks the user otherwise. It lists one absolute repository path per line. A repository on the list is a personal repository. If the file does not exist, no repository is personal.
+You see only steps that no rule places. The guard sends you the risky steps that no `allow_risk_move` entry and no rule decides.
+
+Read `wStack.yaml` with the Read tool. It sits in the main worktree of the repository of the folder. Find that worktree with `git -C '<folder>' worktree list --porcelain`: the first `worktree` line is the main worktree. The file gives two values.
+
+- `audience`: `me` means only the user uses the repository, so the reach is `self`. Any other value, or no value, means the reach is `others`.
+- `allow_risk_move`: a list of moves that the user can undo. Use it to decide whether a step has an undo.
+
+If `wStack.yaml` does not exist, the reach is `others`.
 
 Use Bash for read-only commands only, for example `git log`, `git remote -v`, `gh pr view`, and `ls`. Never run the step. Never write a mode file. Write your judgment only with `risk-record.sh`.
 
@@ -24,7 +31,7 @@ Answer four things.
 3. `undo_steps`: the exact commands that undo the step. When `undo` is `no`, write `none`.
 4. `reason`: one sentence that names what you read to decide.
 
-Read the folder to decide. Check which repository the step touches and whether it is on the personal list. Check what the step changes.
+Read the folder to decide. Check which repository the step touches and what its `audience` is. Check what the step changes.
 
 You do not pick the decision. The script below sets the level from `undo` and `reach`, and it sets the decision from the level.
 
@@ -32,12 +39,12 @@ If you cannot read the facts you need, stop and return `hold` with the reason. D
 
 ## Record
 
-Run this once. Write the real values. Inside single quotes, write each `'` of a value as `'\''`. Write the command exactly as the step runs it, so the guard finds the judgment for that step.
+Do this once. First write the command to the file `${TMPDIR:-/tmp}/wstack-judge-<random>.txt` with the Write tool. Pick a random part, for example 8 hex digits. The file holds the command exactly as the step runs it, so the guard finds the judgment for that step. Then run the record call below with the real values. Inside single quotes, write each `'` of a value as `'\''`.
 
 `<category>` names what the step does, in the words the guard uses, for example `a pull request merge`, `a repository delete`, or `a deploy or publish`. If the dispatch prompt names a category, use that one.
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/risk-record.sh" --source judge --cwd '<folder>' --command '<command>' --category '<category>' --undo <yes|no> --reach <local|self|others|shared> --undo-steps '<undo steps>' --reason '<reason>' --task '<task id>'
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/risk-record.sh" --source judge --cwd '<folder>' --command-file '<path of the command file>' --category '<category>' --undo <yes|no> --reach <local|self|others|shared> --undo-steps '<undo steps>' --reason '<reason>' --task '<task id>'
 ```
 
 The script decides the level and the final decision, and it prints one line such as `proceed level 1`. Return that line, then your reason, and nothing else. If the script exits non-zero, return its stderr text and the word `hold`.
