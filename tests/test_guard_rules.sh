@@ -159,6 +159,79 @@ for bad_block in $'allow_risk_move:\n  - move: merge\n' $'allow_risk_move:\n  - 
   rule Bash 'gh pr merge 1'; assert "day, audience team: a malformed allow entry asks: ${bad_block//$'\n'/ }" '[ "$decision" = ask ]'
 done
 
+# Review fix 3: the push class of a refspec, a lease force, and a branch whose name starts with main.
+set_mode day team "$allow_block"
+rule Bash 'git push origin HEAD:main'; assert "day, audience team: HEAD:main is push-main, so the entry covers it" '[ "$decision" = allow ] && [[ "$reason" == "wStack day: allow_risk_move push-main covers"* ]]'
+rule Bash 'git push --force-with-lease origin main'; assert "day, audience team: a lease force push to main is not covered by push-main" '[ "$decision" = ask ]'
+rule Bash 'git push origin main-fix'; assert "day, audience team: a push of main-fix is no push to the default branch" '[ "$decision" = pass ]'
+# Review fix 4: a push whose option names a deploy word is two kinds, so no entry covers it.
+set_mode day team "$(printf 'allow_risk_move:\n  - move: force-push\n    undo: x\n  - move: deploy\n    undo: y\n')"
+rule Bash 'git push -f origin wstack/x -o "kubectl apply"'; assert "day, audience team: a force push with a deploy word: asks" '[ "$decision" = ask ]'
+set_mode night me
+rule Bash 'git push -f origin wstack/x -o "kubectl apply"'; assert "night, audience me: a force push with a deploy word goes to the judge" '[ "$decision" = deny ] && [[ "$reason" == "wStack night: no risk judgment"* ]]'
+# Review fix 5: a merge that deletes the branch needs both the merge and the branch-delete entry.
+set_mode day team "$(printf 'allow_risk_move:\n  - move: merge\n    undo: gh pr reopen\n')"
+for cmd in 'gh pr merge 1 --delete-branch' 'gh pr merge 1 -d'; do
+  rule Bash "$cmd"; assert "day, audience team: a merge entry alone does not cover $cmd" '[ "$decision" = ask ]'
+done
+rule Bash 'gh pr merge 1'; assert "day, audience team: the merge entry covers a plain merge" '[ "$decision" = allow ]'
+set_mode day team "$(printf 'allow_risk_move:\n  - move: merge\n    undo: gh pr reopen\n  - move: branch-delete\n    undo: git push origin <sha>:refs/heads/<branch>\n')"
+rule Bash 'gh pr merge 1 -d'; assert "day, audience team: merge and branch-delete entries cover a merge with -d" '[ "$decision" = allow ] && [[ "$reason" == "wStack day: allow_risk_move merge and branch-delete covers"* ]]'
+
+# Review fix 1: the rules of the repository a step acts on count, not those of the hook cwd. The hook cwd is
+# feature_repo. main_repo is the target, through git -C, cd, or neither (gh -R names a repository the guard cannot map).
+write_settings() {  # <repo> <audience> [<allow block>]
+  printf 'night: 22:00-08:00\naudience: %s\n%s' "$2" "${3-}" > "$1/wStack.yaml"
+}
+c_push="git -C $main_repo push --force origin wstack/x"
+cd_merge="cd $main_repo && gh pr merge 1"
+other_merge='gh pr merge 1 -R acme/other'
+for clock in "$night_clock" "$day_clock"; do
+  export WSTACK_CLOCK="$clock"; when=day; [ "$clock" = "$night_clock" ] && when=night
+  # From an audience me repository into a team repository: the team rules apply.
+  write_settings "$feature_repo" me; write_settings "$main_repo" team
+  for cmd in "$c_push" "$cd_merge"; do
+    before="$(queue_entries)"; rule Bash "$cmd"
+    if [ "$when" = night ]; then
+      assert "$when: from a me repository into a team repository: $cmd: queued" '[ "$decision" = deny ] && [ "$(queue_entries)" = "$((before + 1))" ]'
+    else
+      assert "$when: from a me repository into a team repository: $cmd: asks" '[ "$decision" = ask ]'
+    fi
+  done
+  rule Bash "$other_merge"
+  if [ "$when" = night ]; then
+    assert "$when: from a me repository, gh -R: no audience me, the judge decides" '[ "$decision" = deny ] && [[ "$reason" == "wStack night: no risk judgment"* ]]'
+  else
+    assert "$when: from a me repository, gh -R: asks" '[ "$decision" = ask ]'
+  fi
+  # From a team repository into an audience me repository: the me rules apply.
+  write_settings "$feature_repo" team; write_settings "$main_repo" me
+  for cmd in "$c_push" "$cd_merge"; do
+    rule Bash "$cmd"; assert "$when: from a team repository into a me repository: $cmd: runs" '[ "$decision" = allow ] && [[ "$reason" == "wStack $when: audience me runs"* ]]'
+  done
+  rule Bash "$other_merge"
+  if [ "$when" = night ]; then
+    assert "$when: from a team repository, gh -R: queued" '[ "$decision" = deny ] && [ "$reason" = "$(queue_reason "a pull request write")" ]'
+  else
+    assert "$when: from a team repository, gh -R: asks" '[ "$decision" = ask ]'
+  fi
+done
+# The allow entries of the hook cwd do not reach another repository.
+export WSTACK_CLOCK="$day_clock"
+write_settings "$feature_repo" team "$(printf 'allow_risk_move:\n  - move: push-main\n    undo: git revert HEAD\n')"; write_settings "$main_repo" team
+rule Bash "git -C $main_repo push origin main"; assert "day: the cwd's push-main entry does not cover a push in another repository" '[ "$decision" = ask ]'
+rule Bash "cd $main_repo && git push origin main"; assert "day: nor after a cd" '[ "$decision" = ask ]'
+rule Bash "git push origin main"; assert "day: the cwd's push-main entry covers its own push" '[ "$decision" = allow ]'
+# A subshell can leave the cd behind, so every folder the command visits counts, and the strictest wins.
+write_settings "$feature_repo" team; write_settings "$main_repo" me
+rule Bash "(cd $main_repo && ls) && gh pr merge 1"; assert "day: after a subshell cd, the cwd's team rules still count" '[ "$decision" = ask ]'
+rule Bash "cd \$X && gh pr merge 1"; assert "day: a cd to a folder the guard cannot read: asks" '[ "$decision" = ask ]'
+write_settings "$feature_repo" me
+rule Bash "cd \$X && gh pr merge 1"; assert "day, from a me repository: a cd to a folder the guard cannot read: no audience me, asks" '[ "$decision" = ask ]'
+# A cd into a repository on its default branch makes a bare push a push to the default branch.
+write_settings "$feature_repo" me; write_settings "$main_repo" team
+rule Bash "cd $main_repo && git push"; assert "day: a bare push after a cd into a repository on main: asks as push-main" '[ "$decision" = ask ]'
+
 # Ruling 2: a repository with no settings file is always day, audience team, even at 23:30.
 clear_mode; rm -f "$risk_contract"
 rule Bash 'git push origin main'; assert "no settings file: a push to main asks" '[ "$decision" = ask ]'

@@ -12,8 +12,10 @@ assert "kill switch: Write into confirmed/: pass" '[ "$(decide_in "$feature_repo
 rm "$HOME/.wstack/guard-off"
 
 # Night with audience team: a step that other people can see is denied and saved in the morning queue.
+# A git -C folder counts as the target, so the quoted folders below sit inside the hook cwd's repository.
+mkdir -p "$feature_repo/a b"
 set_mode night team
-for cmd in 'git push' 'git push origin wstack/x' 'git -C /x push -u origin wstack/x' 'echo ok && git push' \
+for cmd in 'git push' 'git push origin wstack/x' 'git -C . push -u origin wstack/x' 'echo ok && git push' \
   'gh pr create --title x --body y' 'gh pr comment 1 --body x' 'gh pr review 1 --approve' 'gh pr edit 1 --title x' \
   'gh pr merge 1' 'gh pr close 1' 'gh pr ready 1' 'gh pr reopen 1' 'gh pr -R acme/x comment 1 --body x' \
   'gh issue create --title x' 'gh issue comment 1 --body x' 'gh issue close 1' \
@@ -62,8 +64,8 @@ while IFS='|' read -r cmd category; do
   assert "queue: $category: $cmd" '[ "$actual" = deny ] && [ "$(queue_entries)" = "$((before + 1))" ] && [ "$(jq -r ".[-1].category" "$risk_contract")" = "$category" ]'
 done <<'EOF'
 git push|a git push
-git -C "/a b" push origin wstack/x|a git push
-git -C '/a b' push|a git push
+git -C "a b" push origin wstack/x|a git push
+git -C 'a b' push|a git push
 git push origin fix--dry-run-flag|a git push
 git push origin wstack/x # --dry-run|a git push
 bash -c "git -C '/a b' push"|a git push

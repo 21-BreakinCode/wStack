@@ -36,6 +36,7 @@ two_sources_call="bash /p/scripts/risk-record.sh --source consent --source judge
 nested_call="bash -c 'bash /p/scripts/risk-record.sh --source jud\"\"ge $record_args'"
 queue_call='bash /p/scripts/risk-record.sh --source queue --cwd /w --command "gh pr comment 1" --category x --reason x'
 quiet_call='bash /p/scripts/risk-record.sh --source quiet --cwd /w --command "gh pr comment 1" --category x --reason x'  # the old name opens nothing now, so only the judge passes
+night_call='bash /p/scripts/risk-record.sh --source night --cwd /w --command "gh pr merge 1" --category x --undo yes --reach self --reason x'  # a night entry is the guard's own record
 lookup_call='bash /p/scripts/risk-record.sh lookup --cwd /w --command "gh pr merge 1"'
 report_call='python3 /p/scripts/lib/risk_contract.py report --since 2026-11-29T00:00:00Z'
 git_add_call='git add scripts/risk-record.sh'
@@ -82,6 +83,8 @@ none||queue_call|pass|
 night||queue_call|pass|
 none||quiet_call|ask|$ask_reason
 night||quiet_call|deny|$deny_reason
+none||night_call|ask|$ask_reason
+night||night_call|deny|$deny_reason
 none||lookup_call|pass|
 night||lookup_call|pass|
 night||report_call|pass|

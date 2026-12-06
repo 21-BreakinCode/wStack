@@ -155,7 +155,7 @@ deploy_commands=("npm publish" "gh release create" "docker push" "terraform appl
 # force-push, or branch-delete. The class reads every word, so the word order never picks it. --mirror, --all, and a
 # push with two kinds (a force push to the default branch) set no class: no rule places them, so the judge or the user does.
 push_is_risky() {  # <words...>, starting at the word "git"
-  local word bare repo_dir="$cwd" current positional=0 seen_push=0 skip_next="" refspec_is_current=0 push_kinds=""
+  local word bare repo_dir="" current positional=0 seen_push=0 skip_next="" refspec_is_current=0 push_kinds="" base branch_dir
   add_push_kind() { [[ "$push_kinds" == *" $1"* ]] || push_kinds+=" $1"; }
   push_class=""
   shift  # drop "git"
@@ -194,16 +194,60 @@ push_is_risky() {  # <words...>, starting at the word "git"
   done
   [ "$seen_push" = 1 ] || return 1
   if [[ "$push_kinds" != *push-main* ]] && { [ "$positional" -le 1 ] || [ "$refspec_is_current" = 1 ]; }; then  # no refspec, HEAD, or @: pushes the current branch
-    case "$repo_dir" in /*) ;; *) repo_dir="$cwd/$repo_dir" ;; esac
-    current="$(safe_git -C "$repo_dir" symbolic-ref --short HEAD 2>/dev/null || true)"  # expected: a detached HEAD or no repository is no default branch
-    for bare in "${default_branches[@]}"; do
-      [ "$current" != "$bare" ] || add_push_kind push-main
-      [ "$switches_to_default" != 1 ] || add_push_kind push-main  # an earlier segment switched to the default branch
-    done
+    # The branch of each folder the segment can run in: the hook cwd, or the folders of earlier cd steps.
+    while IFS= read -r base; do
+      case "$repo_dir" in "") branch_dir="${base:-$cwd}" ;; /*) branch_dir="$repo_dir" ;; *) branch_dir="${base:-$cwd}/$repo_dir" ;; esac
+      current="$(safe_git -C "$branch_dir" symbolic-ref --short HEAD 2>/dev/null || true)"  # expected: a detached HEAD or no repository is no default branch
+      for bare in "${default_branches[@]}"; do
+        [ "$current" != "$bare" ] || add_push_kind push-main
+        [ "$switches_to_default" != 1 ] || add_push_kind push-main  # an earlier segment switched to the default branch
+      done
+    done <<< "${segment_bases:-$cwd}"
   fi
   [ -n "$push_kinds" ] || return 1
   case "$push_kinds" in *wide*|" "*" "*) ;; *) push_class="${push_kinds# }" ;; esac  # one kind names the class
   return 0
+}
+
+# Prints the folder word of a cd or pushd segment ($HOME for none, ~ expanded). Fails for a target that is not a
+# literal (a variable, a substitution, "-", a stack number, a glob), or a segment that xargs cannot read (ruling R154).
+cd_folder_word() {  # <segment>
+  local words_text word dir="" seen_cd=0
+  words_text="$(printf '%s\n' "$1" | xargs printf '%s\n' 2>/dev/null)" || return 1  # expected: quotes xargs cannot read are a folder the guard cannot read
+  while IFS= read -r word; do
+    if [ "$seen_cd" = 0 ]; then case "$word" in cd|pushd) seen_cd=1 ;; esac; continue; fi
+    case "$word" in -L|-P|-e|-@|-n|--) ;; *) dir="$word"; break ;; esac
+  done <<< "$words_text"
+  case "$dir" in  # a glob, a brace list, ~- and ~user expand in the shell, so the guard cannot read them
+    "") dir="$HOME" ;;
+    *'$'*|*'`'*|-|[-+][0-9]*|*[*?[{]*) return 1 ;;
+    "~"|"~/"*) dir="$HOME${dir#\~}" ;;
+    "~"*) return 1 ;;
+  esac
+  printf '%s\n' "$dir"
+}
+
+# Prints the folders a git segment runs in: its -C folder against each base folder, else the base folders.
+# Fails for a -C folder that is not a literal, more than one -C, or a segment that xargs cannot read.
+git_c_folders() {  # <segment> <base folders, one per line>
+  local words_text word next="" seen_git=0 dir="" c_count=0 base folders=""
+  words_text="$(printf '%s\n' "$1" | xargs printf '%s\n' 2>/dev/null)" || return 1  # expected: quotes xargs cannot read are a folder the guard cannot read
+  while IFS= read -r word; do
+    if [ -n "$next" ]; then [ "$next" = C ] && { dir="$word"; c_count=$((c_count + 1)); }; next=""; continue; fi
+    if [ "$seen_git" = 0 ]; then [ "${word##*/}" != git ] || seen_git=1; continue; fi
+    case "$word" in -C) next=C ;; -c) next=value ;; -*) ;; *) break ;; esac
+  done <<< "$words_text"
+  [ "$c_count" -le 1 ] || return 1
+  if [ -z "$dir" ]; then printf '%s\n' "$2"; return 0; fi
+  case "$dir" in
+    *'$'*|*'`'*|*[*?[{]*) return 1 ;;
+    "~"|"~/"*) dir="$HOME${dir#\~}" ;;
+    "~"*) return 1 ;;
+  esac
+  while IFS= read -r base; do
+    case "$dir" in /*) folders+="$dir"$'\n' ;; *) folders+="$base/$dir"$'\n' ;; esac
+  done <<< "$2"
+  printf '%s\n' "${folders%$'\n'}"
 }
 
 # Read-only exemption. Off when the whole command can run text as code or fan out to another command.
@@ -245,47 +289,53 @@ is_read_only_segment() {  # <segment>
   return 1
 }
 
-# Sets $reason for one command segment, and $step_class to its allow_risk_move name, or empty when no rule places it.
+# Sets $reason for one command segment, and $step_class to its allow_risk_move names, joined by commas. A merge that
+# deletes the branch needs both merge and branch-delete. Each kind of risky step is checked, and a segment with two
+# kinds (a push whose option names a deploy) gets no class: no rule places it. The first kind names the reason.
 judge_segment() {
-  local segment="$1" deploy_command bare first_word
+  local segment="$1" deploy_command bare first_word risky_kinds=0 kind_class=""
+  add_risky_kind() { [ -n "$reason" ] || { reason="$1"; kind_class="$2"; }; risky_kinds=$((risky_kinds + 1)); }
   for bare in "${default_branches[@]}"; do
     [[ "$segment" =~ ^[[:space:]]*${command_prefix}${optional_quote}([^[:space:]]*/)?git${optional_quote}${cf_flags}${space}(checkout|switch)([[:space:]]+-[^[:space:]]+)*${space}${optional_quote}${bare}${optional_quote}([^[:alnum:]_./-]|$) ]] && switches_to_default=1
   done
   if [[ "$segment" =~ ${start}gh${cf_flags}${space}pr${cf_flags}${space}merge ]]; then
-    reason="a pull request merge"; step_class=merge
+    if [[ "$segment" =~ [[:space:]](-d|--delete-branch)([[:space:]]|$) ]]; then add_risky_kind "a pull request merge" merge,branch-delete
+    else add_risky_kind "a pull request merge" merge; fi
   elif [[ "$segment" =~ ${start}gh${space}api.*pulls/[^[:space:]]+/merge ]]; then
-    reason="a pull request merge through the API"; step_class=merge
-  elif [[ "$segment" =~ ${start}gh${cf_flags}${space}pr${cf_flags}${space}close.*([[:space:]]-d([[:space:]]|$)|--delete-branch) ]]; then
-    reason="a pull request close with a remote branch delete"; step_class=branch-delete
-  elif [[ "$segment" =~ ${start}gh${space}repo${space}delete ]]; then
-    reason="a repository delete"; step_class=repo-delete
-  elif [[ "$segment" =~ ${start}cf${cf_flags}${space}r2${cf_flags}${space}objects${cf_flags}${space}[a-z-]*delete ]]; then
-    reason="an R2 object delete"; step_class=r2-delete
+    add_risky_kind "a pull request merge through the API" merge
+  fi
+  if [[ "$segment" =~ ${start}gh${cf_flags}${space}pr${cf_flags}${space}close.*([[:space:]]-d([[:space:]]|$)|--delete-branch) ]]; then
+    add_risky_kind "a pull request close with a remote branch delete" branch-delete
+  fi
+  if [[ "$segment" =~ ${start}gh${space}repo${space}delete ]]; then add_risky_kind "a repository delete" repo-delete; fi
+  if [[ "$segment" =~ ${start}cf${cf_flags}${space}r2${cf_flags}${space}objects${cf_flags}${space}[a-z-]*delete ]]; then
+    add_risky_kind "an R2 object delete" r2-delete
   elif [[ "$segment" =~ ${start}cf${cf_flags}${space}r2${cf_flags}${space}buckets${cf_flags}${space}delete ]]; then
-    reason="an R2 bucket delete"; step_class=r2-delete
+    add_risky_kind "an R2 bucket delete" r2-delete
   elif [[ "$segment" =~ ${start}cf${cf_flags}${space}r2${cf_flags}${space}buckets${cf_flags}${space}jobs${cf_flags}${space}create ]]; then
-    reason="an R2 bucket job (a prefixDelete job deletes objects or empties the bucket)"; step_class=r2-delete
+    add_risky_kind "an R2 bucket job (a prefixDelete job deletes objects or empties the bucket)" r2-delete
   # evidence-delete.sh left wStack in 0.26.0, but older plugin versions in the cache still hold it.
   elif [[ "$segment" =~ ${start}[^[:space:]]*evidence-delete\.sh${optional_quote}([[:space:]]|$) && "$segment" != *"--dry-run"* ]]; then
-    reason="an R2 evidence delete (evidence-delete.sh runs cf delete commands)"; step_class=r2-delete
-  else
-    for deploy_command in "${deploy_commands[@]}"; do
-      if [[ "$segment" =~ ${start}${deploy_command// /$space} ]]; then
-        reason="a deploy or publish ($deploy_command)"; step_class=deploy
-        return 0
-      fi
-    done
-    # shellcheck disable=SC2086
-    set -- $segment
-    while [ "$#" -gt 0 ]; do
-      first_word="${1//[\'\"]/}"
-      if [ "${first_word##*/}" = "git" ] && push_is_risky "$@"; then
-        reason="a git push to the default branch, a force push, or a remote delete"; step_class="$push_class"
-        break
-      fi
-      shift
-    done
+    add_risky_kind "an R2 evidence delete (evidence-delete.sh runs cf delete commands)" r2-delete
   fi
+  for deploy_command in "${deploy_commands[@]}"; do
+    if [[ "$segment" =~ ${start}${deploy_command// /$space} ]]; then
+      add_risky_kind "a deploy or publish ($deploy_command)" deploy
+      break
+    fi
+  done
+  # shellcheck disable=SC2086
+  set -- $segment
+  while [ "$#" -gt 0 ]; do
+    first_word="${1//[\'\"]/}"
+    if [ "${first_word##*/}" = "git" ] && push_is_risky "$@"; then
+      add_risky_kind "a git push to the default branch, a force push, or a remote delete" "$push_class"
+      break
+    fi
+    shift
+  done
+  step_class=""
+  [ "$risky_kinds" -gt 1 ] || step_class="$kind_class"
   return 0
 }
 
@@ -410,17 +460,9 @@ stack_hooks_reason() {  # <segment>: prints the reason, or nothing for a call th
 # (a variable, a substitution, "-", or a stack number), or a segment that xargs cannot read, sets $unknown_folder.
 # A relative target counts from the hook cwd and from the target of the cd before it.
 add_cd_folder() {  # <segment>
-  local words_text word dir="" seen_cd=0
-  words_text="$(printf '%s\n' "$1" | xargs printf '%s\n' 2>/dev/null)" || { unknown_folder=1; return 0; }  # expected: quotes xargs cannot read count as an unknown folder
-  while IFS= read -r word; do
-    if [ "$seen_cd" = 0 ]; then case "$word" in cd|pushd) seen_cd=1 ;; esac; continue; fi
-    case "$word" in -L|-P|-e|-@|-n|--) ;; *) dir="$word"; break ;; esac
-  done <<< "$words_text"
-  case "$dir" in  # a glob, a brace list, ~- and ~user expand in the shell, so the guard cannot read them (ruling R154)
-    "") dir="$HOME" ;;
-    *'$'*|*'`'*|-|[-+][0-9]*|*[*?[{]*) unknown_folder=1; return 0 ;;
-    "~"|"~/"*) dir="$HOME${dir#\~}" ;;
-    "~"*) unknown_folder=1; return 0 ;;
+  local dir
+  dir="$(cd_folder_word "$1")" || { unknown_folder=1; return 0; }  # handled: a folder the guard cannot read sets unknown_folder
+  case "$dir" in
     /*) ;;
     *) push_dirs+="$cwd/$dir"$'\n'; dir="$last_folder/$dir" ;;
   esac
@@ -539,10 +581,64 @@ queue_step() {  # <category>: records the command with --source queue and denies
   fi
   emit_json deny "$queue_reason"
 }
+# The mode and audience of a folder, read once per folder: settings_cache_init holds only the hook cwd.
+folder_settings=""
+read_folder() {  # <folder>: sets folder_mode (night|day) and folder_audience (me|team)
+  local entry rest
+  while IFS= read -r entry; do
+    [ "${entry%%$'\t'*}" = "$1" ] || continue
+    rest="${entry#*$'\t'}"; folder_mode="${rest%% *}"; folder_audience="${rest#* }"; return 0
+  done <<< "$folder_settings"
+  folder_mode="$(mode_with_source "$1")"; folder_mode="${folder_mode%% *}"
+  folder_audience="$(settings_audience "$1")"
+  folder_settings+="$1"$'\t'"$folder_mode $folder_audience"$'\n'
+}
+any_folder_is() {  # <night team|night> <folders, one per line>: succeeds when a folder is in that mode (and audience)
+  local folder
+  while IFS= read -r folder; do
+    [ -n "$folder" ] || continue
+    read_folder "$folder"
+    [ "$folder_mode" = night ] || continue
+    [ "$1" = night ] || [ "$folder_audience" = team ] && return 0
+  done <<< "$2"
+  return 1
+}
+# Target folders (review fix 1): the rules of the repository a segment acts on count, not those of the hook cwd. A segment
+# runs in the hook cwd, in the folder of an earlier cd or pushd, or in its git -C folder. A subshell, a pipe, a background
+# step, or popd can leave a cd behind, so in such a command every folder the command visits counts for each later segment.
+# gh -R, --repo, or GH_REPO, or a folder the guard cannot read, leaves the segment unresolved.
+cd_command='^[[:space:]]*((then|do|else|\{|!|builtin|command)[[:space:]]+)*(cd|pushd)([[:space:]]|$)'
+folders_can_stay='[()`]|(^|[^|])\|([^|]|$)|(^|[^&>])&([^&>]|$)|(^|[^[:alnum:]_])popd([^[:alnum:]_]|$)'
+gh_other_repo="${start}gh[[:space:]].*[[:space:]](-R|--repo)([[:space:]=]|[^[:space:]-])"
+union_folders=0; [[ "$command_text" =~ $folders_can_stay ]] && union_folders=1
+base_folders="$cwd" base_unresolved=0 all_folders="$cwd" run_folders="" any_unresolved=0 segment_count=0
+segment_folder_list=() segment_unresolved=()
+while IFS= read -r segment; do
+  folders="$base_folders" unresolved="$base_unresolved"
+  if [[ "$segment" =~ $cd_command ]]; then
+    if cd_dir="$(cd_folder_word "$segment")"; then
+      new_base=""
+      while IFS= read -r base; do case "$cd_dir" in /*) new_base+="$cd_dir"$'\n' ;; *) new_base+="$base/$cd_dir"$'\n' ;; esac; done <<< "$base_folders"
+      new_base="${new_base%$'\n'}"; all_folders+=$'\n'"$new_base"
+      if [ "$union_folders" = 1 ]; then base_folders+=$'\n'"$new_base"; else base_folders="$new_base"; fi
+    else
+      base_unresolved=1
+    fi
+    folders=""  # a cd step itself shows nothing to anyone
+  elif [[ "$segment" == *git* && "$segment" =~ [[:space:]]-C ]]; then
+    if git_folders="$(git_c_folders "$segment" "$base_folders")"; then folders="$git_folders"; all_folders+=$'\n'"$folders"; else unresolved=1; fi
+  fi
+  if [[ "$segment" =~ $gh_other_repo || ( "$command_text" == *GH_REPO* && "$segment" =~ ${start}gh[[:space:]] ) ]]; then unresolved=1; fi
+  segment_folder_list[segment_count]="$folders"; segment_unresolved[segment_count]="$unresolved"
+  segment_count=$((segment_count + 1))
+  [ "$unresolved" = 0 ] || any_unresolved=1
+  [ -z "$folders" ] || [[ $'\n'"$run_folders" == *$'\n'"$folders"$'\n'* ]] || run_folders+="$folders"$'\n'
+done <<< "$separated"
 # Ruling RF6c (2): the judge's plain record call above only writes the local contract, so the queue never holds it.
-# The queue comes before the kill switch, so the switch never lets a visible step through.
+# The queue comes before the kill switch, so the switch never lets a visible step through. It applies when a folder a
+# step runs in is night with audience team, or a step is unresolved and any folder of the command is.
 queued_category=""
-if queue_on; then
+if any_folder_is "night team" "$run_folders" || { [ "$any_unresolved" = 1 ] && any_folder_is "night team" "$all_folders"; }; then
   queued_category="$(queue_category "$command_text")" || queued_category="unreadable"  # a failed check queues the step
   [ "$queued_category" != unreadable ] || queued_category="unreadable command"
 fi
@@ -601,7 +697,6 @@ add_gate() {  # <reason> <category>: a rule that needs the user's own yes (rulin
 }
 # Rule 4 reads each cd and pushd only in a command that can skip the pre-push check, so other commands pay nothing.
 push_dirs="$cwd"$'\n' last_folder="$cwd" unknown_folder=0
-cd_command='^[[:space:]]*((then|do|else|\{|!|builtin|command)[[:space:]]+)*(cd|pushd)([[:space:]]|$)'
 if [[ "$command_text" == *--no-verify* || "$command_text" == *WSTACK_STACK_CHECK* ]]; then
   while IFS= read -r segment; do
     [[ ! "$segment" =~ $cd_command ]] || add_cd_folder "$segment"
@@ -656,20 +751,61 @@ if [ "$runs_raw_docker" = 1 ]; then
     break
   done < <(find "$HOME/.wstack/stacks" -mindepth 2 -maxdepth 2 -name plan.json 2>/dev/null)  # expected: no stacks folder means no stack is up
 fi
-# Every risky segment counts: the first reason names the step, and the class of each segment decides the audience and
-# allow_risk_move rules. A segment with no class is one that no rule places.
-first_reason="" first_class="" risky_segments="" unplaced=0 undo=yes
+# allow_risk_move: the folder's entries cover a segment when each of its classes has an entry whose match, when given,
+# matches that segment. A malformed entry is skipped by allow_risk_moves, so it never allows.
+allow_covers() {  # <segment> <classes, joined by commas> <folder>
+  local entries segment_class move match covered
+  entries="$(allow_risk_moves "$3")"
+  [ -n "$entries" ] || return 1
+  for segment_class in ${2//,/ }; do
+    covered=0
+    while IFS=$'\t' read -r move match; do
+      [ "$move" = "$segment_class" ] || continue
+      if [ -z "$match" ] || [[ "$1" =~ $match ]]; then covered=1; break; fi
+    done <<< "$entries"
+    [ "$covered" = 1 ] || return 1
+  done
+}
+# Rates one risky segment by the rules of each folder it acts on (review fix 1). Ranks: 0 runs, 1 the judge decides,
+# 2 asks (queued at night), 3 queued. The strictest folder wins, and the strictest segment wins for the command.
+rate_segment() {  # <segment> <classes> <unresolved 0|1> <folders, one per line>
+  local folder rank=0 folder_rank
+  if [ "$3" = 1 ]; then  # no audience me and no allow entries: day + team, or the night rules of any folder involved
+    if any_folder_is "night team" "$all_folders"; then rank=3
+    elif any_folder_is night "$all_folders"; then rank=1; judge_mode=night
+    else rank=2; fi
+  else
+    while IFS= read -r folder; do
+      read_folder "${folder:-$cwd}"
+      case "$folder_mode $folder_audience" in
+        "night team") folder_rank=3 ;;
+        *" me")
+          if [ -z "$2" ]; then folder_rank=1; [ "$folder_mode" = day ] || judge_mode=night
+          else folder_rank=0; run_by_audience=1; [ -n "$run_mode" ] || run_mode="$folder_mode"; fi ;;
+        *)
+          if [ -n "$2" ] && allow_covers "$1" "$2" "${folder:-$cwd}"; then
+            folder_rank=0
+            [ -n "$allow_note" ] || allow_note="wStack day: allow_risk_move ${2//,/ and } covers $reason. Undo: $(allow_risk_move_undo "${2%%,*}" "${folder:-$cwd}")"
+          else folder_rank=2; fi ;;
+      esac
+      [ "$folder_rank" -le "$rank" ] || rank="$folder_rank"
+    done <<< "${4:-$cwd}"
+  fi
+  [ "$rank" -le "$risky_rank" ] || risky_rank="$rank"
+}
+# Every risky segment counts: the first reason names the step, and each segment is rated by its own folders.
+first_reason="" undo=yes risky_rank=0 judge_mode=day run_mode="" run_by_audience=0 allow_note="" segment_index=0
 while IFS= read -r segment; do
+  segment_bases="${segment_folder_list[segment_index]}" segment_unknown="${segment_unresolved[segment_index]}"
+  segment_index=$((segment_index + 1))
   reason="" step_class=""
   judge_segment "$segment"
   [ -n "$reason" ] || continue
-  [ -n "$first_reason" ] || { first_reason="$reason"; first_class="$step_class"; }
-  [ -n "$step_class" ] || unplaced=1
-  case "$step_class" in repo-delete|r2-delete) undo=no ;; esac
-  risky_segments+="$step_class $segment"$'\n'
+  [ -n "$first_reason" ] || first_reason="$reason"
+  case ",$step_class," in *,repo-delete,*|*,r2-delete,*) undo=no ;; esac
+  rate_segment "$segment" "$step_class" "$segment_unknown" "$segment_bases"
 done <<< "$separated"
 reason="$first_reason"
-audience="$(settings_audience "$cwd")"
 
 # A --source night entry lists a step in the report. The audience or the night rules allow the step already, so a failed
 # record never blocks it (ruling 3): errors.log names the failure.
@@ -704,21 +840,24 @@ judge_step() {  # <night|day>: returns on proceed. Denies on hold or stop. With 
   esac
   exit 0
 }
-# allow_risk_move by day in a team repository: every risky segment needs an entry for its class, and the entry's match,
-# when given, must match that segment. A malformed entry is skipped by allow_risk_moves, so it never allows.
-allow_covers_all() {
-  local entries line segment_class segment move match covered
-  entries="$(allow_risk_moves "$cwd")"
-  [ -n "$entries" ] || return 1
-  while IFS= read -r line; do
-    [ -n "$line" ] || continue
-    segment_class="${line%% *}" segment="${line#* }" covered=0
-    while IFS=$'\t' read -r move match; do
-      [ "$move" = "$segment_class" ] || continue
-      if [ -z "$match" ] || [[ "$segment" =~ $match ]]; then covered=1; break; fi
-    done <<< "$entries"
-    [ "$covered" = 1 ] || return 1
-  done <<< "$risky_segments"
+# Acts on the rank of the risky segments. 3 queues. 2 queues at night and returns by day for the caller to ask. 1 runs
+# the judge. 0 records an audience me step. Sets risky_allow_line for an allowed step.
+risky_allow_line=""
+risky_outcome() {  # <night|day>: the mode of the hook cwd
+  [ -n "$reason" ] || return 0  # expected: no risky step, so nothing to rate
+  case "$risky_rank" in
+    3) queue_step "$reason"; exit 0 ;;
+    2) [ "$1" = day ] && return 0; queue_step "$reason"; exit 0 ;;
+    1) [ "$1" = day ] || judge_mode=night
+       judge_step "$judge_mode"
+       risky_allow_line="wStack $judge_mode: a proceed judgment covers $reason" ;;
+    *) if [ "$run_by_audience" = 1 ]; then
+         record_night "$reason" "audience me runs a risky step" "$undo"
+         risky_allow_line="wStack $run_mode: audience me runs $reason"
+       else
+         risky_allow_line="$allow_note"
+       fi ;;
+  esac
 }
 
 # Night (spec "Guard rules"): the guard never asks. It allows or denies, then exits.
@@ -733,16 +872,8 @@ night_decision() {
   done <<< "$consent_categories"
   if [ -n "$hold_categories" ]; then hold_for_consent "$command_text" "$hold_categories" "$hold_lines$mode_reasons$docker_reason"; exit 0; fi
   if [ -n "$mode_reasons$docker_reason" ]; then emit_json deny "$(printf '%s' "$mode_reasons$docker_reason")"; exit 0; fi
-  if [ -n "$reason" ]; then
-    if [ "$audience" = team ]; then queue_step "$reason"; exit 0; fi
-    if [ "$unplaced" = 1 ]; then
-      judge_step night
-      allow_lines+="wStack night: a proceed judgment covers $reason"$'\n'
-    else
-      record_night "$reason" "audience me runs a risky step at night" "$undo"
-      allow_lines+="wStack night: audience me runs $reason"$'\n'
-    fi
-  fi
+  risky_outcome night
+  [ -z "$risky_allow_line" ] || allow_lines+="$risky_allow_line"$'\n'
   if [ -n "$run_categories" ]; then
     record_night "$run_categories" "night runs a /stack approval and lists it in the report"
     allow_lines+="wStack night: $run_categories runs and is listed in the report."$'\n'
@@ -753,7 +884,9 @@ night_decision() {
 }
 if night_on; then night_decision; fi
 
-# Day: the stack rules ask, then audience me runs a risky step, and audience team asks unless allow_risk_move names it.
+# Day in the hook cwd: a step that a night team repository sees is queued first. Then the stack rules ask. Then each
+# risky segment follows its folder: audience me runs, and audience team asks unless allow_risk_move names it.
+if [ -n "$reason" ] && [ "$risky_rank" = 3 ]; then queue_step "$reason"; exit 0; fi
 stack_reasons+="$mode_reasons"
 if [ -n "$stack_reasons$subs_reasons" ]; then  # stack rules (1, 2, 5, 6, 7) show their own reasons, and any other risk
   [ -z "$reason" ] || stack_reasons+="wStack guard: $reason. This step cannot be undone."$'\n'
@@ -763,15 +896,7 @@ if [ -n "$stack_reasons$subs_reasons" ]; then  # stack rules (1, 2, 5, 6, 7) sho
   exit 0
 fi
 [ -n "$reason" ] || exit 0  # expected: no risky step found
-if [ "$audience" = me ]; then
-  if [ "$unplaced" = 1 ]; then judge_step day; emit_json allow "wStack day: a proceed judgment covers $reason"; exit 0; fi
-  record_night "$reason" "audience me runs a risky step by day" "$undo"
-  emit_json allow "wStack day: audience me runs $reason"
-  exit 0
-fi
-if [ "$unplaced" = 0 ] && allow_covers_all; then
-  emit_json allow "wStack day: allow_risk_move $first_class covers $reason. Undo: $(allow_risk_move_undo "$first_class" "$cwd")"
-  exit 0
-fi
+risky_outcome day
+if [ -n "$risky_allow_line" ]; then emit_json allow "$risky_allow_line"; exit 0; fi
 
 emit ask "wStack guard: $reason. This step cannot be undone. Ask the user first."
