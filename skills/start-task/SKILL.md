@@ -12,6 +12,7 @@ Pick the mode from the arguments.
 |---|---|
 | `--task <task_id>` | work |
 | `--continue [<job folder, job.md, handover note, or note path>]` | continue |
+| `--light <idea>` or `--full <idea>` | launch, with a size flag |
 | any other text | launch |
 | none | resume |
 
@@ -61,6 +62,8 @@ The argument is a rough idea. Run these steps in order.
 | 6 | git failed to create the worktree | Print the error from stderr. Stop. |
 | 7 | the repository has no `wStack.yaml` | The script cancelled the task. Align the repository now: read `${CLAUDE_PLUGIN_ROOT}/skills/align-contract/SKILL.md` and run its flow with the repository path as the one target. Its Phase 4a still asks the user before any write. If the flow wrote the settings file, run steps 5 and 6 again. Otherwise stop. |
 | 1 | bad input | Print stderr. Stop. |
+
+Size flag: `--light` asks for the light path of a small task, and `--full` forces the normal path. Drop the flag from the idea text. In step 5, add `--size-flag light` or `--size-flag full`. The script writes it as `size_flag` in `spec.md`, and Confirmation reads it in "Task size".
 
 `new-task-folder.sh` writes the idea text under `## Goal` in `spec.md`. Work mode reads the idea there.
 

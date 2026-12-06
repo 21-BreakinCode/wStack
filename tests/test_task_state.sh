@@ -53,6 +53,16 @@ assert "init: handoff starts empty" '[ "$(jq_state .handoff.base_commit)" = null
 run init "$task_dir"
 assert "init: refuses an existing file" '[ "$rc" = 1 ] && [[ "$err" == *"already exists"* ]]'
 
+# size
+run size "$task_dir" small
+assert "size: sets small" '[ "$rc" = 0 ] && [ "$(jq_state .size)" = small ]'
+run size "$task_dir" normal
+assert "size: sets normal" '[ "$rc" = 0 ] && [ "$(jq_state .size)" = normal ]'
+run size "$task_dir" huge
+assert "size: a value that is not small or normal is a bad call and changes nothing" '[ "$rc" = 2 ] && [ "$(jq_state .size)" = normal ]'
+run size "$work_dir/none" small
+assert "size: no state.json exits 1 and names init" '[ "$rc" = 1 ] && [[ "$err" == *init* ]]'
+
 # checks-from-plan
 run checks-from-plan "$task_dir"
 assert "checks-from-plan: 5 checks, the skip line and the sub-item are not checks" '[ "$rc" = 0 ] && [ "$(jq_state ".checks | length")" = 5 ]'

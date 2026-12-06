@@ -51,6 +51,17 @@ The contract file changes in two places only: G4 applies the merged write-backs 
 
 Status stays `drafting` until the page exists.
 
+## Task size
+
+Run this after step 4 and before step 5. If `$task_dir/state.json` does not exist, skip it. An old task takes the normal path.
+
+- Count the repository paths in `## Scope` and `## Moves and renames`. A path in both sections counts once. A spec that plans no repository change counts 0.
+- Read the flag: `(source "$scripts/lib/frontmatter.sh" && fm_get "$task_dir/spec.md" size_flag)`. With `light`, the size is `small`. With `full`, the size is `normal`. With no flag, apply the rule. If the count is 3 or less and `## Non-undoable steps` is `None`, the size is `small`. Otherwise it is `normal`.
+- Set it: `python3 "$scripts/task-state.py" size "$task_dir" <size>`. If it exits non-zero, show its stderr text to the user and use `normal`.
+- Write the `step` line `size: <size>, paths: <count>, flag: <light, full, or none>` in `run-log.md`. The retro counts the failed small tasks from this line.
+
+A small task takes the light path in "Show the spec". It skips steps 5 and 6, so it builds no spec page. Step 7 stays the same. Step 8 changes: set `status` to `awaiting-approval`, show the spec text in the chat, and ask the user to type `approve`, `change <what>`, or `stop`. Post no Inbox ask. On entry with `awaiting-approval`, a small task skips the page check and goes straight to "The answer". A changed spec runs "Task size" again.
+
 ## Show the spec
 
 5. Set `$work_dir` to `/tmp/wstack-evidence/<task_id>/page/`, and run `mkdir -p "$work_dir"`. The page builder writes the page from `spec.md` and `contract.gate-patch.yaml`. It adds the title. You write no draft. When you shorten the spec text in step 6, follow `${CLAUDE_PLUGIN_ROOT}/templates/page-guide.md`.

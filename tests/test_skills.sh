@@ -309,4 +309,15 @@ assert "audit-review deletes no R2 evidence" '! grep -qF "evidence-delete.sh" "$
 board_status=0
 board_hits="$(git -C "$repo_root" grep -lF "board.sh" -- . ':!CHANGELOG.md' ':!docs/decisions.md' ':!docs/superpowers' ':!tests/spikes' ':!tests/test_skills.sh')" || board_status=$?
 assert "no file outside CHANGELOG.md and docs/decisions.md names board.sh" '[ "$board_status" -eq 1 ] && [ -z "$board_hits" ]'
+
+start_skill="$repo_root/skills/start-task/SKILL.md"
+confirmation="$repo_root/skills/start-task/references/confirmation.md"
+verify="$repo_root/skills/start-task/references/verify.md"
+assert "light path: start-task lists --light and --full as launch flags" 'grep -qF "| \`--light <idea>\` or \`--full <idea>\` | launch, with a size flag |" "$start_skill"'
+assert "light path: launch passes the flag to new-task-folder.sh" 'grep -qF "add \`--size-flag light\` or \`--size-flag full\`" "$start_skill"'
+assert "light path: Confirmation reads size_flag and sets the size with task-state.py size" 'grep -qF "fm_get \"\$task_dir/spec.md\" size_flag" "$confirmation" && grep -qF "task-state.py\" size \"\$task_dir\" <size>" "$confirmation"'
+assert "light path: Confirmation counts the paths of Scope and Moves and renames and logs size and count" 'grep -qF "Count the repository paths in \`## Scope\` and \`## Moves and renames\`" "$confirmation" && grep -qF "size: <size>, paths: <count>, flag:" "$confirmation"'
+assert "light path: a task with no state.json takes the normal path" 'grep -qF "If \`\$task_dir/state.json\` does not exist, skip it. An old task takes the normal path." "$confirmation"'
+assert "light path: a small task shows the spec in the chat and posts no spec ask, step 7 stays" 'grep -qF "show the spec text in the chat" "$confirmation" && grep -qF "Post no Inbox ask." "$confirmation" && grep -qF "Step 7 stays the same." "$confirmation"'
+assert "light path: Verify skips the reviewer of a small task only when no check touches code" 'grep -qF "A small task skips the reviewer unless a check touches code." "$verify" && grep -qF "review skipped: small task, no check touches code" "$verify" && grep -qF "With no \`state.json\`, always run step 4." "$verify"'
 finish

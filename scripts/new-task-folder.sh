@@ -2,6 +2,7 @@
 # Usage: new-task-folder.sh --vault <abs> --tasks-dir <rel> --slug <slug>
 #          [--date YYYY-MM-DD] [--work-type code|ops|thinking|blog|video|contract] [--repo owner/repo]
 #          [--idea <text>]   (written under ## Goal in spec.md as one line, and its first line as the Goal line of task.md)
+#          [--size-flag light|full]   (the /wstack:start-task flag, written as size_flag in spec.md for Confirmation)
 # Creates <task folder>/task.md, <task folder>/work/{spec,run-log,review,report}.md, and work/state.json (task-state.py init).
 # Prints the absolute work/ folder path as the last stdout line.
 set -euo pipefail
@@ -11,10 +12,10 @@ source "$script_dir/lib/task-dir.sh"
 templates_dir="$script_dir/../templates"
 fail() { echo "new-task-folder: $1" >&2; exit 1; }
 
-vault="" tasks_dir="" slug="" date_stamp="$(date +%Y-%m-%d)" work_type=code repo="" idea=""
+vault="" tasks_dir="" slug="" date_stamp="$(date +%Y-%m-%d)" work_type=code repo="" idea="" size_flag=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --vault|--tasks-dir|--slug|--date|--work-type|--repo|--idea) [ "$#" -ge 2 ] || fail "missing value for $1" ;;
+    --vault|--tasks-dir|--slug|--date|--work-type|--repo|--idea|--size-flag) [ "$#" -ge 2 ] || fail "missing value for $1" ;;
     *) fail "unknown argument: $1" ;;
   esac
   case "$1" in
@@ -25,6 +26,7 @@ while [ "$#" -gt 0 ]; do
     --work-type) work_type="$2" ;;
     --repo) repo="$2" ;;
     --idea) idea="$2" ;;
+    --size-flag) size_flag="$2" ;;
   esac
   shift 2
 done
@@ -32,6 +34,7 @@ done
 slug_ok "$slug" || fail "bad slug: $slug"
 [[ "$date_stamp" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || fail "bad date: $date_stamp"
 case "$work_type" in code|ops|thinking|blog|video|contract) ;; *) fail "bad work type: $work_type" ;; esac
+case "$size_flag" in ''|light|full) ;; *) fail "bad size flag: $size_flag (use light or full)" ;; esac
 [ -z "$repo" ] || [[ "$repo" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || fail "bad repo: $repo"
 [[ "$vault" = /* ]] && [ -d "$vault" ] || fail "vault is not an absolute existing directory: $vault"
 [ -n "$tasks_dir" ] && [[ "$tasks_dir" != /* ]] && [[ "/$tasks_dir/" != *"/../"* ]] || fail "bad tasks dir: $tasks_dir"
@@ -77,5 +80,6 @@ if [ -n "$idea" ]; then
     "$work_folder/spec.md" >"$work_folder/spec.md.tmp"
   mv "$work_folder/spec.md.tmp" "$work_folder/spec.md"
 fi
+[ -z "$size_flag" ] || bash "$script_dir/frontmatter-set.sh" "$work_folder/spec.md" size_flag "$size_flag"
 python3 "$script_dir/task-state.py" init "$work_folder"
 echo "$work_folder"

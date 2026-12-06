@@ -26,8 +26,9 @@ This file shows the current design only. History goes to `CHANGELOG.md`, and dec
 | Stale code knowledge | The agent works from an old picture of the service | Service contract, contract reader, contract hook |
 | Silent harness errors | A failed step hides, so nobody fixes the harness | Errors speak out loud, the error log |
 | Stale harness | A part stays after the model outgrew it | Retro |
+| Harness cost | A small task pays for the whole flow | Light path for small tasks |
 
-The first five rows are the five failure modes of the articles. The last five are wStack's own.
+The first five rows are the five failure modes of the articles. The last six are wStack's own.
 
 ## Spec and Confirmation
 
@@ -38,6 +39,16 @@ How: `/start-task` turns the idea into `spec.md` with eight sections: Goal, Scop
 Files: `skills/start-task/SKILL.md`, `skills/start-task/references/confirmation.md`, `skills/start-task/references/inbox.md`, `templates/spec.md`, `scripts/new-task-folder.sh`, `scripts/launch-task.sh`, `scripts/inbox-post.sh`, `scripts/inbox-read.sh`.
 
 Bet: the model under-scopes or over-scopes a short request, and it cannot tell "done" without a written target.
+
+## Light path for small tasks
+
+Problem: a task inside the model's solo boundary still pays for the spec page, the Inbox ask, and the reviewer.
+
+How: after the spec is written, Confirmation counts the repository paths in `## Scope` and `## Moves and renames`. A task with 3 paths or fewer and no non-undoable step is `small`. The `--light` flag of `/wstack:start-task` makes it small too, and `--full` keeps it normal. `task-state.py size` writes the size to `state.json`. A `step` line in `run-log.md` logs the size and the count. The retro counts the failed small tasks from it. A small task shows the spec in the chat, and the user types `approve`. It builds no spec page and posts no spec ask. The away approval rule, the ship page, the ship ask, the evidence lines, and the gate stay. If no check touches code, the reviewer does not run. A task with no `state.json` takes the normal path.
+
+Files: `skills/start-task/SKILL.md`, `skills/start-task/references/confirmation.md`, `skills/start-task/references/verify.md`, `scripts/new-task-folder.sh`, `scripts/task-state.py`.
+
+Bet: on a small task, the full flow costs more than it saves, and a path count is a fair test of size.
 
 ## Task folder state
 

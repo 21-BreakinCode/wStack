@@ -15,6 +15,8 @@ usage: task-state.py init <task_dir>
          Sets passes: true for one check. It refuses when an evidence file is missing. It looks in the
          evidence_location of review.md (when that is an absolute folder), then in /tmp/wstack-evidence/<task_id>/.
          "<...>" in a file name matches any text. A review.md item counts when "## Findings" of review.md holds text.
+       task-state.py size <task_dir> small|normal
+         Sets size. Confirmation runs it after the spec is written: small takes the light path.
        task-state.py reset-passes <task_dir>
          Sets passes: false for every check. Verify runs it at the start of each Order and after a reset.
        task-state.py handoff <task_dir> [--stage S] [--next TEXT] [--blocker TEXT]... | [--clear-blockers]
@@ -254,6 +256,11 @@ def command_pass(args):
     write_checked(dict(state, checks=checks), state_path)
 
 
+def command_size(args):
+    state_path = os.path.join(args.task_dir, "state.json")
+    write_checked(dict(read_checked(state_path), size=args.size), state_path)
+
+
 def command_reset_passes(args):
     state_path = os.path.join(args.task_dir, "state.json")
     state = read_checked(state_path)
@@ -329,6 +336,9 @@ def main():
     pass_parser = commands.add_parser("pass")
     pass_parser.add_argument("task_dir")
     pass_parser.add_argument("id")
+    size_parser = commands.add_parser("size")
+    size_parser.add_argument("task_dir")
+    size_parser.add_argument("size", choices=["small", "normal"])
     handoff_parser = commands.add_parser("handoff")
     handoff_parser.add_argument("task_dir")
     handoff_parser.add_argument("--stage")
@@ -348,7 +358,7 @@ def main():
     commands.add_parser("check").add_argument("file")
     args = parser.parse_args()
     handlers = {"init": command_init, "checks-from-plan": command_checks_from_plan, "pass": command_pass,
-                "reset-passes": command_reset_passes, "handoff": command_handoff, "good": command_good,
+                "reset-passes": command_reset_passes, "size": command_size, "handoff": command_handoff, "good": command_good,
                 "job": command_job, "check": command_check}
     try:
         handlers[args.command](args)
