@@ -180,6 +180,8 @@ assert "execute: org_kebab is defined" 'has "$step6_line" "\`{{org_kebab}}\` is 
 # Deliver: Contract files
 assert "confirmation has the Vault docs spec section" 'grep -qF "## Vault docs" "$confirmation"'
 assert "deliver Contract files names docs-archive.txt" 'has "$files_part" "docs-archive.txt"'
+assert "P4: the spec says that claim review covers all claims and that verify-draft writes more check files" 'grep -qF "the claim review covers all claims, not a sample" "$repo_root/docs/spec.md" && grep -qF "writes two more check files" "$repo_root/docs/spec.md" && has "$write_part" "check-claim-numbers.txt" && has "$write_part" "check-edge-refs.txt" && has "$write_part" "for all claims"'
+assert "P4: execute names contract-consumers.sh for the callers" 'grep -qF "contract-consumers.sh\" --mapping-from \"<contract path>\"" "$execute"'
 assert "P2: Deliver reuses the docs-archive.txt of Verify" 'has "$files_part" "If \`\$task_dir/docs-archive.txt\` exists, \`contract-verify-draft.sh\` wrote it in Verify: keep it, and do not write it again."'
 assert "contract-deliver.sh names docs-archive.txt" 'grep -qF "docs-archive.txt" "$repo_root/scripts/contract-deliver.sh"'
 assert "deliver has Contract files heading" 'grep -qxF "### Contract files" "$deliver"'

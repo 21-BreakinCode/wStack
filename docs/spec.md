@@ -167,6 +167,7 @@ wstack/
 │   ├── contract-open.sh           finds a contract, renders stale views, opens the page or the note
 │   ├── contract-deliver.sh        write, undo, and rehearse the Deliver step of a contract task
 │   ├── contract-verify-draft.sh   writes docs-archive.txt, runs the scripted checks on contract.draft.yaml, writes their evidence lines
+│   ├── contract-consumers.sh      git grep for hosts and route prefixes in each local clone, with a time limit per clone
 │   ├── find-test-skips.sh         prints the skip lines of a saved test output
 │   ├── find-stale-refs.sh         lists the files that still name an old path or name after a rename
 │   ├── facts-add.sh               adds one confirmed or rejected fact to the facts file, under the contract lock
@@ -506,6 +507,7 @@ It checks, for code:
 For blog posts: facts, tone, and links against the spec.
 For videos: cuts, audio, and length against the spec.
 For thinking work: the result answers the question in the spec, every claim links to a source, and guesses are marked as guesses.
+For a contract draft: the claim review covers all claims, not a sample. The reviewer reads every item and every diagram entry, and judges whether each ref shows its claim. Before it, `contract-verify-draft.sh` writes two more check files. `check-claim-numbers.txt` proves that each number in an item text is in its cited lines. `check-edge-refs.txt` proves that each flow edge cites a ref in the folder of a part at one end. `scripts/contract-consumers.sh` finds the consumers: it runs `git grep` for the hosts and route prefixes at `origin/HEAD` of each local clone, with a time limit for each clone.
 
 Output: a findings list in `review.md`. Each finding has: id, kind, blocking (yes or no), file and line or timestamp, problem, and suggested fix.
 

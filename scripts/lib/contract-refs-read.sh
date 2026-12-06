@@ -11,6 +11,12 @@ contract_ref_lines() {
           (.diagrams // {} | .. | objects | select(has("refs")) | .refs | arrays | .[])] | .[] | strings' <<<"$1" | awk '!seen[$0]++'
 }
 
+cited_text() {  # <git dir> <commit> <path> <lines>: print the cited lines; fails when the file is missing at <commit>
+  local sed_script="" part
+  for part in ${4//,/ }; do sed_script="$sed_script${part/-/,}p;"; done
+  git -C "$1" show "$2:$3" 2>/dev/null | sed -n "$sed_script"  # handled: a missing file fails the pipe, and each caller acts on that exit
+}
+
 expand_home() { local path="${1//\$HOME/$HOME}"; echo "${path/#\~/$HOME}"; }
 
 # load_clone_mapping <path>: find the initiation file up from the nearest existing folder of <path>.

@@ -61,11 +61,6 @@ shape_errors="$(python3 "$plugin_root/scripts/contract_shape.py" <<<"$contract_j
 $shape_errors"
 changed_files="$(git -C "$repo_dir" -c core.quotepath=off diff --name-only --no-renames "$old_commit" "$new_commit")"
 
-cited_text() {  # <git dir> <commit> <path> <lines>: print the cited lines; fails when the file is missing at <commit>
-  local sed_script="" part
-  for part in ${4//,/ }; do sed_script="$sed_script${part/-/,}p;"; done
-  git -C "$1" show "$2:$3" 2>/dev/null | sed -n "$sed_script"  # handled: a missing file fails the pipe, so the ref stays changed
-}
 same_lines() {  # <git dir> <from commit> <to commit> <path:lines>: true when --auto-same-lines is on and the cited text is the same
   local old_text new_text
   [ "$auto_same_lines" = 1 ] || return 1
