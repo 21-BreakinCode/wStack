@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.27.0 - 2026-12-06
+
+- **breaking:** The `decision` setting is gone. Night mode replaces `decision: sleep`. `status` prints an `error:` line for it, and `set decision ...` is refused with the fix.
+- **breaking:** The `dev_mode` setting is gone. The audience and the night queue replace `local_only` and `to_remote`. `status` prints an `error:` line for it.
+- **breaking:** The away and quiet flag files are gone, and so is `personal-repos.txt`. Each repository now holds its own mode and audience in `wStack.yaml`.
+- **breaking:** `/wstack:mode away`, `/wstack:mode quiet`, and `/wstack:mode personal` are gone. Use `/wstack:mode night`, `/wstack:mode day`, `/wstack:mode auto`, and `/wstack:mode set audience me`.
+- **breaking:** `sleep-decisions.md` is now `night-decisions.md`. The task page reads the new name.
+- **feat:** Night and day mode for each repository. The `night:` window (default `22:00-08:00`) sets the mode. `/wstack:mode night|day|auto` flips it until the next window edge.
+- **feat:** `audience: me|team`. With `me`, risky steps run and wStack records them. With `team`, every step that others see waits in the morning queue at night, and by day a step that cannot be undone, a push to the default branch, and a merge ask the user.
+- **feat:** `allow_risk_move:` entries in `wStack.yaml` let one day-time team step run without the ask. Manage them with `/wstack:mode allow add|remove`.
+- **feat:** The guard runs its rules first. A grant, from `audience: me` or from an entry, applies only to a plain command that provably runs in the session repository. A command with `cd`, `git -C`, or another folder never gets it.
+- **feat:** The risk judge rates only a step that no rule places. The guard records a judged step from a command file (`--command-file`), so the record holds the exact command.
+- **feat:** The band shows `night · until 08:00 · audience me · queue N`.
+- **feat:** The task page has a Timeline section (the run log) and a Queue section (held steps).
+- **feat:** Deliver queues each target that others see in a team repository at night. It posts one Inbox ask "Ship the queued steps?", and the targets ship only on the user's Ship answer.
+- **docs:** Migration: `status` prints a line for each gone key. For a repository that was on the old personal list, paste `audience: me` into its `wStack.yaml`. Known limit: MCP tool posts are outside the guard, so the night queue does not hold them. `docs/roadmap.md` lists it.
+
 ## 0.26.3 - 2026-12-06
 
 - **breaking:** The `device` setting is gone. Since 0.26.0 it only chose whether an Inbox ask also gave the local page link, and every ask now gives both the Inbox link and the local page link. The band shows `dev_mode` and `decision` only. `wstack-mode.sh set device ...` is refused with the fix. A `device:` line in an existing `wStack.yaml` is read by nothing, and `status` prints a note to delete it.

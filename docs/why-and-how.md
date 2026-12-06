@@ -21,8 +21,8 @@ This file shows the current design only. History goes to `CHANGELOG.md`, and dec
 | Messy handoff | The next session builds on a broken or unknown state | Task folder state, status router, orientation, pause and handover |
 | Self-evaluation bias | The builder praises its own work | Reviewer agent in a fresh context, evidence from the real product |
 | Scope drift and patch loops | The target moves, and patches pile up | Approved spec, re-review after each edit, retry limit, wrong-spec path |
-| Unsafe autonomy | The agent runs a step that it cannot undo | Worktree, undo steps, undo rating, guard hook, risk judge |
-| Stopping to ask | The agent stops for the user who is away | Sleep and away modes, sleep stop hook, decision table |
+| Unsafe autonomy | The agent runs a step that it cannot undo | Worktree, undo steps, undo rating, guard rules, audience, risk judge |
+| Stopping to ask | The agent stops for the user who is away | Night and day mode, night stop hook, night decisions table, morning queue |
 | Stale code knowledge | The agent works from an old picture of the service | Service contract, contract reader, contract hook |
 | Silent harness errors | A failed step hides, so nobody fixes the harness | Errors speak out loud, the error log |
 | Stale harness | A part stays after the model outgrew it | Retro |
@@ -63,9 +63,9 @@ Bet: the model does not check the state before it works, and it does not notice 
 
 Problem: an agent calls a task done after a partial check. A later agent can also weaken the target, for example with a new skip, and then pass it.
 
-How: the spec lists each check with its pass rule and its evidence. Verify runs each check, and `capture-evidence` saves a file for each one under `## Evidence` in `review.md`. Browser checks use real page captures, not only command output. `find-test-skips.sh` fails a test run that skips a case the spec does not allow. At approval, `review-check.sh lock` writes `plan_sha`, the hash of the verification plan, into `spec.md`. `review-check.sh gate` checks six things: every evidence line is a pass, the plan has no more checks than evidence lines, no blocking finding is open, undo steps exist, the task page exists, and the plan still matches `plan_sha`. Only the gate sets `result: pass`.
+How: the spec lists each check with its pass rule and its evidence. Verify runs each check, and `capture-evidence` saves a file for each one under `## Evidence` in `review.md`. Browser checks use real page captures, not only command output. `find-test-skips.sh` fails a test run that skips a case the spec does not allow. At approval, `review-check.sh lock` writes `plan_sha`, the hash of the verification plan, into `spec.md`. `review-check.sh gate` checks six things: every evidence line is a pass, the plan has no more checks than evidence lines, no blocking finding is open, undo steps exist, the task page exists, and the plan still matches `plan_sha`. Only the gate sets `result: pass`. The task page shows the run log as a Timeline and the queued steps as a Queue, so the user can check a night run in the morning.
 
-Files: `skills/start-task/references/verify.md`, `skills/capture-evidence/SKILL.md`, `scripts/review-check.sh`, `scripts/find-test-skips.sh`, `scripts/find-stale-refs.sh`.
+Files: `skills/start-task/references/verify.md`, `skills/capture-evidence/SKILL.md`, `scripts/review-check.sh`, `scripts/find-test-skips.sh`, `scripts/find-stale-refs.sh`, `scripts/build-task-page.sh`.
 
 Bet: the model calls work done too early, and it lowers the bar when the bar is text that it can edit.
 
@@ -93,21 +93,23 @@ Bet: without a fixed target and a stop rule, the model loops on surface fixes.
 
 Problem: an agent that runs alone can do a step that it cannot take back. Examples are a merge, a force push, a delete, and a deploy.
 
-How: the work happens in a worktree on a task branch, so the default branch stays clean. Verify writes the undo steps under `## Decisions` and proves that they work. The spec gets an undo rating from the risk map in the service contract, and Verify rates the changed files again. The guard hook asks before each command that it cannot undo. In away mode, the `risk-judge` agent rates the step and returns proceed, hold, or stop. Hold and stop wait for the user.
+How: the work happens in a worktree on a task branch, so the default branch stays clean. Verify writes the undo steps under `## Decisions` and proves that they work. The spec gets an undo rating from the risk map in the service contract, and Verify rates the changed files again. The guard runs its rules first. The `audience` of the repository decides a risky step: `me` runs it and records it, and `team` queues it at night and asks by day. An `allow_risk_move` entry in `wStack.yaml` (a move, an undo command, and a reason) lets one day-time team step run without the ask. A grant, from `audience: me` or from an entry, applies only to a plain command that provably runs in the session repository. A command with `cd`, `git -C`, or another folder does not get it. The `risk-judge` agent rates only a step that no rule places, and it returns proceed, hold, or stop. Hold and stop wait for the user. The guard records a judged step from a command file (`--command-file`), so the record holds the exact command.
 
-Files: `scripts/guard.sh`, `scripts/risk_rate.py`, `scripts/risk-record.sh`, `agents/risk-judge.md`, `hooks/hooks.json`.
+Files: `scripts/guard.sh`, `scripts/risk_rate.py`, `scripts/risk-record.sh`, `agents/risk-judge.md`, `skills/mode/SKILL.md`, `hooks/hooks.json`.
+
+Known limit: the guard watches Bash commands. A post through an MCP tool, such as a Slack or Jira message, is outside its scope, so the night queue does not hold it. See `docs/roadmap.md`.
 
 Bet: the model does not judge the reach of a command well, and a mistake outside the worktree is costly.
 
-## Sleep and away modes
+## Night and day
 
-Problem: a long task stops at night for a question, and no one answers it.
+Problem: a long task stops at night for a question, and no one answers it. A task that answers alone can also post a step that other people see, while they sleep.
 
-How: `decision: sleep` in `wStack.yaml`, or away mode, means "do not ask". The guard denies `AskUserQuestion`. The Stop hook blocks a reply that ends with a question while the task runs. The agent picks the option that the spec and the code favor, or the one that is local and easy to undo. It writes each pick as a row in `sleep-decisions.md`, and the task page shows the rows sorted by impact. The spec approval, a step it cannot undo, and a guard ask still stop for the user.
+How: each repository is in night mode or day mode. The `night` window of `wStack.yaml` (default `22:00-08:00`) sets the mode, and `/wstack:mode night|day|auto` flips it until the next window edge. At night, the guard denies `AskUserQuestion`, and the Stop hook blocks a reply that ends with a question while the task runs. The agent picks the option that the spec and the code favor, or the one that is local and easy to undo, and it writes each pick as a row in `night-decisions.md`. The task page shows the rows sorted by impact, the run log as a Timeline, and the held steps as a Queue. In a team repository, every step that others see waits in the morning queue until the user ships it from the Inbox. The band shows `night · until 08:00 · audience me · queue N`. The spec approval, a step it cannot undo, and a guard ask still stop for the user.
 
-Files: `skills/start-task/references/decisions.md`, `scripts/sleep_stop.py`, `scripts/wstack-mode.sh`, `skills/mode/SKILL.md`.
+Files: `skills/start-task/references/decisions.md`, `scripts/sleep_stop.py`, `scripts/wstack-mode.sh`, `skills/mode/SKILL.md`, `skills/deliver-task/SKILL.md`, `scripts/build-task-page.sh`.
 
-Bet: the model stops to ask when it can decide, and a decision log is enough for the user to check the picks later.
+Bet: the model stops to ask when it can decide, a decision log is enough for the user to check the picks later, and a queue the user ships by hand is enough to keep the team from seeing a night step.
 
 ## Service contract
 
@@ -150,7 +152,9 @@ Each bet above can go stale at a model release. Test one part at a time: turn it
 | Evidence count | No task ever reaches the gate with a check that has no evidence line |
 | Reviewer agent | Reviews of solo runs find no blocking issue that the builder missed |
 | Retry limit | Tasks never reach the limit |
-| Stop hook for sleep | The model never ends a running task with a question |
+| Stop hook for night | The model never ends a running task with a question |
+| Night queue | Team repositories see no harm from a night step that ran, over many nights |
+| Narrow grant (plain command only) | No run shows a grant used by a command that left the session repository |
 
 ## Open gaps
 
