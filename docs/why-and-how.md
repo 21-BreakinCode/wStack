@@ -19,13 +19,13 @@ This file shows the current design only. History goes to `CHANGELOG.md`, and dec
 | One-shot exhaustion | The agent builds too much at once, and the context runs out mid-change | Spec with scope, one task per branch |
 | Early victory | A fresh agent sees progress and calls the task done | Verification plan, evidence lines, the plan lock, the JSON check list, the review gate |
 | Messy handoff | The next session builds on a broken or unknown state | Task folder state, status router, orientation, pause and handover |
-| Self-evaluation bias | The builder praises its own work | Reviewer agent in a fresh context, plan review, UI rubric, evidence from the real product |
+| Self-evaluation bias | The builder praises its own work | Reviewer agent in a fresh context, reviewer examples, plan review, UI rubric, evidence from the real product |
 | Scope drift and patch loops | The target moves, and patches pile up | Approved spec, re-review after each edit, retry limit, reset to the last good commit, wrong-spec path |
 | Unsafe autonomy | The agent runs a step that it cannot undo | Worktree, undo steps, undo rating, guard rules, scope setting (solo or team), risk judge |
 | Stopping to ask | The agent stops for the user who is away | Work_mode away and here, away stop hook, away decisions table, morning queue |
 | Stale code knowledge | The agent works from an old picture of the service | Service contract, contract reader, contract hook |
 | Silent harness errors | A failed step hides, so nobody fixes the harness | Errors speak out loud, the error log |
-| Stale harness | A part stays after the model outgrew it | Retro |
+| Stale harness | A part stays after the model outgrew it | Retro, one-part trials |
 | Harness cost | A small task pays for the whole flow | Light path for small tasks |
 
 The first five rows are the five failure modes of the articles. The last six are wStack's own.
@@ -88,9 +88,9 @@ Bet: the model calls work done too early, and it lowers the bar when the bar is 
 
 Problem: the agent that built the work praises it.
 
-How: Verify sends the change to the `reviewer` agent. The agent did not write the work, and it starts with a fresh context. It reads the spec, the diff, and the evidence. It writes findings with a kind, and the kind sets whether the finding blocks: spec mismatch, correctness, security, contract mismatch, and UI rubric block. `review-check.sh counts` recounts the findings from their headings, so a wrong count cannot pass the gate. Before the merge, the same agent audits the pull request head in audit mode.
+How: Verify sends the change to the `reviewer` agent. The agent did not write the work, and it starts with a fresh context. It reads the spec, the diff, and the evidence. It writes findings with a kind, and the kind sets whether the finding blocks: spec mismatch, correctness, security, contract mismatch, and UI rubric block. `review-check.sh counts` recounts the findings from their headings, so a wrong count cannot pass the gate. Before the merge, the same agent audits the pull request head in audit mode. Before each review, it reads up to 5 past misses from the private file `~/.wstack/reviewer-examples.md`. Each one is a finding that a later review, an audit, or the user caught after a pass. `/run-retro` collects them as `missed finding` proposals. The file stays out of the repository, because the repository is public and a real finding can name a private service.
 
-Files: `agents/reviewer.md`, `skills/start-task/references/audit.md`.
+Files: `agents/reviewer.md`, `skills/start-task/references/audit.md`, `~/.wstack/reviewer-examples.md` (private).
 
 Bet: a model is a lenient judge of its own work, and a separate skeptic is easier to tune than a self-critic.
 
@@ -166,7 +166,7 @@ Bet: a skipped error is the same as a missing harness part, because no one sees 
 
 Problem: a harness part stays after the model outgrew it, and a missing part stays missing.
 
-How: `/run-retro` sends the finished task folders to the `retro-analyst` agent. Inside a repository, it reads only the tasks of that project. It returns proposals with evidence from the run logs, the reviews, and the retro notes. Each proposal names a target: `project`, `facts`, or `wstack`. Each proposal also has a `Delete first` line that asks whether the step can go away. That line is the stale-part test of the research, applied to every finding. The user picks which proposals to apply.
+How: `/run-retro` sends the finished task folders to the `retro-analyst` agent. Inside a repository, it reads only the tasks of that project. It returns proposals with evidence from the run logs, the reviews, and the retro notes. Each proposal names a target: `project`, `facts`, or `wstack`. A `missed finding` proposal goes to the reviewer examples, and a `trial result` proposal judges a one-part trial. Each proposal also has a `Delete first` line that asks whether the step can go away. That line is the stale-part test of the research, applied to every finding. The user picks which proposals to apply.
 
 Files: `skills/run-retro/SKILL.md`, `agents/retro-analyst.md`, `templates/retro-note.md`.
 
@@ -176,19 +176,22 @@ Bet: the harness cannot judge itself, so each part needs evidence from real runs
 
 Each bet above can go stale at a model release. Test one part at a time: turn it off for a few tasks, and compare the reviews and retries. Removing many parts at once hides which part carried the load.
 
-| Part | Remove it when |
-|---|---|
-| Orientation smoke test | Resumed tasks show no broken baseline over many runs |
-| Plan lock | No task ever changes its plan after approval |
-| Evidence count | No task ever reaches the gate with a check that has no evidence line |
-| JSON check list | No task ever reaches the gate with a check id that has no pass or no tagged line |
-| Reviewer agent | Reviews of solo runs find no blocking issue that the builder missed |
-| Plan review | Plan reviews find no weak check over many specs |
-| UI rubric | Over many tasks, UI work scores 3 or more, and the user asks for no design fix after the ship |
-| Retry limit | Tasks never reach the limit |
-| Stop hook for work_mode away | The model never ends a running task with a question |
-| Morning queue | Team repositories see no harm from an away step that ran, over many nights |
-| Narrow grant (plain command only) | No run shows a grant used by a command that left the session repository |
+A part with an id can be turned off for a trial. `trial_off: <id>` in the project settings turns off one part, and `trial_tasks: <n>` sets how many tasks the trial runs. Only `/wstack:mode set` writes them, and it refuses a second part. Each part checks the setting through `part_on <id>` in `scripts/lib/settings.sh`. The `trial_off:` line of the mode `status` shows its answer, and the skills read that line. Each task that starts with a trial writes the `step` line `trial_off: <id> (trial_tasks <n>)` in `run-log.md`. The retro compares the retries and findings of those tasks with the tasks before. After `<n>` trial tasks, it proposes to keep or remove the part. The user ends the trial with `set trial_off none`. A part with no id has no trial switch yet.
+
+| Id | Part | Remove it when |
+|---|---|---|
+| `orientation-smoke` | Orientation smoke test | Resumed tasks show no broken baseline over many runs |
+| - | Plan lock | No task ever changes its plan after approval |
+| - | Evidence count | No task ever reaches the gate with a check that has no evidence line |
+| - | JSON check list | No task ever reaches the gate with a check id that has no pass or no tagged line |
+| `reviewer` | Reviewer agent | Reviews of solo runs find no blocking issue that the builder missed |
+| - | Reviewer examples | Reviews with the examples miss as much as reviews without them, over many tasks |
+| - | Plan review | Plan reviews find no weak check over many specs |
+| - | UI rubric | Over many tasks, UI work scores 3 or more, and the user asks for no design fix after the ship |
+| - | Retry limit | Tasks never reach the limit |
+| - | Stop hook for work_mode away | The model never ends a running task with a question |
+| - | Morning queue | Team repositories see no harm from an away step that ran, over many nights |
+| - | Narrow grant (plain command only) | No run shows a grant used by a command that left the session repository |
 
 ## Open gaps
 

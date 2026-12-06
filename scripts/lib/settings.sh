@@ -6,6 +6,8 @@ case "${BASH_SOURCE[0]}" in */*) source "${BASH_SOURCE[0]%/*}/frontmatter.sh" ;;
 
 risk_moves="push-main force-push merge branch-delete repo-delete r2-delete deploy"  # the moves an allow_risk_move entry can name
 night_window_re='^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$'  # HH:MM-HH:MM
+trial_parts="orientation-smoke reviewer"  # the part ids that trial_off can name: the id column of "Bets to test again" in docs/why-and-how.md
+trial_tasks_default=5
 
 # settings_time_init sets settings_time to "<epoch> <weekday 1-7> <hour 0-23> <minute 0-59>" with one date start per
 # shell: a caller that reads the time many times calls it first, so its subshells reuse it. The clock is in the zone of
@@ -117,13 +119,14 @@ settings_key_value() {  # <file> <new key>: the value of the new key, else of it
   printf '%s\n' "$value"
 }
 
-# settings_set <file> <key> <value> sets one key: scope solo|team, or away_window HH:MM-HH:MM. The old key audience
+# settings_set <file> <key> <value> sets one key: scope solo|team, away_window HH:MM-HH:MM, trial_off <part id>|none
+# (a second part needs none first), or trial_tasks <n>. The old key audience
 # (me|team) or night is written as its new key, with a rename warning on stderr.
 # It replaces the line that settings_raw_value reads (the first one that starts with "<key>:" or "<old key>:"), else the
 # first "# <key>: <word>" line (never a help line), else appends one. It drops each later "<key>:" and "<old key>:"
 # line, so a file never holds both names. Returns 1 on an unknown key or value, and 2 when the write fails (the file is unchanged).
 settings_set() {
-  local file="$1" key="$2" value="$3" new_line temp_file old_key
+  local file="$1" key="$2" value="$3" new_line temp_file old_key current_part
   case "$key" in audience|night) renamed_text "$key" >&2; key="$(settings_new_key "$key")" ;; esac
   [ "$key:$value" != scope:me ] || { renamed_text me >&2; value=solo; }
   old_key="$(settings_old_key "$key")"
@@ -131,6 +134,16 @@ settings_set() {
     scope:solo|scope:team) new_line="$key: $value" ;;
     away_window:*)
       [[ "$value" =~ $night_window_re ]] || { echo "settings: away_window $value is not HH:MM-HH:MM" >&2; return 1; }
+      new_line="$key: $value" ;;
+    trial_off:*)
+      case " none $trial_parts " in *" $value "*) ;; *) echo "settings: trial_off $value is not a part id: use one of $trial_parts, or none" >&2; return 1 ;; esac
+      current_part="$(settings_raw_value "$file" trial_off)"
+      case " $trial_parts " in
+        *" $current_part "*) [ "$value" = none ] || [ "$value" = "$current_part" ] || { echo "settings: trial_off is $current_part already: one part at a time. Run set trial_off none first" >&2; return 1; } ;;
+      esac
+      new_line="$key: $value" ;;
+    trial_tasks:*)
+      [[ "$value" =~ ^[1-9][0-9]*$ ]] || { echo "settings: trial_tasks $value is not a positive whole number" >&2; return 1; }
       new_line="$key: $value" ;;
     device:*) echo "settings: device is gone since 0.26.3, because the Plannotator Inbox shows every ask on the laptop and the phone: delete the device line of wStack.yaml" >&2; return 1 ;;
     decision:*|dev_mode:*) echo "settings: $(settings_gone_text "$key")" >&2; return 1 ;;
@@ -174,6 +187,33 @@ settings_audience() {  # [dir]: the scope (else the old audience key), solo or t
     ""|team) echo team ;;
     *) echo "settings: scope: $value is not solo or team: uses team" >&2; echo team ;;
   esac
+}
+
+# ---- one-part trials (0.29.0): trial_off turns one part off until the user sets it to none ----
+
+settings_trial_off() {  # [dir]: the part id that trial_off names, else none. A bad value warns on stderr and reads as none, so every part stays on.
+  local file value
+  file="$(settings_file "${1:-$PWD}")" || { echo none; return 0; }  # handled: no file has no trial
+  value="$(settings_raw_value "$file" trial_off)"
+  case " none $trial_parts " in
+    *" ${value:-none} "*) echo "${value:-none}" ;;
+    *) echo "settings: trial_off: $value is not a part id ($trial_parts): no part is off" >&2; echo none ;;
+  esac
+}
+
+settings_trial_tasks() {  # [dir]: trial_tasks, a positive whole number, default 5. A bad value warns on stderr.
+  local file value
+  file="$(settings_file "${1:-$PWD}")" || { echo "$trial_tasks_default"; return 0; }  # handled: no file means the default
+  value="$(settings_raw_value "$file" trial_tasks)"
+  if [ -z "$value" ]; then echo "$trial_tasks_default"; return 0; fi
+  if [[ "$value" =~ ^[1-9][0-9]*$ ]]; then echo "$value"; return 0; fi
+  echo "settings: trial_tasks: $value is not a positive whole number: uses $trial_tasks_default" >&2
+  echo "$trial_tasks_default"
+}
+
+part_on() {  # <part id> [dir]: exit 0 when the part is on, 1 when trial_off turns it off, 2 for an unknown part id
+  case " $trial_parts " in *" $1 "*) ;; *) echo "settings: part_on: $1 is not a part id: use one of $trial_parts" >&2; return 2 ;; esac
+  [ "$(settings_trial_off "${2:-$PWD}")" != "$1" ]
 }
 
 window_minutes() {  # <window>: "<start minute> <end minute>" of the day

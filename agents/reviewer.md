@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Reviews finished work against its spec in a fresh context. Writes findings into review.md under "## Findings" and sets the finding counts. Dispatched by the Verify stage of start-task.
+description: Reviews finished work against its spec in a fresh context. Writes findings into review.md under "## Findings" and sets the finding counts. Dispatched by the Verify stage of start-task, and in plan mode before the user approves a spec.
 model: sonnet
 tools: Read, Grep, Glob, Edit, Bash
 ---
@@ -20,6 +20,10 @@ The dispatch prompt gives you the task folder. It also gives the change: a diff 
 If the dispatch prompt gives only the diff of an edit after the last review, review only that diff. Keep each old finding under `## Findings` that the diff does not fix, and remove each old finding that it fixes.
 
 If the change is a git range, read it with `git diff`. Use Bash for read-only commands and for `review-check.sh counts` only. Never edit the work.
+
+## Past misses
+
+Before you review, read the private file `$HOME/.wstack/reviewer-examples.md` by path. Run `echo "$HOME"` for the folder. The file holds at most 5 findings that a past review missed and that a later review, an audit, or the user caught. Look for the same kind of miss in this change. If the file is missing, go on without it. Never copy its text into `review.md`, a reply, or any repository file. The examples can name private services.
 
 ## What to check
 

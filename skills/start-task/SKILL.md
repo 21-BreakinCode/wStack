@@ -73,7 +73,7 @@ The argument is `--task <task_id>`. The task root is `$vault/$tasks_dir/<task_id
 
 Enter the task worktree first. Read `work_type` and `workspace_cwd` from `$task_dir/spec.md`. For a `code` task, run steps 5 and 6 of "Resume mode". If this session already runs inside `workspace_cwd`, step 5 skips both.
 
-0. Read the work_mode: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh" status` in `workspace_cwd`. Write the `step` line `work_mode: <work_mode line>, scope: <scope>` in `run-log.md`. Every question of every stage follows `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/decisions.md` with the `work_mode:` line.
+0. Read the work_mode: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh" status` in `workspace_cwd`. Write the `step` line `work_mode: <work_mode line>, scope: <scope>` in `run-log.md`. Every question of every stage follows `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/decisions.md` with the `work_mode:` line. If its `trial_off:` line names a part, also write the `step` line `trial_off: <part> (trial_tasks <n>)`. That line makes this task a trial task for the retro.
 1. Record this session on the task: `bash "$scripts/session-id-add.sh" "$task_dir/spec.md" "${CLAUDE_SESSION_ID}"`. If it exits 3, write the `step` line `session id not available` in `run-log.md`. If it exits with any other non-zero code, write the `step` line `session id not recorded: <first stderr line>`. Go on in every case.
 2. Read the status from the frontmatter only: `(source "$scripts/lib/frontmatter.sh" && fm_get "$task_dir/spec.md" status)`.
 3. Continue from that stage:

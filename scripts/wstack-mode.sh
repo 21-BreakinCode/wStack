@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Usage: wstack-mode.sh status | init | away | here | auto | set scope|away_window <value>
+# Usage: wstack-mode.sh status | init | away | here | auto | set scope|away_window|trial_off|trial_tasks <value>
 #        | allow add <move> <undo> <why> [<match>] | allow remove <move> | report [--since <ISO time>] [--cwd <dir>]
 # away, here, and auto flip the work_mode of this repository until its next window edge (auto removes the flip).
 # The old words night and day (and set audience|night) work for one release, with a rename warning on stderr.
 # status prints: work_mode, scope, queue (holds in any worktree of the repository since the last away window began, less the ones a Ship handled), allow, guard (the kill switch), errors, settings,
-# an error line per old key and per bad away_window, scope, flip, or allow value, a note per old file and per renamed key or value,
-# enforce (away with an open task and the guard on), and last "task: <task_id>|none".
+# an error line per old key and per bad away_window, scope, flip, allow, trial_off, or trial_tasks value, a note per old file and per renamed key or value,
+# trial_off: <part> (trial_tasks <n>)|none from part_on, enforce (away with an open task and the guard on), and last "task: <task_id>|none".
 # The vault is WSTACK_VAULT_PATH, else CLAUDE_PLUGIN_OPTION_VAULT_PATH; the session id is CLAUDE_CODE_SESSION_ID.
 # Exit 0 done, 1 error, 2 bad call.
 set -euo pipefail
@@ -19,7 +19,7 @@ contract_py="$script_dir/lib/risk_contract.py"
 wstack_dir="$HOME/.wstack"
 
 usage() {
-  echo "usage: wstack-mode.sh status | init | away | here | auto | set scope|away_window <value> | allow add <move> <undo> <why> [<match>] | allow remove <move> | report [--since <ISO time>] [--cwd <dir>]" >&2
+  echo "usage: wstack-mode.sh status | init | away | here | auto | set scope|away_window|trial_off|trial_tasks <value> | allow add <move> <undo> <why> [<match>] | allow remove <move> | report [--since <ISO time>] [--cwd <dir>]" >&2
   exit 2
 }
 # mode_line prints "work_mode: away (window 22:00-08:00)". It sets mode_name to the inside word (night|day), and
@@ -73,6 +73,13 @@ case "${1:-}" in
     mode_line
     audience_output="$(settings_audience "$PWD" 2>&1)"
     echo "scope: ${audience_output##*$'\n'}"
+    # part_on decides the trial_off line: the skills read it to skip a part.
+    trial_off_part=none trial_warnings=""
+    for trial_part in $trial_parts; do
+      part_status=0; trial_warnings="$(part_on "$trial_part" "$PWD" 2>&1)" || part_status=$?  # handled: 1 means the trial turns this part off; each call prints the same warnings
+      [ "$part_status" != 1 ] || trial_off_part="$trial_part"
+    done
+    trial_tasks_output="$(settings_trial_tasks "$PWD" 2>&1)"
     if ! settings_path="$(settings_file "$PWD")"; then
       settings_path="none"; echo "queue: 0"
     elif [ ! -f "$wstack_dir/risk-contract.json" ]; then
@@ -99,7 +106,7 @@ case "${1:-}" in
     # A bad value falls back with a warning: status shows it as an error line, in the order window, flip, allow, scope.
     while IFS= read -r warning_line; do
       [ -z "$warning_line" ] || echo "error: ${warning_line#settings: }"
-    done <<<"$mode_warnings"$'\n'"$allow_warnings${audience_output%"${audience_output##*$'\n'}"}"
+    done <<<"$mode_warnings"$'\n'"$allow_warnings${audience_output%"${audience_output##*$'\n'}"}"$'\n'"$trial_warnings"$'\n'"${trial_tasks_output%"${trial_tasks_output##*$'\n'}"}"
     if [ "$settings_path" != none ] && [ -n "$(settings_raw_value "$settings_path" device)" ]; then
       echo "note: device in wStack.yaml is unused since 0.26.3: delete that line"
     fi
@@ -119,6 +126,7 @@ case "${1:-}" in
     for old_flag in away quiet; do
       [ ! -e "$wstack_dir/$old_flag" ] || echo "note: the $old_flag file in ~/.wstack is gone since 0.27.0: delete it"
     done
+    if [ "$trial_off_part" = none ]; then echo "trial_off: none"; else echo "trial_off: $trial_off_part (trial_tasks ${trial_tasks_output##*$'\n'})"; fi
     session_task="${session_task:-${worktree_task:-none}}"
     # enforce: the away hooks act. The kill switch turns them off too, so the band never claims more than the guard does.
     if [ "$mode_name" = night ] && [ "$session_task" != none ] && ! guard_off; then echo "enforce: on"; else echo "enforce: off"; fi

@@ -239,9 +239,9 @@ run_mode() { (cd "$cmd_repo" && env -u WSTACK_VAULT_PATH -u CLAUDE_PLUGIN_OPTION
 mode_exit() { local code=0; "$@" >/dev/null 2>&1 || code=$?; echo "$code"; }
 rm -rf "$HOME/.wstack/personal-repos.txt" "$HOME/.wstack/away" "$HOME/.wstack/quiet"
 plain_status="$(cd "$plain_dir" && env -u WSTACK_VAULT_PATH -u CLAUDE_PLUGIN_OPTION_VAULT_PATH WSTACK_CLOCK="1 12 0" "$BASH" "$mode" status 2>&1)"
-assert "status without wStack.yaml: here, team, nothing queued or allowed" '[ "$plain_status" = "$(printf "%s\n" "work_mode: here (no wStack.yaml)" "scope: team" "queue: 0" "allow: none" "guard: on" "errors: 0" "settings: none" "enforce: off" "task: none")" ]'
+assert "status without wStack.yaml: here, team, nothing queued or allowed" '[ "$plain_status" = "$(printf "%s\n" "work_mode: here (no wStack.yaml)" "scope: team" "queue: 0" "allow: none" "guard: on" "errors: 0" "settings: none" "trial_off: none" "enforce: off" "task: none")" ]'
 run_mode init >/dev/null
-assert "status with the template: lines in order" '[ "$(run_mode status)" = "$(printf "%s\n" "work_mode: here (window 22:00-08:00)" "scope: team" "queue: 0" "allow: none" "guard: on" "errors: 0" "settings: $cmd_repo/wStack.yaml" "enforce: off" "task: none")" ]'
+assert "status with the template: lines in order" '[ "$(run_mode status)" = "$(printf "%s\n" "work_mode: here (window 22:00-08:00)" "scope: team" "queue: 0" "allow: none" "guard: on" "errors: 0" "settings: $cmd_repo/wStack.yaml" "trial_off: none" "enforce: off" "task: none")" ]'
 assert "away: flips until the next window edge" '[ "$(run_mode away)" = "work_mode: away (flip until 22:00)" ] && grep_all "^flip: away [0-9]*$" "$cmd_repo/wStack.yaml"'
 assert "status after away shows the flip" '[ "$(run_mode status | sed -n 1p)" = "work_mode: away (flip until 22:00)" ]'
 assert "here in the away window: flips until the window end" '[ "$(CLOCK="1 23 0" run_mode here)" = "work_mode: here (flip until 08:00)" ] && [ "$(grep -c "^flip:" "$cmd_repo/wStack.yaml")" = 1 ]'
@@ -291,7 +291,7 @@ assert "bad calls exit 2" '[ "$(mode_exit run_mode)" = 2 ] && [ "$(mode_exit run
 printf 'decision: sleep\ndev_mode: only_local\n' >"$cmd_repo/wStack.yaml"
 old_key_status="$(run_mode status)"
 assert "status: an error line per old key, and the mode ignores them" 'grep_all -x "error: decision in wStack.yaml is gone since 0.27.0: delete the line, and use away_window: and /wstack:mode away|here|auto" <<<"$old_key_status" && grep_all -x "error: dev_mode in wStack.yaml is gone since 0.27.0: delete the line, and use scope:" <<<"$old_key_status" && grep_all -x "work_mode: here (window 22:00-08:00)" <<<"$old_key_status"'
-assert "status: the error lines sit between settings and enforce" '[ "$(grep -n "" <<<"$old_key_status" | sed -n "7,10p" | cut -d: -f2- | cut -c1-9 | tr "\n" " ")" = "settings: error: de error: de enforce:  " ]'
+assert "status: the error lines sit between settings and trial_off" '[ "$(grep -n "" <<<"$old_key_status" | sed -n "7,10p" | cut -d: -f2- | cut -c1-9 | tr "\n" " ")" = "settings: error: de error: de trial_off " ]'
 # P3: a bad value falls back to its default, and status shows an error line for it.
 printf 'away_window: 23:00-7:00\nscope: Me\nflip: tonight 5\nallow_risk_move:\n  - move: push_main\n    undo: git revert\n  - move: deploy\n' >"$cmd_repo/wStack.yaml"
 bad_value_status="$(run_mode status)"

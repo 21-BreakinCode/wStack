@@ -39,6 +39,14 @@ Use Bash for read-only commands. Never edit any file.
 
 Before you propose a script or a rule, ask whether the step needs to exist. A step that wStack or the project can drop beats a script that runs it faster. Write the answer in the `Delete first` line of each proposal.
 
+## Missed findings
+
+A missed finding is a problem that the reviewer passed and that a later review, an audit, or the user caught. Look for it in three places. The first is `## Mismatches` of `audit.md`. The second is a later `review.md` finding of the same task. The third is a `stop` or `retry` line that names a bug after a pass. Write one proposal of kind `missed finding` for each. Its `Target` is `examples`. Add a line `- Example: <kind>: <what the reviewer missed, and where to look>`. Keep it short and general. The approved example goes into the private file `~/.wstack/reviewer-examples.md`, never into a repository.
+
+## Trials
+
+A trial task has a `step` line `trial_off: <part> (trial_tasks <n>)` in `run-log.md`. That part was off for the task. Compare the trial tasks of each part with the tasks of the same repository before the trial: the mean `run_log.retries`, the mean `review.blocking_findings`, and the missed findings above. Write one proposal of kind `trial result` for each part with trial tasks. Its `Target` is `wstack`. Its `Evidence` line gives the count of trial tasks, `<n>`, and both means. When the count reaches `<n>`, the trial is done. Its `Change` is "keep the part" or "remove the part", and in both cases the user sets `trial_off` to `none`. When the count is below `<n>`, the `Change` is "go on with the trial".
+
 ## Proposals
 
 Write one block per proposal. Number them `P1`, `P2`, and so on.
