@@ -3,15 +3,12 @@
 # A key that is commented out uses its default. Times are UTC+8, or the zone that the env var WSTACK_TIMEZONE names
 # (for example Asia/Tokyo).
 #
-# device: laptop | mobile.  (Default: laptop)
-#      - mobile prints a phone link for the task page.
 # dev_mode: to_remote | only_local (Default: to_remote Mon-Fri 9:00-18:30, else only_local.)
 #      - only_local holds each step that other people can see (push, pull request, deploy, upload).
 #      - The task then ends with a green stack run and the Develop details section of the task page.
 # decision: interact | sleep. (Default: sleep 23:00-9:00, else interact.)
 #      - sleep lets wStack answer its own questions and list each answer in the Decisions section of the task page.
-#      - interact puts the questions in the active section of the task page. You answer there, press Reply, and paste the reply into the chat.
+#      - interact asks each question in the Plannotator Inbox, with the task page attached. You answer with one click, and the answer comes back to the session.
 
-# device: laptop
 # dev_mode: to_remote
 # decision: interact
