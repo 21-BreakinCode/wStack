@@ -115,6 +115,8 @@ else
 fi
 [ "$coverage_mode" = 0 ] || diff_from="$(git -C "$repo_dir" hash-object -t tree /dev/null)"
 if [ -n "$diff_from" ]; then
+  # A tracked symlink (mode 120000) points at a file that is claimed or ignored on its own, so it is never unclaimed.
+  tracked_symlinks=$'\n'"$(git -C "$repo_dir" -c core.quotepath=off ls-tree -r "$base_ref" | awk -F '\t' '$1 ~ /^120000 / { print $2 }')"$'\n'
   while IFS= read -r -d '' changed_file; do
     ignored=0
     for glob in ${ignore_list[@]+"${ignore_list[@]}"}; do
@@ -132,6 +134,7 @@ if [ -n "$diff_from" ]; then
       esac
     done
     if [ "$claimed" = 0 ]; then
+      case "$tracked_symlinks" in *$'\n'"$changed_file"$'\n'*) continue ;; esac
       unclaimed_count=$((unclaimed_count + 1))
       [ "$unclaimed_count" -gt "$max_listed_files" ] || unclaimed="$unclaimed$changed_file"$'\n'
     fi

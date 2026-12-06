@@ -174,6 +174,7 @@ for placeholder in $(grep -ho '{{[a-z_]*}}' "$contract_template" | tr -d '{}' | 
   assert "execute: step 6 says how to fill $placeholder" 'has "$step6_line" "$placeholder"'
 done
 assert "execute: org_kebab uses the handover kebab rule" 'has "$step6_line" "insert \`-\` before each uppercase letter except the first, lowercase the result, and collapse repeated \`-\`" && has "$step6_line" "\`BreakinCode\` gives \`breakin-code\`" && has "$(grep -F "Algorithm:" "$repo_root/skills/handover/references/create.md")" "insert \`-\` before each uppercase letter (except position 0), lowercase the result, collapse repeated \`-\`"'
+assert "P3: a rebuild draft keeps the ignore list of the live contract, so ignore: [] stays" 'has "$step6_line" "On a rebuild, also copy \`ignore\` from the live contract unchanged, so a live \`ignore: []\` stays \`[]\`."'
 assert "execute: org_kebab is defined" 'has "$step6_line" "\`{{org_kebab}}\` is the \`<ORG>\` folder of the contract path"'
 
 # Deliver: Contract files
