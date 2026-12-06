@@ -7,6 +7,13 @@
 # the sandbox lets a run write only there.
 set -euo pipefail
 repo_root="${BASH_SOURCE[0]:-$0}"; repo_root="${repo_root%/*}"; [ "$repo_root" != "${BASH_SOURCE[0]:-$0}" ] || repo_root=.; repo_root="$(cd "$repo_root/.." && pwd)"
+# Retro P9: the eval sandbox refuses to start while ~/.ssh holds a symbolic link (docs/roadmap.md). Say so in a line
+# that an "- allowed skip:" spec line can match, and never point HOME at a temp folder to get past the check.
+ssh_links="$(find "$HOME/.ssh/" -mindepth 1 -type l 2>/dev/null || true)"  # expected: no ~/.ssh folder, or an unreadable part, keeps the links found
+if [ -n "$ssh_links" ]; then
+  echo "SKIP plugin evals (~/.ssh holds a symbolic link): the claude plugin eval sandbox cannot start. First link: ${ssh_links%%$'\n'*} (see docs/roadmap.md)"
+  exit 0
+fi
 stage_dir="$(mktemp -d)"
 trap 'rm -rf "$stage_dir"' EXIT
 

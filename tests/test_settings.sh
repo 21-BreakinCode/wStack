@@ -131,18 +131,21 @@ for gone_key in decision dev_mode; do
 done
 assert "set: a bad away_window value or scope is refused and changes nothing" '! lib settings_set "$work_dir/set.yaml" away_window 8-9 2>/dev/null && ! lib settings_set "$work_dir/set.yaml" scope all 2>/dev/null && [ "$(wc -l <"$work_dir/set.yaml" | tr -d " ")" = 2 ]'  # expected: the refusals are the check
 
-clock_in() { (unset WSTACK_CLOCK; export WSTACK_TIMEZONE="$1"; source "$repo_root/scripts/lib/settings.sh"; settings_clock); }
-date_in() { TZ="$1" date '+%u %H %M' | awk '{ print $1, $2 + 0, $3 + 0 }'; }
-# clock_matches <WSTACK_TIMEZONE> <TZ>: a minute can turn between two reads, so a match with the read before or after passes
-clock_matches() {
-  local before clock after
-  before="$(date_in "$2")"; clock="$(clock_in "$1" 2>/dev/null)"; after="$(date_in "$2")"  # expected: the unknown-zone warning has its own assert
-  [ "$clock" = "$before" ] || [ "$clock" = "$after" ]
+# Retro P9: no real clock. A stub date logs the zone it gets, so a busy machine or a turning minute cannot fail these.
+mkdir -p "$work_dir/stub-date"
+printf '#!/bin/sh\nprintf "%%s\\n" "$TZ" >> "%s"\necho "0 1 09 05"\n' "$work_dir/date-zone.log" > "$work_dir/stub-date/date"
+chmod +x "$work_dir/stub-date/date"
+zone_of() {  # <WSTACK_TIMEZONE>: prints the zone that date got, after the clock line "1 9 5"
+  : > "$work_dir/date-zone.log"
+  clock="$(unset WSTACK_CLOCK; export WSTACK_TIMEZONE="$1" PATH="$work_dir/stub-date:$PATH"; source "$repo_root/scripts/lib/settings.sh"; settings_clock 2>/dev/null)"  # expected: the unknown-zone warning has its own assert
+  [ "$clock" = "1 9 5" ] && cat "$work_dir/date-zone.log"
 }
-assert "no WSTACK_TIMEZONE: the clock is UTC+8" 'clock_matches "" UTC-8'
-assert "WSTACK_TIMEZONE moves the clock" 'clock_matches Asia/Kolkata Asia/Kolkata && [ "$(clock_in Asia/Kolkata)" != "$(date_in UTC-8)" ]'
-assert "an unknown zone warns and uses UTC+8" 'clock_matches Nowhere/Fake UTC-8 && clock_in Nowhere/Fake 2>&1 >/dev/null | grep_all "WSTACK_TIMEZONE=Nowhere/Fake"'
-assert "a path is not a zone" 'clock_matches ../../../etc/passwd UTC-8'
+assert "P9: no WSTACK_TIMEZONE: the clock is UTC+8, with no real clock" '[ "$(zone_of "")" = UTC-8 ]'
+assert "P9: WSTACK_TIMEZONE moves the clock, with no real clock" '[ "$(zone_of Asia/Kolkata)" = Asia/Kolkata ]'
+assert "P9: an unknown zone warns and uses UTC+8, with no real clock" '[ "$(zone_of Nowhere/Fake)" = UTC-8 ] && (unset WSTACK_CLOCK; export WSTACK_TIMEZONE=Nowhere/Fake PATH="$work_dir/stub-date:$PATH"; source "$repo_root/scripts/lib/settings.sh"; settings_clock 2>&1 >/dev/null) | grep_all "WSTACK_TIMEZONE=Nowhere/Fake"'
+assert "P9: a path is not a zone, with no real clock" '[ "$(zone_of ../../../etc/passwd)" = UTC-8 ]'
+assert "P9: test_stack_report.sh and test_settings.sh hold no wall-clock or real-clock assert" \
+  '! grep -nE "SECOND[S]|clock_matche[s]|date_i[n]" "$repo_root/tests/test_stack_report.sh" "$repo_root/tests/test_settings.sh"'
 
 printf 'scope: solo\n' >"$repo/wStack.yaml"
 worktree="$work_dir/a worktree"

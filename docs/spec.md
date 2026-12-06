@@ -525,7 +525,7 @@ File: `agents/contract-historian.md`. It answers "why is X like this?" from `dec
 
 ### 8.6 Risk judge agent
 
-If no rule places a step, `wstack:risk-judge` judges it, in work_mode away or here: undo, reach, undo steps, and a reason. It runs read-only commands only. It writes its judgment only with `risk-record.sh --source judge`. The Execute and Deliver stages dispatch it instead of a stop.
+If no rule places a step, `wstack:risk-judge` judges it, in work_mode away or here: undo, reach, undo steps, and a reason. It runs read-only commands only. It writes its judgment only with `risk-record.sh --source judge --command '<command>'`, and it writes no file. A judgment matches the command words without an fd copy such as `2>&1` and without a redirect to `/dev/null`, in the record and in the guard's lookup. Any other redirect target stays in the match. The Execute and Deliver stages dispatch it instead of a stop.
 
 ## 9. Work types (confirmed)
 

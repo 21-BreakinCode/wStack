@@ -11,7 +11,8 @@ trap 'rm -rf "$work_dir"' EXIT
 export HOME="$work_dir/home"
 mkdir -p "$HOME"
 
-task_id="2026-12-06-inbox-demo"
+# The pid keeps the /tmp/wstack-evidence/<task_id> folder of this run apart from a suite running beside it.
+task_id="2026-12-06-inbox-demo-$$"
 task_root="$work_dir/Tasks/$task_id"
 task_dir="$task_root/work"
 mkdir -p "$task_dir" "$work_dir/repo"

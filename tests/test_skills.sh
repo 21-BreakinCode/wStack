@@ -172,6 +172,15 @@ assert "continue-work asks for the status before the restore block when paused_f
 assert "init-service runs launch steps 1 to 7, then work mode in this session" 'grep -qF "Run its steps 1 to 7" "$repo_root/skills/align-contract/SKILL.md" && grep -qF "run work mode of start-task in this session" "$repo_root/skills/align-contract/SKILL.md" && ! grep -qF "exit 3 (not inside herdr)" "$repo_root/skills/align-contract/SKILL.md"'
 assert "init-service Phase 8 intro does not name LIFEOS_ROOT" '! grep -qF "Set \`vault\`, \`LIFEOS_ROOT\`" "$repo_root/skills/align-contract/SKILL.md" && grep -qF "Set \`vault\` and \`REPO_ROOT\` again" "$repo_root/skills/align-contract/SKILL.md"'
 assert "no new-section check is left, because the section keys are fixed" '! grep -qF "trailing space and a trailing carriage return" "$repo_root/skills/start-task/references/confirmation.md" "$repo_root/skills/deliver-task/SKILL.md"'
+# Retro P9: with a link in ~/.ssh, run-evals.sh prints a skip line that the spec can allow, and starts no eval.
+ssh_home="$(mktemp -d)"; mkdir -p "$ssh_home/.ssh" "$ssh_home/bin"; ln -s /dev/null "$ssh_home/.ssh/config"
+printf '#!/bin/sh\ntouch "%s/claude-ran"\n' "$ssh_home" > "$ssh_home/bin/claude"; chmod +x "$ssh_home/bin/claude"
+evals_output="$(HOME="$ssh_home" PATH="$ssh_home/bin:$PATH" bash "$repo_root/tests/run-evals.sh" 2>&1 || true)"  # expected: the assert reads the output
+printf '%s\n' "$evals_output" > "$ssh_home/out.txt"
+printf '## Verification plan\n\n- allowed skip: SKIP plugin evals (~/.ssh holds a symbolic link): the eval sandbox cannot start\n' > "$ssh_home/spec.md"
+assert "P9: with a link in ~/.ssh, run-evals.sh prints the allowed-skip line and starts no eval" \
+  '[[ "$evals_output" == "SKIP plugin evals (~/.ssh holds a symbolic link): "* ]] && [ ! -e "$ssh_home/claude-ran" ] && bash "$repo_root/scripts/find-test-skips.sh" "$ssh_home/out.txt" --spec "$ssh_home/spec.md"'
+rm -rf "$ssh_home"
 assert "run-evals fills __PLUGIN_ROOT__ and the contract evals use it for plugin scripts" 'grep -qF "s|__PLUGIN_ROOT__|" "$repo_root/tests/run-evals.sh" && (for e in confirm-stale-contract gate-applies-merged-patch; do grep -qF "__PLUGIN_ROOT__/scripts/new-task-folder.sh" "$repo_root/evals/$e/prompt.md" && grep -qF "__PLUGIN_ROOT__/scripts/frontmatter-set.sh" "$repo_root/evals/$e/prompt.md" || exit 1; done)'
 add_text='session-id-add.sh" "$task_dir/spec.md" "${CLAUDE_SESSION_ID}"'
 status_text='fm_get "$task_dir/spec.md" status'

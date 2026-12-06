@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# test-lane: serial (it binds the fixed port 18765)
 repo_root="${BASH_SOURCE[0]}"; repo_root="${repo_root%/*}"; [ "$repo_root" != "${BASH_SOURCE[0]}" ] || repo_root=.; repo_root="$(cd "$repo_root/.." && pwd)"
 if ! command -v playwright-cli >/dev/null 2>&1; then
   echo "SKIP test_evidence_capture: playwright-cli not installed"
   exit 0
 fi
 source "$repo_root/tests/_assert.sh"
+source "$repo_root/scripts/lib/static_server.sh"
 work_dir="$(mktemp -d)"
 server_pid=""
-session="wstack-test"
+# Own browser session and server port per run, so two suites at the same time do not share them.
+session="wstack-test-$$"
 cleanup() {
   [ -z "$server_pid" ] || kill "$server_pid" 2>/dev/null || true
   playwright-cli -s "$session" close >/dev/null 2>&1 || true
@@ -21,11 +22,13 @@ trap cleanup EXIT
 preflight_script="${WSTACK_PREFLIGHT:-$repo_root/scripts/preflight.sh}"
 
 mkdir -p "$work_dir/site"
-port=18765
 echo '<!doctype html><meta charset="utf-8"><title>fixture</title><h1>wStack fixture</h1>' > "$work_dir/site/index.html"
-python3 -m http.server --bind 127.0.0.1 "$port" --directory "$work_dir/site" >/dev/null 2>&1 &
-server_pid=$!
-sleep 1
+if ! static_server_start "$work_dir/site" "$work_dir/server.log"; then
+  echo "FAIL the fixture server did not start: $(cat "$work_dir/server.log")"
+  exit 1
+fi
+server_pid="$static_server_pid"
+port="$static_server_port"
 
 # Runs the capture path from skills/capture-evidence/SKILL.md into <task_dir> and sets task_dir, page_width, capture_output.
 # Layout: raw captures in raw/, R2 copies in the task folder. pr-attach.sh makes the GitHub copies in gh/ from the top-level files.
