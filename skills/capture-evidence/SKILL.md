@@ -56,7 +56,7 @@ A check of kind `stack` runs the scenarios on a local stack. `<stack id>` is the
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/stack-run.sh" <stack id> --bundle "/tmp/wstack-evidence/<task_id>/stack" --fresh-bundle --task <task_id> --task-dir "$task_dir"
 ```
 
-If the check names a feature file or a scenario, add `--feature <file>` or `--scenario <name>`. `--fresh-bundle` deletes the bundle of an earlier try. Exit 0 is a pass. Exit 1 is a fail. The evidence line points at the report: `- <check> → stack/report.html → pass|fail`. The other exit codes are in "Order" step 1 of `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/verify.md`.
+If the check names a feature file or a scenario, add `--feature <file>` or `--scenario <name>`. `--fresh-bundle` deletes the bundle of an earlier try. Exit 0 is a pass. Exit 1 is a fail. The evidence line points at the report: `- [check:<id>] <check> → stack/report.html → pass|fail`. The other exit codes are in "Order" step 1 of `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/verify.md`.
 
 ## Compress
 
@@ -75,9 +75,19 @@ In Deliver, `pr-attach.sh` makes the GitHub copies from the top-level files of t
 List every evidence file under `## Evidence` in `review.md`. Use one line for each file:
 
 ```
-- <check> → <file> → pass|fail
+- [check:<id>] <check> → <file> → pass|fail
 ```
 
-Every check has at least one line. A failed check keeps its line with `fail`.
+`<id>` is the id of the check in `checks[]` of `$task_dir/state.json`, for example `c1`. The tag goes in the first field, before the check name. Every check has at least one line. A failed check keeps its line with `fail`.
+
+After you write a `pass` line, mark the check as passed:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/task-state.py" pass "$task_dir" <id>
+```
+
+The script refuses when an evidence file of the check is missing. A refusal is a failed check: write the line with `fail`, and show the stderr text to the user. Read `checks[]` to find the id. Never edit `state.json` by hand. Only the script writes it.
+
+An old task has no `state.json`. For an old task, write the line with no `[check:<id>]` tag, and do not run the script.
 
 Done when each check in the verification plan has a file in the working folder and a line in `review.md`.

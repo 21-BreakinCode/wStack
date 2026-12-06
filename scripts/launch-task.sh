@@ -5,7 +5,8 @@
 # for a contract task with a repository, the repository; else the current folder.
 # A code task worktree starts at a fresh fetch of origin/HEAD (the remote default branch), never at the checkout's
 # HEAD. Its branch is <email local part>/<ticket key>/<slug> when the Goal names a ticket key, else wstack/<slug>.
-# The branch name goes to task_branch in spec.md and to branch in task.md.
+# The branch name goes to task_branch in spec.md and to branch in task.md. The sha of the default branch goes to
+# base_commit in work/state.json (task-state.py handoff), when the task has that file.
 # A repository must have wStack.yaml (from /wstack:align-contract).
 # Exit codes:
 #   1 bad input
@@ -92,4 +93,8 @@ if [ -n "$repo_path" ] && [ "$work_type" = code ]; then  # a worktree keeps two 
   fi
 fi
 fm_set "$task_dir/spec.md" workspace_cwd "$session_cwd"
+if [ -n "$task_branch" ] && [ -f "$task_dir/state.json" ]; then  # an old task has no state.json
+  base_commit="$(git -C "$repo_path" rev-parse "${base_ref:-HEAD}")"
+  python3 "$script_dir/task-state.py" handoff "$task_dir" --base-commit "$base_commit"
+fi
 printf '%s\n' "$session_cwd"

@@ -2,7 +2,7 @@
 # Usage: new-task-folder.sh --vault <abs> --tasks-dir <rel> --slug <slug>
 #          [--date YYYY-MM-DD] [--work-type code|ops|thinking|blog|video|contract] [--repo owner/repo]
 #          [--idea <text>]   (written under ## Goal in spec.md as one line, and its first line as the Goal line of task.md)
-# Creates <task folder>/task.md and <task folder>/work/{spec,run-log,review,report}.md.
+# Creates <task folder>/task.md, <task folder>/work/{spec,run-log,review,report}.md, and work/state.json (task-state.py init).
 # Prints the absolute work/ folder path as the last stdout line.
 set -euo pipefail
 
@@ -77,4 +77,5 @@ if [ -n "$idea" ]; then
     "$work_folder/spec.md" >"$work_folder/spec.md.tmp"
   mv "$work_folder/spec.md.tmp" "$work_folder/spec.md"
 fi
+python3 "$script_dir/task-state.py" init "$work_folder"
 echo "$work_folder"

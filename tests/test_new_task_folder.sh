@@ -16,6 +16,7 @@ task_root="${folder%/work}"
 assert "last line ends in /work" '[ "${folder##*/}" = work ]'
 assert "task.md exists at the task root" '[ -f "$task_root/task.md" ]'
 assert "spec.md is in work/" '[ -f "$folder/spec.md" ]'
+assert "state.json is in work/ and matches the schema" 'python3 "$repo_root/scripts/task-state.py" check "$folder/state.json" >/dev/null'
 assert "no spec.md at the task root" '[ ! -e "$task_root/spec.md" ]'
 assert "task.md status is drafting" '[ "$(fm_get "$task_root/task.md" status)" = drafting ]'
 assert "task.md page is under ~/.wstack/pages" '[ "$(fm_get "$task_root/task.md" page)" = "$HOME/.wstack/pages/2026-11-18-test-idea/task.html" ]'

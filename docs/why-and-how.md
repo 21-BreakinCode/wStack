@@ -17,7 +17,7 @@ This file shows the current design only. History goes to `CHANGELOG.md`, and dec
 | Failure | What you see | wStack part |
 |---|---|---|
 | One-shot exhaustion | The agent builds too much at once, and the context runs out mid-change | Spec with scope, one task per branch |
-| Early victory | A fresh agent sees progress and calls the task done | Verification plan, evidence lines, the plan lock, the review gate |
+| Early victory | A fresh agent sees progress and calls the task done | Verification plan, evidence lines, the plan lock, the JSON check list, the review gate |
 | Messy handoff | The next session builds on a broken or unknown state | Task folder state, status router, orientation, pause and handover |
 | Self-evaluation bias | The builder praises its own work | Reviewer agent in a fresh context, evidence from the real product |
 | Scope drift and patch loops | The target moves, and patches pile up | Approved spec, re-review after each edit, retry limit, wrong-spec path |
@@ -43,9 +43,9 @@ Bet: the model under-scopes or over-scopes a short request, and it cannot tell "
 
 Problem: each session starts with no memory. Without state outside the context, the next session guesses.
 
-How: every task has a folder in the vault. `task.md` holds the goal line. The `work/` folder holds `spec.md`, `run-log.md`, `review.md`, and `report.md`. The `status` field in the front matter of `spec.md` is the one source of the stage. `run-log.md` holds one timestamped line for each step, retry, and stop, and a `stopped_for_user` list for each stop. Scripts change front matter, so a model rewrite cannot damage it.
+How: every task has a folder in the vault. `task.md` holds the goal line. The `work/` folder holds `spec.md`, `run-log.md`, `review.md`, and `report.md`. The `status` field in the front matter of `spec.md` is the one source of the stage. `run-log.md` holds one timestamped line for each step, retry, and stop, and a `stopped_for_user` list for each stop. Scripts change front matter, so a model rewrite cannot damage it. A new task also holds `work/state.json`: the check list and the handoff block. Only `scripts/task-state.py` writes it, and it checks the file against `templates/state.schema.json` on each write. `new-task-folder.sh` creates it, and `launch-task.sh` sets `base_commit` in it.
 
-Files: `templates/run-log.md`, `templates/review.md`, `templates/report.md`, `scripts/frontmatter-set.sh`, `scripts/lib/frontmatter.sh`, `scripts/lib/task-dir.sh`.
+Files: `templates/run-log.md`, `templates/review.md`, `templates/report.md`, `templates/state.schema.json`, `scripts/task-state.py`, `scripts/frontmatter-set.sh`, `scripts/lib/frontmatter.sh`, `scripts/lib/task-dir.sh`.
 
 Bet: the model loses detail across a context reset or a compaction, and it edits free text more freely than fixed fields.
 
@@ -63,11 +63,15 @@ Bet: the model does not check the state before it works, and it does not notice 
 
 Problem: an agent calls a task done after a partial check. A later agent can also weaken the target, for example with a new skip, and then pass it.
 
-How: the spec lists each check with its pass rule and its evidence. Verify runs each check, and `capture-evidence` saves a file for each one under `## Evidence` in `review.md`. Browser checks use real page captures, not only command output. `find-test-skips.sh` fails a test run that skips a case the spec does not allow. At approval, `review-check.sh lock` writes `plan_sha`, the hash of the verification plan, into `spec.md`. `review-check.sh gate` checks six things: every evidence line is a pass, the plan has no more checks than evidence lines, no blocking finding is open, undo steps exist, the task page exists, and the plan still matches `plan_sha`. Only the gate sets `result: pass`. The task page shows the run log as a Timeline and the queued steps as a Queue, so the user can check a night run in the morning.
+How: the spec lists each check with its pass rule and its evidence. Verify runs each check, and `capture-evidence` saves a file for each one under `## Evidence` in `review.md`. Browser checks use real page captures, not only command output. `find-test-skips.sh` fails a test run that skips a case the spec does not allow. At approval, `review-check.sh lock` writes `plan_sha`, the hash of the verification plan, into `spec.md`. `review-check.sh gate` checks six things: every evidence line is a pass, the plan has no more checks than evidence lines, no blocking finding is open, undo steps exist, the task page exists, and the plan still matches `plan_sha`. Only the gate sets `result: pass`.
 
-Files: `skills/start-task/references/verify.md`, `skills/capture-evidence/SKILL.md`, `scripts/review-check.sh`, `scripts/find-test-skips.sh`, `scripts/find-stale-refs.sh`, `scripts/build-task-page.sh`.
+The JSON check list: each new task has `work/state.json`, and only `scripts/task-state.py` writes it. Every write checks the whole file against `templates/state.schema.json` first and after, so a hand edit fails out loud. At approval, `review-check.sh lock` also runs `task-state.py checks-from-plan`, which gives each plan check an id (`c1`, `c2`, and so on) in `checks[]`. Each evidence line carries its id as `[check:<id>]`. `task-state.py pass` marks a check as passed only when its evidence file exists. Verify runs `task-state.py reset-passes` at the start of each run. When `state.json` exists, the gate needs `passes: true` and a tagged evidence line for each id, and it names each id that fails. So one evidence line can no longer hide a missing check. An old task with no `state.json` keeps the count check only.
 
-Bet: the model calls work done too early, and it lowers the bar when the bar is text that it can edit.
+The task page shows the run log as a Timeline and the queued steps as a Queue, so the user can check a night run in the morning.
+
+Files: `skills/start-task/references/verify.md`, `skills/capture-evidence/SKILL.md`, `scripts/review-check.sh`, `scripts/task-state.py`, `templates/state.schema.json`, `scripts/find-test-skips.sh`, `scripts/find-stale-refs.sh`, `scripts/build-task-page.sh`.
+
+Bet: the model calls work done too early, and it lowers the bar when the bar is text that it can edit. It also edits JSON less freely than Markdown, and a script check catches the edits it still makes.
 
 ## Reviewer in a fresh context
 
@@ -154,6 +158,7 @@ Each bet above can go stale at a model release. Test one part at a time: turn it
 | Orientation smoke test | Resumed tasks show no broken baseline over many runs |
 | Plan lock | No task ever changes its plan after approval |
 | Evidence count | No task ever reaches the gate with a check that has no evidence line |
+| JSON check list | No task ever reaches the gate with a check id that has no pass or no tagged line |
 | Reviewer agent | Reviews of solo runs find no blocking issue that the builder missed |
 | Retry limit | Tasks never reach the limit |
 | Stop hook for night | The model never ends a running task with a question |

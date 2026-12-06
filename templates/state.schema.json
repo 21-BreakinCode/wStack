@@ -1,0 +1,55 @@
+{
+  "$comment": "work/state.json of a task. Only scripts/task-state.py writes it. Its checker reads only type, required, enum, properties, items, additionalProperties: false, and $ref to #/$defs. job.json uses $defs/job.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "size", "checks", "handoff"],
+  "properties": {
+    "schema": {"type": "integer", "enum": [1]},
+    "size": {"type": "string", "enum": ["normal", "small"]},
+    "checks": {"type": "array", "items": {"$ref": "#/$defs/check"}},
+    "handoff": {"$ref": "#/$defs/handoff"}
+  },
+  "$defs": {
+    "check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "pass_rule", "evidence", "passes"],
+      "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "pass_rule": {"type": "string"},
+        "evidence": {"type": "array", "items": {"type": "string"}},
+        "passes": {"type": "boolean"}
+      }
+    },
+    "handoff": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stage", "base_commit", "last_good_commit", "smoke_check", "done", "next", "blockers", "files_touched", "updated_at"],
+      "properties": {
+        "stage": {"type": ["string", "null"], "enum": ["drafting", "awaiting-approval", "executing", "waiting-user", "verifying", "awaiting-deliver-approval", "awaiting-ship", "in-review", "delivered", "cancelled", "paused", null]},
+        "base_commit": {"type": ["string", "null"]},
+        "last_good_commit": {"type": ["string", "null"]},
+        "smoke_check": {"type": ["string", "null"]},
+        "done": {"type": "array", "items": {"type": "string"}},
+        "next": {"type": "string"},
+        "blockers": {"type": "array", "items": {"type": "string"}},
+        "files_touched": {"type": "array", "items": {"type": "string"}},
+        "updated_at": {"type": "string"}
+      }
+    },
+    "job": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "task_id", "task_dir", "handoff", "agents", "shells"],
+      "properties": {
+        "schema": {"type": "integer", "enum": [1]},
+        "task_id": {"type": ["string", "null"]},
+        "task_dir": {"type": ["string", "null"]},
+        "handoff": {"$ref": "#/$defs/handoff"},
+        "agents": {"type": "array", "items": {"type": "string"}},
+        "shells": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  }
+}
