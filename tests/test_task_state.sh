@@ -98,6 +98,12 @@ assert "handoff: base_commit is set and files_touched comes from git diff" '[ "$
 run handoff "$task_dir" --stage verifying --next "run the checks" --blocker "no browser" --done c1 --done c2 --smoke-check c1
 assert "handoff: given fields change, base_commit stays" \
   '[ "$rc" = 0 ] && [ "$(jq_state .handoff.stage)" = verifying ] && [ "$(jq_state .handoff.next)" = "run the checks" ] && [ "$(jq_state ".handoff.done | join(\",\")")" = c1,c2 ] && [ "$(jq_state .handoff.blockers[0])" = "no browser" ] && [ "$(jq_state .handoff.smoke_check)" = c1 ] && [ "$(jq_state .handoff.base_commit)" = "$base_sha" ]'
+run handoff "$task_dir" --clear-blockers
+assert "handoff: --clear-blockers empties the list and keeps the rest" '[ "$rc" = 0 ] && [ "$(jq_state ".handoff.blockers | length")" = 0 ] && [ "$(jq_state .handoff.next)" = "run the checks" ]'
+run handoff "$task_dir" --clear-blockers --blocker "no browser"
+assert "handoff: --clear-blockers with --blocker is a bad call" '[ "$rc" = 2 ]'
+run handoff "$task_dir" --smoke-check c9
+assert "handoff: a smoke check id that is not in checks[] is refused and named" '[ "$rc" = 1 ] && [[ "$err" == *c9* ]] && [ "$(jq_state .handoff.smoke_check)" = c1 ]'
 run handoff "$task_dir" --stage coding
 assert "handoff: a stage that is no spec.md status is refused and named" '[ "$rc" = 1 ] && [[ "$err" == *"handoff.stage"*coding* ]] && [ "$(jq_state .handoff.stage)" = verifying ]'
 run handoff "$task_dir"
@@ -117,6 +123,13 @@ assert "job: check reads job.json against the job schema" 'python3 "$script" che
 rm -f "$job"
 run job "$job_dir" --next "go on" --task-dir "$task_dir"
 assert "job: a task job copies the task fields" '[ "$rc" = 0 ] && [ "$(jq -r .task_id "$job")" = "$task_id" ] && [ "$(jq -r .handoff.base_commit "$job")" = "$base_sha" ] && [ "$(jq -r .handoff.next "$job")" = "go on" ]'
+assert "job: a task job keeps the done list of the task when no --done is given" '[ "$(jq -r ".handoff.done | join(\",\")" "$job")" = c1,c2 ]'
+rm -f "$job"
+run job "$job_dir" --next "go on" --task-dir "$task_dir" --done c3 --blocker "port busy"
+assert "job: --done and --blocker replace the lists of the task" '[ "$rc" = 0 ] && [ "$(jq -r ".handoff.done | join(\",\")" "$job")" = c3 ] && [ "$(jq -r ".handoff.blockers[0]" "$job")" = "port busy" ]'
+jq '.agents = "builder"' "$job" >"$job_dir/bad.json"; mv "$job_dir/bad.json" "$job"
+run check "$job"
+assert "job: check names a broken job.json field" '[ "$rc" = 1 ] && [[ "$err" == *'"'"'$.agents'"'"'* ]]'
 
 # check and the schema refusals: a hand edit fails out loud, and no command writes over it
 cp "$state" "$work_dir/good.json"

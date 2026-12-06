@@ -17,15 +17,17 @@ usage: task-state.py init <task_dir>
          "<...>" in a file name matches any text. A review.md item counts when "## Findings" of review.md holds text.
        task-state.py reset-passes <task_dir>
          Sets passes: false for every check. Verify runs it at the start of each Order and after a reset.
-       task-state.py handoff <task_dir> [--stage S] [--next TEXT] [--blocker TEXT]... [--done ID]...
-                             [--smoke-check ID] [--base-commit SHA]
-         Changes the given handoff fields. --blocker and --done replace their lists. It also sets updated_at, and
-         files_touched from "git diff --name-only <base_commit>..HEAD" in workspace_cwd of spec.md.
+       task-state.py handoff <task_dir> [--stage S] [--next TEXT] [--blocker TEXT]... | [--clear-blockers]
+                             [--done ID]... [--smoke-check ID] [--base-commit SHA]
+         Changes the given handoff fields. --blocker and --done replace their lists, --clear-blockers empties
+         blockers. --smoke-check must be an id in checks[]. It also sets updated_at, and files_touched from
+         "git diff --name-only <base_commit>..HEAD" in workspace_cwd of spec.md.
        task-state.py good <task_dir>
          Sets last_good_commit to HEAD in workspace_cwd of spec.md (the task branch).
        task-state.py job <job_dir> --next TEXT [--task-dir DIR] [--blocker TEXT]... [--done ID]...
                          [--agent NAME]... [--shell TEXT]...
-         Writes <job_dir>/job.json. With --task-dir, the task fields come from that task's state.json.
+         Writes <job_dir>/job.json. With --task-dir, the task fields, done, and blockers come from that task's
+         state.json, and --done or --blocker replace those lists.
          A session job (no --task-dir) sets task_id, task_dir, and the task fields of handoff to null.
        task-state.py check <file>
          Checks a file against templates/state.schema.json (job.json against $defs/job). Exit 1 names the field.
@@ -260,11 +262,16 @@ def command_reset_passes(args):
 def command_handoff(args):
     state_path = os.path.join(args.task_dir, "state.json")
     state = read_checked(state_path)
-    changes = {"stage": args.stage, "next": args.next, "blockers": args.blocker, "done": args.done,
+    blockers = [] if args.clear_blockers else args.blocker
+    changes = {"stage": args.stage, "next": args.next, "blockers": blockers, "done": args.done,
                "smoke_check": args.smoke_check, "base_commit": args.base_commit}
     given = {key: value for key, value in changes.items() if value is not None}
     if not given:
         raise Refused("handoff needs at least one field flag. Fix: pass --stage, --next, or another flag.")
+    check_ids = [check["id"] for check in state["checks"]]
+    if args.smoke_check is not None and args.smoke_check not in check_ids:
+        raise Refused("smoke check %s is not an id in checks[] of %s (ids: %s). Fix: pass an id from checks[]."
+                      % (args.smoke_check, state_path, ", ".join(check_ids) or "none"))
     handoff = dict(state["handoff"], updated_at=now_iso(), **given)
     if handoff["base_commit"]:
         diff = git(workspace_of(args.task_dir), "diff", "--name-only", "%s..HEAD" % handoff["base_commit"])
@@ -288,9 +295,13 @@ def command_job(args):
     if args.task_dir:
         task_dir = os.path.abspath(args.task_dir)
         task_handoff = read_checked(os.path.join(task_dir, "state.json"))["handoff"]
-        handoff.update({key: task_handoff[key] for key in TASK_FIELDS})
+        handoff.update({key: task_handoff[key] for key in TASK_FIELDS + ("done", "blockers")})
         task_id = frontmatter_value(os.path.join(task_dir, "spec.md"), "task_id") or None
-    handoff.update(next=args.next, blockers=args.blocker or [], done=args.done or [])
+    handoff["next"] = args.next
+    if args.blocker is not None:
+        handoff["blockers"] = args.blocker
+    if args.done is not None:
+        handoff["done"] = args.done
     job = {"schema": 1, "task_id": task_id, "task_dir": task_dir, "handoff": handoff,
            "agents": args.agent or [], "shells": args.shell or []}
     write_checked(job, os.path.join(args.job_dir, "job.json"))
@@ -314,7 +325,9 @@ def main():
     handoff_parser.add_argument("task_dir")
     handoff_parser.add_argument("--stage")
     handoff_parser.add_argument("--next")
-    handoff_parser.add_argument("--blocker", action="append")
+    blocker_flags = handoff_parser.add_mutually_exclusive_group()
+    blocker_flags.add_argument("--blocker", action="append")
+    blocker_flags.add_argument("--clear-blockers", action="store_true")
     handoff_parser.add_argument("--done", action="append")
     handoff_parser.add_argument("--smoke-check")
     handoff_parser.add_argument("--base-commit")

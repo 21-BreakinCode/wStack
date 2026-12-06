@@ -10,7 +10,12 @@ Set `$task_dir`, `$vault`, and `$scripts` as in `SKILL.md`. Change every frontma
 1. If `status` is `waiting-user`, read the last item of `stopped_for_user` in `run-log.md`. Go on as "Stop items" in `SKILL.md` says for its `stage`.
 2. If `started_at` in `run-log.md` is empty, set it once to `date -u +%Y-%m-%dT%H:%M:%SZ`: `bash "$scripts/frontmatter-set.sh" "$task_dir/run-log.md" started_at <time>`. Never set it again.
 3. For a code task, work in `workspace_cwd`. The branch is `task_branch` in the frontmatter of `spec.md`. If it is empty, it is `wstack/<slug>`, and `<slug>` is the task id without its date prefix. Run `git switch <branch>`, or `git switch -c <branch>` if the branch does not exist. `launch-task.sh` made `workspace_cwd` a worktree on that branch, so the switch usually changes nothing. Commit only on that branch. Never commit to the default branch.
-4. If `started_at` was already set when you reached step 2, Execute ran before, maybe in another session. Orient before new work. Read the last 20 lines of `run-log.md`. For a code task, run `git log --oneline -20` and `git status --short` in `workspace_cwd`. Then run the fastest check of `## Verification plan` as a smoke test. If it fails, fix that first, before new work, and write the `step` line `baseline broken: <check>: <first failing line>`. Count it as a failed try: write a `retry` line and add 1 to `retries`, as "Retry" says. If it passes, write the `step` line `orientation: <check> passed`.
+4. If `started_at` was already set when you reached step 2, Execute ran before, maybe in another session. Orient before new work. If `$task_dir/state.json` exists, orient from it:
+   - Run `python3 "$scripts/task-state.py" check "$task_dir/state.json"`. If it exits 1, show its stderr text to the user. It names the broken field. Stop as "Stop before a non-undoable step" says, with the reason `state.json broken: <first stderr line>`.
+   - Read the whole `handoff` block (`jq .handoff "$task_dir/state.json"`) and the whole `run-log.md`. For a code task, run `git log --oneline <base_commit>..HEAD` and `git status --short` in `workspace_cwd`, with `base_commit` from the handoff block. If `base_commit` is null, run `git log --oneline -20`.
+   - Run the check whose id is `handoff.smoke_check` in `checks[]` as the smoke test. If `smoke_check` is null, run the fastest check of `## Verification plan`. If it fails, fix that first, before new work, and write the `step` line `baseline broken: <check>: <first failing line>`. Count it as a failed try: write a `retry` line and add 1 to `retries`, as "Retry" says. If it passes, for a code task run `python3 "$scripts/task-state.py" good "$task_dir"`, which sets `last_good_commit`. Then write the `step` line `orientation: <check> passed`.
+
+   Without `state.json`, orient as before. Read the last 20 lines of `run-log.md`. For a code task, run `git log --oneline -20` and `git status --short` in `workspace_cwd`. Then run the fastest check of `## Verification plan` as a smoke test. If it fails, fix that first, before new work, and write the `step` line `baseline broken: <check>: <first failing line>`. Count it as a failed try: write a `retry` line and add 1 to `retries`, as "Retry" says. If it passes, write the `step` line `orientation: <check> passed`.
 
 ## Log
 
@@ -19,6 +24,12 @@ Write one line to `run-log.md` under `## Steps` for each step, each retry, and e
 `- <ISO time> <step|retry|stop|pause> <text>`
 
 Use `date -u +%Y-%m-%dT%H:%M:%SZ` for the time. Append the line after the step succeeds.
+
+When `$task_dir/state.json` exists, write the handoff block after each `step` line, so a fresh agent can go on from it:
+
+`python3 "$scripts/task-state.py" handoff "$task_dir" --stage <status of spec.md> --next '<one sentence: the next step>' --clear-blockers`
+
+Use `--blocker '<text>'` once for each open blocker in place of `--clear-blockers`. A stop writes the handoff block in "Stop items" of `SKILL.md`. A pause writes it in `pause-work`. If the call exits non-zero, show its stderr text to the user and write it as a `step` line. It names the broken field.
 
 ## Work
 

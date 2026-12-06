@@ -99,6 +99,12 @@ Each time a stage sets `status` to `waiting-user`, it first appends one stop ite
 
 `bash "$scripts/frontmatter-set.sh" --append "$task_dir/run-log.md" stopped_for_user '{"at":"<ISO time>","stage":"<stage>","reason":"<reason>"}'`
 
+With `$task_dir/state.json`, also write the handoff block, so a fresh agent sees the stop:
+
+`python3 "$scripts/task-state.py" handoff "$task_dir" --stage waiting-user --next '<what the user must answer>' --blocker '<reason>'`
+
+If the call exits non-zero, show its stderr text to the user. It names the broken field.
+
 `<ISO time>` comes from `date -u +%Y-%m-%dT%H:%M:%SZ`. The stage is `confirmation`, `execute`, `verify`, `ship`, or `deliver`. A Deliver item also has `"target":"<target>"`, the Target name from the table in the `deliver-task` skill. No other item has `target`.
 
 When the user answers a stop, in the same session or in a resumed task, tell the user the reason of the last item. Then go on by its `stage`:

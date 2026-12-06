@@ -105,4 +105,16 @@ $(sed "s|<abs job folder>|$job_dir|g" <<<"$redact_block")" 2>&1)" || true
 $(sed "s|<abs job folder>|$job_dir-empty|g" <<<"$redact_block")" >/dev/null 2>&1 || rc=$?
   assert "$shell: an empty agents/ folder is fine" '[ "$rc" = 0 ] && ! grep -qF "abc" "$job_dir-empty/job.md"'
 done
+
+# The job.json block writes a session job that task-state.py check proves, with the stopped agents and shells.
+job_json_block="$(sh_block_after "$pause_skill" 'Write `job.json` next to `job.md`')"
+assert "job.json block is in the skill text" 'grep -qF "task-state.py\" job" <<<"$job_json_block"'
+for shell in $test_shells; do
+  job_dir="$work_dir/$shell-job-json/live job"; mkdir -p "$job_dir"
+  filled_block="$(sed -e "s|<abs job folder>|$job_dir|g" -e "s|<the first of the next steps>|run the tests|g" -e "s|<name>|builder|g" -e "s|<command> in <folder>|npm run dev in /x/app|g" <<<"$job_json_block")"
+  rc=0; "$shell" -c "scripts='$repo_root/scripts'
+$filled_block" >/dev/null 2>&1 || rc=$?
+  assert "$shell: the block writes job.json that passes the check" '[ "$rc" = 0 ] && python3 "$repo_root/scripts/task-state.py" check "$job_dir/job.json" >/dev/null'
+  assert "$shell: job.json holds the next step, the agent, the shell, and null task fields" '[ "$(jq -r .handoff.next "$job_dir/job.json")" = "run the tests" ] && [ "$(jq -r .agents[0] "$job_dir/job.json")" = builder ] && [ "$(jq -r .shells[0] "$job_dir/job.json")" = "npm run dev in /x/app" ] && [ "$(jq -r .task_id "$job_dir/job.json")" = null ]'
+done
 finish
