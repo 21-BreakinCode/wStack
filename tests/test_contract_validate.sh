@@ -181,8 +181,12 @@ mutate_diagrams dupid '.diagrams.flow.callers[0].id = "api"'
 expect_error "a duplicate id fails" "duplicate diagram id: diagrams.flow.callers[0]: api"
 mutate_diagrams unknownedge '.diagrams.flow.edges[0].from = "nobody"'
 expect_error "an edge to an unknown id fails" "edge names an unknown id: diagrams.flow.edges[0]: nobody"
-mutate_diagrams noparttouch '.diagrams.flow.edges[0].to = "postgres"'
+mutate_diagrams noparttouch '.diagrams.flow.edges[0].from = "other-svc" | .diagrams.flow.edges[0].to = "postgres"'
 expect_error "an edge that touches no part fails" "edge touches no part: diagrams.flow.edges[0]"
+mutate_diagrams callertostore '.diagrams.flow.edges[0].to = "postgres"'
+assert "P3: a caller-to-store edge passes" '[ "$rc" = "0" ] && ! printf "%s\n" "$err" | grep_all -F "touches no part"'
+mutate_diagrams storetocaller '.diagrams.flow.edges[0].from = "postgres" | .diagrams.flow.edges[0].to = "web-ui"'
+expect_error "P3: a store-to-caller edge still touches no part" "edge touches no part: diagrams.flow.edges[0]"
 
 mutate_diagrams partnorefs 'del(.diagrams.flow.parts[0].refs)'
 expect_error "a part without refs fails" "diagram entry without refs: diagrams.flow.parts[0]"

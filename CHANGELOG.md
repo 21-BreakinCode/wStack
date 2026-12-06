@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.32.0 - 2026-12-07
+
+The retro 2026-W49 fixes, one change for each proposal.
+
+- **feat:** `contract-ref-shift.sh` takes `owner/repo` or a folder. Without `--mapping-from`, it finds a clone at `<root>/<owner>/<repo>` through the grandparent of the repository folder. The new `--write` and `--patch` modes apply each shift to the draft or to the write-back patch. With `--auto-same-lines`, a ref whose cited lines keep the same text shifts with no hand check.
+- **feat:** `contract-verify-draft.sh` writes `docs-archive.txt` from `## Vault docs` before the undo rehearsal. It also writes the `## Evidence` lines in `review.md`, with `→ local only` for a local-only repository. Deliver reuses the file.
+- **change:** The contract template seeds `ignore` with common tool files. A rebuild keeps the `ignore` list of the live contract, so `ignore: []` stays. `contract-check.sh` never counts a tracked symbolic link as unclaimed. `contract-validate.sh` accepts an edge from a caller to a dependency.
+- **feat:** The draft checks fail a number that is not in the cited lines. They also fail a flow edge with no ref in the folders of a part at one end. `contract-consumers.sh` searches the local clones at `origin/HEAD` for service hosts and route prefixes, with a time limit for each clone.
+- **fix:** `tokens_used` and the transcript stats count only the task window, from `started_at` to the last run-log line. If the launching session already holds an open task, `launch-task.sh` exits 8.
+- **fix:** The guard name rules read the command words only. A heredoc that writes a note, a `sed` script, or a commit message that names a guarded script no longer asks. A heredoc script that the same command runs still asks. Work mode lists three zsh traps.
+- **feat:** `preflight.sh plan --spec` reads the tool needs from the verification plan, so a plan with no terminal recording needs no `vhs`. New `diagram-preview.sh` screenshots a diagram, and new `probe-page.sh` reports raw backticks, a dark-theme break, and overflow at 1366 and 375 px.
+- **feat:** The draft checks fail a gotcha over 25 words. `retry-count.sh` counts each retry by its finding key. If one key returns as often as the retry limit, the task stops.
+- **fix:** The tests no longer depend on load, the clock, or the network. They no longer share a fixed port or `/tmp` folder, so two suites can run at the same time. The risk judge records with `--command`, and a judgment matches the same command with `2>&1` or a `/dev/null` redirect added. If `~/.ssh` holds a symbolic link, `run-evals.sh` prints an allowed-skip line.
+- **feat:** `launch-task.sh` branches from `origin/<base_branch>` of the contract. If the repository has `poetry.lock`, it runs `poetry install`. While another session of the task is live, it exits 9. Deliver runs `base-moved.sh`, which warns if the base branch moved.
+
 ## 0.31.0 - 2026-12-06
 
 - **feat:** Inside a repository, the retro also reads the Claude sessions that ran outside wStack tasks. `collect-sessions.py` finds them by working folder: the repository, a live worktree, or the shared worktree root. It reads them since the last retro of that repository, and it drops the sessions that a task spec lists. The analyst reads one short card per session. No embedding model runs.

@@ -97,4 +97,6 @@ rm -f "$HOME/.wstack/errors.log"
 out="$(WSTACK_VAULT_PATH="$VAULT" bash "$stub_dir/contract-hook.sh" <<<"$(jq -nc --arg c "$REPO" '{hook_event_name:"SessionStart",cwd:$c}')")"; status=$?
 assert "stale_sections that is not JSON: exit 0, no output, and errors.log names it" \
   '[ "$status" = 0 ] && [ -z "$out" ] && grep -q "contract-hook.sh: contract-check.sh printed stale_sections that is not a JSON array" "$HOME/.wstack/errors.log"'
+# Retro P9: grep -q on a pipe can exit before the writer ends, and pipefail then reports exit 141. Use grep_all there.
+assert "P9: this file has no pipe into a quiet grep" '! grep -nE "[|][[:space:]]*grep[[:space:]]+(-[a-zA-Z]*q|--quiet)" "$repo_root/tests/test_contract_hook.sh"'
 finish

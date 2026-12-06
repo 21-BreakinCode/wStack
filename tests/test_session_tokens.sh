@@ -86,6 +86,19 @@ touch -t 203001010000 "$project_dir/new2.jsonl"  # newest even on a file system 
 out="$(bash "$script" "$work_cwd")"
 assert "cwd mode skips a cut-off line" '[ "$out" = 110 ]'
 
+# --since and --until count only the lines in the window, in the main and the subagent transcripts.
+id_w=12121212-1212-1212-1212-121212121212
+timed_line() { echo "{\"timestamp\":\"$1\",\"message\":{\"id\":\"$2\",\"usage\":{\"input_tokens\":$3,\"output_tokens\":0}}}"; }
+{ timed_line 2026-11-22T09:59:59.900Z before 1000; timed_line 2026-11-22T10:00:00.250Z inside 10; timed_line 2026-11-22T11:00:01.000Z after 500; } >"$project_dir/$id_w.jsonl"
+mkdir -p "$project_dir/$id_w/subagents"
+{ timed_line 2026-11-22T10:30:00.000Z sub_in 3; timed_line 2026-11-22T12:00:00.000Z sub_after 70; } >"$project_dir/$id_w/subagents/agent-w.jsonl"
+out="$(bash "$script" --session "$id_w" --since 2026-11-22T18:00:00+08:00 --until 2026-11-22T11:00:00Z)"
+assert "P5: tokens count only the window (offset and Z times), main 10 and subagent 3" '[ "$out" = "$(printf "10\n3")" ]'
+out="$(bash "$script" --session "$id_w")"
+assert "P5: no window counts every line" '[ "$out" = "$(printf "1510\n73")" ]'
+status=0; bash "$script" --session "$id_w" --since yesterday 2>/dev/null || status=$?
+assert "P5: a bad --since time exits 2" '[ "$status" -eq 2 ]'
+
 # transcript_subagent_dirs prints each existing subagents folder.
 source "$repo_root/scripts/lib/transcripts.sh"
 dirs="$(transcript_subagent_dirs "$id_a" "$id_c" "$id_b")"

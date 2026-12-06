@@ -95,6 +95,7 @@ assert "verify final review reads the gate state with fm_get" 'has "$verify_fina
 assert "verify final review names each file" 'has "$verify_final_review" "If \`contract-brief.md\` does not exist" && has "$verify_final_review" "If \`agents/reviewer.md\` is not there" && ! has "$verify_final_review" "If the file"'
 assert "verify tells the reviewer to judge whether each ref shows its claim" 'has "$verify_final_review" "\`contract-refs.sh\` in step 1 already proved that every ref exists" && has "$verify_final_review" "whether each ref shows its claim"'
 assert "verify runs contract-verify-draft.sh for a contract task" 'has "$verify_step1" "For a \`contract\` task" && has "$verify_step1" "contract-verify-draft.sh\" \"<repository folder>\" \"\$task_dir\" \"<contract path>\" \"<task_id>\" \"/tmp/wstack-evidence/<task_id>\""'
+assert "P2: verify.md names contract-verify-draft.sh in one call, and the script writes the evidence lines" '[ "$(grep -o "contract-verify-draft\.sh" "$verify" | grep -c .)" = 1 ] && has "$verify_step1" "Run it once." && has "$verify_step1" "Do not write these lines by hand." && ! has "$verify_step1" "Write one line under \`## Evidence\` for each check: \`- [check:<id>] <check> → check-<check>.txt"'
 assert "Count the try sends a fix after a review to the reviewed-copy step" 'grep "^3\. Take the retry limit" "$verify" | grep_all -F "If a review already ran, follow \"An edit after the last review\" for the fix."'
 assert "a missing reviewed copy falls back to the whole draft" 'has "$verify_edit_part" "If the reviewed copy is missing, give the reviewer the whole draft."'
 assert "verify: a new project needs sources in each section that needs them, and each answer as a plan item" 'has "$verify_final_review" "Each section that needs \`sources\` has them. Each answer under \`## Contract changes\` in the spec is a plan item under \`planned\`." && ! has "$verify_final_review" "has content"'
@@ -173,11 +174,15 @@ for placeholder in $(grep -ho '{{[a-z_]*}}' "$contract_template" | tr -d '{}' | 
   assert "execute: step 6 says how to fill $placeholder" 'has "$step6_line" "$placeholder"'
 done
 assert "execute: org_kebab uses the handover kebab rule" 'has "$step6_line" "insert \`-\` before each uppercase letter except the first, lowercase the result, and collapse repeated \`-\`" && has "$step6_line" "\`BreakinCode\` gives \`breakin-code\`" && has "$(grep -F "Algorithm:" "$repo_root/skills/handover/references/create.md")" "insert \`-\` before each uppercase letter (except position 0), lowercase the result, collapse repeated \`-\`"'
+assert "P3: a rebuild draft keeps the ignore list of the live contract, so ignore: [] stays" 'has "$step6_line" "On a rebuild, also copy \`ignore\` from the live contract unchanged, so a live \`ignore: []\` stays \`[]\`."'
 assert "execute: org_kebab is defined" 'has "$step6_line" "\`{{org_kebab}}\` is the \`<ORG>\` folder of the contract path"'
 
 # Deliver: Contract files
 assert "confirmation has the Vault docs spec section" 'grep -qF "## Vault docs" "$confirmation"'
 assert "deliver Contract files names docs-archive.txt" 'has "$files_part" "docs-archive.txt"'
+assert "P4: the spec says that claim review covers all claims and that verify-draft writes more check files" 'grep -qF "the claim review covers all claims, not a sample" "$repo_root/docs/spec.md" && grep -qF "writes two more check files" "$repo_root/docs/spec.md" && has "$write_part" "check-claim-numbers.txt" && has "$write_part" "check-edge-refs.txt" && has "$write_part" "for all claims"'
+assert "P4: execute names contract-consumers.sh for the callers" 'grep -qF "contract-consumers.sh\" --mapping-from \"<contract path>\"" "$execute"'
+assert "P2: Deliver reuses the docs-archive.txt of Verify" 'has "$files_part" "If \`\$task_dir/docs-archive.txt\` exists, \`contract-verify-draft.sh\` wrote it in Verify: keep it, and do not write it again."'
 assert "contract-deliver.sh names docs-archive.txt" 'grep -qF "docs-archive.txt" "$repo_root/scripts/contract-deliver.sh"'
 assert "deliver has Contract files heading" 'grep -qxF "### Contract files" "$deliver"'
 for needle in 'contract-path.sh' 'contract-deliver.sh" write' 'contract-files.txt' 'contract.draft.yaml' 'decisions.draft/' 'disagreements.md' '## Doc and code disagree' 'Exit 4'; do
@@ -243,7 +248,7 @@ for needle in 'contract-path.sh" --vault "$vault"' 'contract-check.sh' 'Set up t
 done
 assert "init-service contract phase comes after Phase 7" '[ -n "$(grep -n "^### Phase 8 " "$init_skill" | cut -d: -f1)" ] && [ "$(grep -n "^### Phase 7 " "$init_skill" | cut -d: -f1)" -lt "$(grep -n "^### Phase 8 " "$init_skill" | cut -d: -f1)" ]'
 assert "init-service runs no work mode inside Phase 8" 'has "$init_contract_part" "Do not run work mode yet." && ! has "$init_contract_part" "not inside herdr"'
-assert "init-service maps the launch exit codes" 'has "$init_contract_part" "\`task <task_id> started\`" && has "$init_contract_part" "exit 1, 6, or 7"'
+assert "init-service maps the launch exit codes" 'has "$init_contract_part" "\`task <task_id> started\`" && has "$init_contract_part" "exit 1, 6, 7, 8, or 9"'
 assert "init-service checks the file explicitly and runs gh from the repo" 'has "$init_contract_part" "file=yes" && has "$init_contract_part" "from \`\$REPO_ROOT\`"'
 assert "init-service reads contract-check status for exit 0 or 1" 'has "$init_contract_part" "Exit 0 or 1 prints a \`status:\` line." && has "$init_contract_part" "Exit 2 or 3 is an error"'
 assert "Contract: line appears only in Phase 8 text and the Phase 9 report block" '[ "$(grep -c "^    Contract: " "$init_skill")" = 1 ] && has "$init_report_part" "    Contract: "'
@@ -296,7 +301,8 @@ glob_blocks_without_null_glob() {
 assert "every bash block with a glob for loop sets NULL_GLOB (zsh)" '[ "$(glob_blocks_without_null_glob "$confirmation" "$execute" "$deliver")" = 0 ]'
 
 assert "execute.md names contract-ref-shift.sh" 'grep -qF "contract-ref-shift.sh" "$execute"'
-assert "execute.md fetches the clones, then writes each shift ref" 'grep -qF "The script does not fetch. It compares each cross-repo ref with \`origin/HEAD\` of the clone, which the fetch moves." "$execute" && grep -qF -- "--mapping-from \"<contract path>\"" "$execute" && grep -qF "For each \`shift: <ref> -> <new ref>\` line" "$execute"'
+assert "execute.md fetches the clones, then writes each shift ref" 'grep -qF "The script does not fetch. It compares each cross-repo ref with \`origin/HEAD\` of the clone, which the fetch moves." "$execute" && grep -qF -- "--mapping-from \"<contract path>\"" "$execute" && grep -qF -- "--write \"<draft>\" --auto-same-lines" "$execute"'
+assert "P1: execute.md writes the shifts with --write, not by hand" '! grep -qF "For each \`shift: <ref> -> <new ref>\` line" "$execute"'
 assert "execute.md says the reviewer judges the whole draft" 'grep -qF "The reviewer still judges the whole draft." "$execute"'
 
 finish

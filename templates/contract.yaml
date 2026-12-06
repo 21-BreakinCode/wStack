@@ -4,7 +4,7 @@ base_branch: {{base_branch}}
 verified_commit: ""
 verified_at: ""
 pending: []
-ignore: []
+ignore: [".editorconfig", ".gitignore", ".pre-commit-config.yaml", ".vscode/**", "cspell.json", "poetry.toml", "go.sum"]
 tags: [type/contract, "project/{{org_kebab}}/{{app_name}}"]
 summary: ""
 sections:

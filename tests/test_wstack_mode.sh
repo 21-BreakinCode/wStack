@@ -202,6 +202,16 @@ assert "empty command-file exits 2" '[ "$(exit_code_of "$BASH" "$record" "${file
 assert "missing command-file exits 2" '[ "$(exit_code_of "$BASH" "$record" "${file_args[@]}" --command-file "$work_dir/none.txt")" = 2 ]'
 assert "command and command-file together exit 2" '[ "$(exit_code_of "$BASH" "$record" "${file_args[@]}" --command x --command-file "$work_dir/command.txt")" = 2 ]'
 assert "neither command nor command-file exits 2" '[ "$(exit_code_of "$BASH" "$record" "${file_args[@]}")" = 2 ]'
+# Retro P9: a judgment matches on the command words without output redirections, in the record and in the lookup.
+"$BASH" "$record" "${file_args[@]}" --command "git push origin wstack/p9" >/dev/null
+assert "P9: a judgment recorded with --command matches the same command with 2>&1 added" '[ "$(lookup "git push origin wstack/p9 2>&1")" = proceed ]'
+assert "P9: it also matches with 2>/dev/null, >&2, and &>/dev/null added" '[ "$(lookup "git push origin wstack/p9 2>/dev/null")" = proceed ] && [ "$(lookup "git push origin wstack/p9 >&2")" = proceed ] && [ "$(lookup "git push origin wstack/p9 &>/dev/null")" = proceed ]'
+assert "P9: it does not match with > file added" '[ "$(lookup "git push origin wstack/p9 > out.log")" = none ]'
+assert "P9: it does not match with > ~/.ssh/authorized_keys added" '[ "$(lookup "git push origin wstack/p9 > ~/.ssh/authorized_keys")" = none ]'
+assert "P9: it does not match a command with another word" '[ "$(lookup "git push origin wstack/p9 && bash x.sh")" = none ] && [ "$(lookup "git push origin wstack/p9-other")" = none ]'
+assert "P9: a quoted word keeps its quotes in the match" '[ "$(lookup "git push origin \"wstack/p9 2>&1\"")" = none ]'
+"$BASH" "$record" "${file_args[@]}" --command "git push origin wstack/p9-redirected 2>&1" >/dev/null
+assert "P9: a judgment recorded with 2>&1 matches the command without it" '[ "$(lookup "git push origin wstack/p9-redirected")" = proceed ]'
 
 sleep 1  # the entry time has one-second resolution
 since_epoch="$(date +%s)"

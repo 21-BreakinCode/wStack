@@ -143,4 +143,20 @@ assert "broken jq reported as MISSING" 'echo "$output" | grep_all -x "MISSING jq
 
 run_preflight plan bogus
 assert "unknown need exits 2" '[ "$rc" = "2" ]'
+
+# plan --spec reads the needs from ## Verification plan. Other sections never add a need.
+fresh_bin; ln -s "$(command -v awk)" "$stub_bin/awk"; rm -f "$stub_bin/vhs"
+printf '%s\n' '## Goal' 'Record a terminal recording with vhs later.' '## Verification plan' \
+  '1. `unit tests`: run the tests. Evidence: a log.' '2. `page`: a screenshot of the web page at 375 px.' '## Decisions' 'None' >"$work_dir/web-spec.md"
+run_preflight plan --spec "$work_dir/web-spec.md"
+assert "P7: with no vhs on PATH, plan --spec passes for a plan without a terminal step" '[ "$rc" = "0" ] && echo "$output" | grep_all -x "needs: web"'
+printf '%s\n' '## Verification plan' '1. `cli`: a terminal recording of the run.' >"$work_dir/terminal-spec.md"
+run_preflight plan --spec "$work_dir/terminal-spec.md"
+assert "P7: a terminal step with no vhs exits 1" '[ "$rc" = "1" ] && echo "$output" | grep_all -x "MISSING vhs: brew install vhs"'
+printf '%s\n' '## Verification plan' '1. `tests`: run them.' >"$work_dir/plain-spec.md"
+rc=0; output="$(PATH="$stub_bin" /bin/bash "$preflight" plan --spec "$work_dir/plain-spec.md" 2>&1)" || rc=$?
+assert "P7: a plan with no tool word needs none, on bash 3.2" '[ "$rc" = "0" ] && [ "$output" = "needs: none" ]'
+printf '%s\n' '## Goal' 'x' >"$work_dir/no-plan.md"
+run_preflight plan --spec "$work_dir/no-plan.md"
+assert "P7: a spec with no verification plan exits 2" '[ "$rc" = "2" ] && echo "$output" | grep_all "no ## Verification plan"'
 finish

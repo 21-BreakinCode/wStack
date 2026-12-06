@@ -173,6 +173,25 @@ assert "one-line ignore still works" '[ $rc = 0 ]'
 new_world; sed -i.bak '/^ignore: /d' "$CONTRACT"; run
 assert "missing ignore still works" '[ $rc = 0 ]'
 
+# P3: the template ignore list and a tracked symlink leave no unclaimed file.
+new_world
+template_ignore="$(grep '^ignore: ' "$repo_root/templates/contract.yaml")"
+set_key "$CONTRACT" ignore "$(printf '%s' "${template_ignore#ignore: }" | sed 's/]$/, "tests\/**"]/')"
+for seeded in .editorconfig .gitignore .pre-commit-config.yaml .vscode/settings.json cspell.json poetry.toml go.sum; do
+  mkdir -p "$(dirname "$REPO/$seeded")"; echo x >"$REPO/$seeded"
+done
+ln -s cmd/main.go "$REPO/main-link.go"
+git -C "$REPO" add -A; git -C "$REPO" commit -q -m seeded; git -C "$REPO" push -q origin main 2>/dev/null  # expected: push progress is noise
+assert "P3: the symlink is tracked with mode 120000" 'git -C "$REPO" ls-tree HEAD main-link.go | grep_all "^120000 "'
+run
+assert "P3: the seeded files and a tracked symlink are not unclaimed ($out)" '[ $rc = 0 ] && [ "$(field unclaimed_count)" = 0 ]'
+run --coverage
+assert "P3: --coverage counts neither the seeded files nor the symlink ($out)" '[ "$(field unclaimed_count)" = 0 ]'
+ln -s missing "$REPO/other-link"; echo x >"$REPO/plain.txt"
+git -C "$REPO" add -A; git -C "$REPO" commit -q -m more; git -C "$REPO" push -q origin main 2>/dev/null  # expected: push progress is noise
+run
+assert "P3: a plain file is still unclaimed next to a symlink" '[ "$(field unclaimed_files)" = "[\"plain.txt\"]" ]'
+
 set +e; bash "$script" >/dev/null 2>"$work_dir/err"; no_arg_rc=$?; bash "$script" "$REPO" >/dev/null 2>>"$work_dir/err"; one_arg_rc=$?; set -e
 assert "missing arguments exit 2 with a usage line" '[ $no_arg_rc = 2 ] && [ $one_arg_rc = 2 ] && grep -q "usage: contract-check.sh" "$work_dir/err"'
 

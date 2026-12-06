@@ -387,10 +387,12 @@ assert "a request that is not JSON is refused, and the watcher goes on" \
   '[[ "$(result_of abcd1234-4)" == *"stack.run refused: "* ]] && kill -0 "$watch_pid"'
 fake_settings FAKE_JOB_SLEEP=30
 : > "$FAKE_LOG"
-started=$SECONDS
 request abcd1234-5 '{"app": "worker-a", "service": "worker-api", "command": ["sleep", "30"], "timeout": 1}' || true
 assert "a job past its timeout gets exit_code None, says timed out, and its container is removed" \
-  '[[ "$(result_of abcd1234-5)" == *"\"exit_code\": null"*"timed out after 1 s"* ]] && grep -qxF "docker rm -f wstack-$stack_id-job-abcd1234-5" "$FAKE_LOG" && [ $((SECONDS - started)) -lt 15 ]'
+  '[[ "$(result_of abcd1234-5)" == *"\"exit_code\": null"*"timed out after 1 s"* ]] && grep -qxF "docker rm -f wstack-$stack_id-job-abcd1234-5" "$FAKE_LOG"'
+# Retro P9: a call count, not a wall clock, so a busy machine cannot fail it.
+assert "P9: the timed-out job gets exactly one docker rm -f call" \
+  '[ "$(grep -cxF "docker rm -f wstack-$stack_id-job-abcd1234-5" "$FAKE_LOG")" = 1 ]'
 kill "$watch_pid"
 wait "$watch_pid" || true
 assert "the watcher stops on SIGTERM" '! kill -0 "$watch_pid" 2>/dev/null'

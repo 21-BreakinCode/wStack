@@ -166,7 +166,8 @@ wstack/
 │   ├── contract-diagram.sh        stamps, installs, lists stale, and restores deep dives
 │   ├── contract-open.sh           finds a contract, renders stale views, opens the page or the note
 │   ├── contract-deliver.sh        write, undo, and rehearse the Deliver step of a contract task
-│   ├── contract-verify-draft.sh   runs the four scripted checks on contract.draft.yaml
+│   ├── contract-verify-draft.sh   writes docs-archive.txt, runs the scripted checks on contract.draft.yaml, writes their evidence lines
+│   ├── contract-consumers.sh      git grep for hosts and route prefixes in each local clone, with a time limit per clone
 │   ├── find-test-skips.sh         prints the skip lines of a saved test output
 │   ├── find-stale-refs.sh         lists the files that still name an old path or name after a rename
 │   ├── facts-add.sh               adds one confirmed or rejected fact to the facts file, under the contract lock
@@ -174,6 +175,9 @@ wstack/
 │   ├── archive-tasks.py           moves finished tasks into Tasks/_archive/<week>/ with the Obsidian CLI
 │   ├── archive-candidates.sh      prints the delivered or cancelled tasks that a retro read, for the archive question
 │   ├── session-id-add.sh          adds a session id to session_ids in spec.md
+│   ├── base-moved.sh              Deliver's warning when the base branch moved since base_commit
+│   ├── diagram-preview.sh         screenshots a diagram HTML to a PNG with playwright-cli behind a local server
+│   ├── probe-page.sh              finds raw backticks, a dark-theme break, and overflow at 1366 and 375 px in a page
 │   ├── transcript-stats.sh        tool use, errors and time range of the sessions of a task
 │   ├── lib/transcripts.sh         finds transcripts and subagent folders by session id
 │   ├── lib/task-dir.sh            task_dir_of finds a task root (top level, then the archive), work_dir_of and task_root_of map between root and work/
@@ -195,7 +199,7 @@ Put these values in `userConfig` in `plugin.json`. When the user enables the plu
 |---|---|---|---|
 | `vault_path` | directory | none, required | Absolute path of the Obsidian vault. |
 | `tasks_dir` | string | `Workflow/Tasks` | Task folder root, relative to `vault_path`. |
-| `retry_limit` | number | `3` | Maximum fix-and-verify loops before the task waits for the user. **(confirmed as a placeholder. The user can change it.)** |
+| `retry_limit` | number | `3` | Maximum fix-and-verify loops of one finding key before the task waits for the user. `scripts/retry-count.sh` counts the tries of each key, so new findings never stop the task. **(confirmed as a placeholder. The user can change it.)** |
 | `local_evidence_only_repos` | string, multiple | empty | Repository names (owner/repo) whose evidence must never leave the Mac. ASSUME: added for company-policy cases (section 15). |
 | `pr_media_max_mb` | number | `10` | Size limit for each pull request attachment. |
 
@@ -371,7 +375,7 @@ A pause job is the agent view of paused work. A handover note of `/wstack:handov
 - The user types `/wstack:start-task <rough idea>` in the terminal or in the Claude app through Remote Control.
 - The worker agent works out the work type (section 9) and the steps. The user does not choose a type.
 - The agent creates the task folder with `scripts/new-task-folder.sh`.
-- A `code` task gets a worktree at `<root>/<repo>/<branch slug>`, recorded as `workspace_cwd`. `<root>` is the `directory` key in the `[worktrees]` section of the herdr config (`$HERDR_CONFIG_PATH`, else `~/.config/herdr/config.toml`). A missing or relative value gives `~/.herdr/worktrees`. The session moves into the worktree with `EnterWorktree`. If the tool refuses, the agent prints a `cd` line and stops. Other work types run in the current session.
+- A `code` task gets a worktree at `<root>/<repo>/<branch slug>`, recorded as `workspace_cwd`. It starts at `origin/<base_branch>` of the contract when the repository has one, else at `origin/HEAD`. A worktree with `poetry.lock` gets `poetry install`. `launch-task.sh` refuses a launch while another session of the task is live: a session id in `session_ids` whose transcript changed in the last 15 minutes. Deliver runs `base-moved.sh` and warns when the base branch moved since `base_commit`. `<root>` is the `directory` key in the `[worktrees]` section of the herdr config (`$HERDR_CONFIG_PATH`, else `~/.config/herdr/config.toml`). A missing or relative value gives `~/.herdr/worktrees`. The session moves into the worktree with `EnterWorktree`. If the tool refuses, the agent prints a `cd` line and stops. Other work types run in the current session.
 - Repeating jobs ("fixed workflows") also start by hand with `/wstack:start-task`.
 
 ### 7.2 Confirmation (confirmed)
@@ -503,6 +507,7 @@ It checks, for code:
 For blog posts: facts, tone, and links against the spec.
 For videos: cuts, audio, and length against the spec.
 For thinking work: the result answers the question in the spec, every claim links to a source, and guesses are marked as guesses.
+For a contract draft: the claim review covers all claims, not a sample. The reviewer reads every item and every diagram entry, and judges whether each ref shows its claim. Before it, `contract-verify-draft.sh` writes two more check files. `check-claim-numbers.txt` proves that each number in an item text is in its cited lines. `check-edge-refs.txt` proves that each flow edge cites a ref in the folder of a part at one end. `scripts/contract-consumers.sh` finds the consumers: it runs `git grep` for the hosts and route prefixes at `origin/HEAD` of each local clone, with a time limit for each clone.
 
 Output: a findings list in `review.md`. Each finding has: id, kind, blocking (yes or no), file and line or timestamp, problem, and suggested fix.
 
@@ -520,7 +525,7 @@ File: `agents/contract-historian.md`. It answers "why is X like this?" from `dec
 
 ### 8.6 Risk judge agent
 
-If no rule places a step, `wstack:risk-judge` judges it, in work_mode away or here: undo, reach, undo steps, and a reason. It runs read-only commands only. It writes its judgment only with `risk-record.sh --source judge`. The Execute and Deliver stages dispatch it instead of a stop.
+If no rule places a step, `wstack:risk-judge` judges it, in work_mode away or here: undo, reach, undo steps, and a reason. It runs read-only commands only. It writes its judgment only with `risk-record.sh --source judge --command '<command>'`, and it writes no file. A judgment matches the command words without an fd copy such as `2>&1` and without a redirect to `/dev/null`, in the record and in the guard's lookup. Any other redirect target stays in the match. The Execute and Deliver stages dispatch it instead of a stop.
 
 ## 9. Work types (confirmed)
 
@@ -732,7 +737,7 @@ If an upload fails, the agent keeps the local copy and writes the failure in `re
 - After the user answers, the retro runs three steps. It sets `retro_read` on each finished task it read. It writes the facts the user accepted (`facts-add.sh`). It archives the tasks the user named (`archive-tasks.py`). It records the last two under `## Facts` and `## Archived` in the retro file. All three run before the proposals apply.
 - Exit notes: each task writes `retro-note.md` in its task folder at exit. The analyst reads it.
 - Project facts: `<app_name>.facts.md` sits next to the contract. It has `## Facts` and `## Not facts`. The analyst proposes fact candidates from `## Fact candidates` of the notes. The user answers each one, and `scripts/facts-add.sh` writes the answer under the contract lock. The `contract-reader` agent returns the `## Facts` lines as `### Project facts`. Confirmation copies them into `contract-brief.md`, and the spec follows them.
-- Transcript stats: `collect-week.sh` adds `transcript_stats` for each task with `session_ids`. The analyst compares the note and the run log with the counts, and finds `top_bash` commands that repeat across tasks.
+- Transcript stats: `collect-week.sh` adds `transcript_stats` for each task with `session_ids`. It passes `--since` (run-log `started_at`) and `--until` (the time of the last run-log line, else `ended_at`), so a session that ran other work before or after the task counts only the task window. Deliver passes the same window to `session-tokens.sh`. The analyst compares the note and the run log with the counts, and finds `top_bash` commands that repeat across tasks.
 - Targeted reopen: where the evidence raises a question, the analyst writes it in a `## Questions` block. The retro asks a read-only fork of the last task session (`--resume <id> --fork-session --tools Read,Grep,Glob --strict-mcp-config --no-session-persistence`). The fork leaves the original session as it was. The answers go under `## Task answers` in the retro file, and the analyst revises the proposals with them. A failed fork writes its error as the answer, and the retro goes on.
 
 The name is `retro`, not `review`, because "review" already means the final review inside Verify.
@@ -778,6 +783,8 @@ A queued step is denied now, and saved with its command, folder, task, and reaso
 The kill switch is the file `~/.wstack/guard-off`. Remove it with `rm ~/.wstack/guard-off` to turn the guard back on.
 
 Hooks enforce work_mode away in a task session. If the work_mode is away, the session has an open task, and the guard is on, `wstack-mode.sh status` prints `enforce: on`. With `enforce: on`, the guard denies `AskUserQuestion`. The Stop hook `scripts/sleep_stop.py` then blocks a reply that ends with a question or an offer, once. The Stop hook blocks only in the statuses where the task runs on its own: `drafting`, `executing`, and `verifying`. In every other status, the task waits for the user, so the Stop hook lets the reply through. A session with no open task is never blocked. The band shows the work_mode and the scope, and it shows `GUARD OFF` and `queued: <n>` while each one applies.
+
+The name rules read command words only: the rules for `gh pr merge`, `evidence-delete.sh`, `wstack-mode.sh`, and a write to `wStack.yaml`. `scripts/lib/quiet_check.py --command-words` drops the text that no shell runs: comments, data heredoc bodies, `git commit` messages, and the text of `echo`, `printf`, and a `sed` script. Some text stays: text that the command pipes or feeds into a shell, a `sed` script that runs a command or names a file, and a command that it cannot read. A heredoc body stays too when another command of the same text can run a file, as in `cat <<'EOF' > run.sh` and then `bash run.sh`. A `$( )` inside a message stays judged. So a commit message or a heredoc that names a script passes, and a real call still asks.
 
 The queue has limits. The guard reads one command text, not files or shell state. It misses three cases. One is a file that is written and then run. One is a group on other lines that is piped into a shell. One is `exec > >(bash)`.
 

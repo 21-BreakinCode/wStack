@@ -69,14 +69,18 @@ findings="$(printf '%s' "$contract_json" | jq -r '
     | ($parts + $callers + $dependencies) as $nodes
     | ($nodes | map(.e.id)) as $node_ids
     | ($parts | map(.e.id)) as $part_ids
+    | ($callers | map(.e.id)) as $caller_ids
+    | ($dependencies | map(.e.id)) as $dependency_ids
     | ($nodes | id_findings), ($nodes | dup_findings),
       ($parts[] | entry_findings(true; true)),
       (($callers + $dependencies)[] | entry_findings(false; true)),
       ($flow.edges | items("diagrams.flow.edges")[] | . as $edge | .e as $e
         | ([$e.from, $e.to][] | select(. as $n | $node_ids | index($n) | not)
             | "E edge names an unknown id: \($edge.where): \(.)"),
+          # A caller that calls a dependency directly, such as a client that reads a shared store, is a valid edge.
           (if ([$e.from, $e.to] | all(. as $n | $node_ids | index($n) != null))
               and ([$e.from, $e.to] | any(. as $n | $part_ids | index($n) != null) | not)
+              and (($caller_ids | index($e.from) != null) and ($dependency_ids | index($e.to) != null) | not)
            then "E edge touches no part: \($edge.where)" else empty end),
           ($edge | entry_findings(true; false))),
       node_count_warning("diagrams.flow"; $nodes | length),

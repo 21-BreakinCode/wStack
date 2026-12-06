@@ -120,6 +120,7 @@ headings="$(grep '^## ' "$folder/spec.md" | tr '\n' '|')"
 assert "spec Moves and renames defaults to None" '[ "$(awk "/^## Moves and renames\$/{getline; getline; print; exit}" "$folder/spec.md")" = "None" ]'
 assert "spec has eight sections in order" '[ "$headings" = "## Goal|## Scope|## Moves and renames|## Verification plan|## Non-undoable steps|## Deliver targets|## Contract changes|## Decisions|" ]'
 assert "contract template fields" 'grep -qx "pending: \[\]" "$repo_root/templates/contract.yaml" && grep -qx "base_branch: {{base_branch}}" "$repo_root/templates/contract.yaml"'
+assert "P3: the contract template seeds the ignore list" 'grep -qxF "ignore: [\".editorconfig\", \".gitignore\", \".pre-commit-config.yaml\", \".vscode/**\", \"cspell.json\", \"poetry.toml\", \"go.sum\"]" "$repo_root/templates/contract.yaml"'
 assert "no plan template: plan items live in the contract" '[ ! -e "$repo_root/templates/plan.md" ]'
 assert "decision template" 'grep -qx "status: accepted" "$repo_root/templates/decision.md"'
 

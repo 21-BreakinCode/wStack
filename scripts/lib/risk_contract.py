@@ -68,8 +68,35 @@ def inside_repository(entry: dict, top: str) -> bool:
     return entry_cwd == top or entry_cwd.startswith(top + os.sep)
 
 
+def command_key(command: str) -> str:
+    """The shell words of the command without the redirections that change no file (retro P9): an fd copy such as 2>&1
+    or >&2, and a redirect to the null device. So a judgment still matches the step after 2>&1 is added. Any other
+    redirect target stays, so a judgment of echo x never covers echo x > some/file. A digit word right before a dropped
+    redirection counts as its file number. Text that shlex cannot read stays as it is."""
+    import shlex
+    import quiet_check  # here, not at the top: only a record or a lookup needs it
+
+    try:
+        tokens = list(quiet_check._tokens(command))
+    except ValueError:  # expected: an unreadable command matches only its exact text
+        return command
+    words, index = [], 0
+    while index < len(tokens):
+        token, target = tokens[index], tokens[index + 1] if index + 1 < len(tokens) else ""
+        redirect = ">" in token and set(token) <= set("<>&|")
+        fd_copy = token in (">&", "<&") and (target.isdigit() or target == "-")
+        if redirect and (fd_copy or target == "/dev/null"):
+            if words and words[-1].isdigit():
+                words.pop()
+            index += 2
+            continue
+        words.append(token if token and set(token) <= quiet_check.SEPARATOR_CHARS else shlex.quote(token))
+        index += 1
+    return " ".join(words)
+
+
 def command_sha(cwd: str, command: str) -> str:
-    return hashlib.sha256(f"{os.path.realpath(cwd)}\n{command}".encode("utf-8")).hexdigest()
+    return hashlib.sha256(f"{os.path.realpath(cwd)}\n{command_key(command)}".encode("utf-8")).hexdigest()
 
 
 def parse_time(text: str) -> datetime:

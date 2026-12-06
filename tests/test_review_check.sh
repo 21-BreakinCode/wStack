@@ -7,7 +7,8 @@ script="$repo_root/scripts/review-check.sh"
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
 export HOME="$work_dir/home"; mkdir -p "$HOME"
-task_id="2026-01-01-demo"
+# The pid keeps the /tmp/wstack-evidence/<task_id> folder of this run apart from a suite running beside it.
+task_id="2026-01-01-demo-$$"
 task_dir="$work_dir/task"
 review="$task_dir/review.md"
 
