@@ -9,6 +9,7 @@
 #   claim-numbers      every number in an item text appears in its cited lines (one `number:` line per miss)
 #   edge-refs          every flow edge with a part at one end cites a ref in the folder of a file that the part
 #                      cites (one `edge:` line per miss)
+#   gotcha-words       every gotcha text has at most 25 words (one `words:` line per long gotcha)
 #   undo-rehearsal     contract-deliver.sh rehearse: exit 0
 # Before the checks, it writes <task_dir>/docs-archive.txt: the path of each `- <path>: archive` line under
 # `## Vault docs` of <task_dir>/spec.md, so the rehearsal and Deliver use the same list.
@@ -135,10 +136,20 @@ edge_refs() {  # every flow edge with a part at one end cites a ref in the folde
     || { echo "cannot read diagrams.flow of the draft"; return 1; }
   [ -z "$lines" ] || { printf '%s\n' "$lines"; return 1; }
 }
+gotcha_words() {  # each gotcha text has at most 25 words, the item limit that contract-validate.sh only warns about
+  local json lines
+  json="$(draft_json)" || return 1
+  lines="$(jq -r '.sections.gotchas // {} | objects | .items // [] | to_entries[] | select(.value | type == "object")
+    | ([.value.text // "" | strings | scan("\\S+")] | length) as $words | select($words > 25)
+    | "words: sections.gotchas.items[\(.key)] has \($words) words, the limit is 25"' <<<"$json")" \
+    || { echo "cannot read sections.gotchas of the draft"; return 1; }
+  [ -z "$lines" ] || { printf '%s\n' "$lines"; return 1; }
+}
 single_check contract-validate bash "$scripts/contract-validate.sh" "$draft_file"
 single_check contract-refs bash "$scripts/contract-refs.sh" "$repo_dir" "$draft_file" --mapping-from "$contract_file"
 single_check claim-numbers claim_numbers
 single_check edge-refs edge_refs
+single_check gotcha-words gotcha_words
 single_check undo-rehearsal bash "$scripts/contract-deliver.sh" rehearse "$task_dir" "$contract_file" "$task_id"
 
 # Each check keeps one line: drop its old line, keep the other lines, and add the new lines at the end of ## Evidence.

@@ -205,12 +205,13 @@ assert "P2: verify-draft writes one evidence line per check (the four, plus the 
 - [check:c1] contract-refs → check-contract-refs.txt → pass → local only
 - [check:c1] claim-numbers → check-claim-numbers.txt → pass → local only
 - [check:c1] edge-refs → check-edge-refs.txt → pass → local only
+- [check:c1] gotcha-words → check-gotcha-words.txt → pass → local only
 - [check:c1] undo-rehearsal → check-undo-rehearsal.txt → pass → local only" ]'
 assert "P2: verify-draft writes docs-archive.txt from the archive lines of ## Vault docs" '[ "$(cat "$task/docs-archive.txt")" = "PRD.md
 docs/old.md" ]'
 assert "P2: the undo rehearsal ran after docs-archive.txt was written" 'grep -q "^moved: .*/PRD.md" "$evidence/check-undo-rehearsal.txt"'
 run "$verify_draft" "$REPO" "$task" "$CONTRACT" "$task_id" "$evidence"
-assert "P2: a second run keeps one line per check, and a repository that is not local-only has no suffix" '[ $rc = 0 ] && [ "$(evidence_of | grep -c "contract-")" = 3 ] && [ "$(evidence_of | grep -c "check-")" = 6 ] && ! evidence_of | grep_all -F "local only"'
+assert "P2: a second run keeps one line per check, and a repository that is not local-only has no suffix" '[ $rc = 0 ] && [ "$(evidence_of | grep -c "contract-")" = 3 ] && [ "$(evidence_of | grep -c "check-")" = 7 ] && ! evidence_of | grep_all -F "local only"'
 cp "$task/docs-archive.txt" "$work_dir/archive-before"
 run "$deliver" write "$task" "$CONTRACT" "$task_id"
 assert "P2: a Deliver run leaves an existing docs-archive.txt with the same content ($out)" '[ $rc = 0 ] && cmp -s "$task/docs-archive.txt" "$work_dir/archive-before" && [ -f "$archive/PRD.md" ]'
@@ -243,6 +244,17 @@ yq -i 'del(.sections.abilities.items[1]) | .diagrams.flow.edges[0].refs = ["cmd/
   .diagrams.flow.edges += [{"from": "web-ui", "to": "postgres", "label": "read", "refs": ["docs/PRD.md:1"]}]' "$task/contract.draft.yaml"
 run "$verify_draft" "$REPO" "$task" "$CONTRACT" "$task_id" "$evidence"
 assert "P4: numbers in the cited lines, part-folder edge refs, and a caller-to-store edge pass ($out)" 'has_line "PASS claim-numbers" && has_line "PASS edge-refs"'
+
+new_world; evidence="$work_dir/evidence $case_count"
+words_25="$(printf 'w%s ' $(seq 1 25))"
+GOTCHA="$words_25" yq -i '.sections.gotchas.items = [{"text": strenv(GOTCHA), "refs": ["cmd/main.go:1"]}]' "$task/contract.draft.yaml"
+run "$verify_draft" "$REPO" "$task" "$CONTRACT" "$task_id" "$evidence"
+assert "P8: a 25-word gotcha passes ($out)" 'has_line "PASS gotcha-words"'
+GOTCHA="$words_25 w26" yq -i '.sections.gotchas.items = [{"text": strenv(GOTCHA), "refs": ["cmd/main.go:1"]}]' "$task/contract.draft.yaml"
+run "$verify_draft" "$REPO" "$task" "$CONTRACT" "$task_id" "$evidence"
+assert "P8: a 26-word gotcha fails with one line" '[ $rc = 1 ] && has_line "FAIL gotcha-words" &&
+  [ "$(grep -c "^words: " "$evidence/check-gotcha-words.txt")" = 1 ] &&
+  grep -qxF "words: sections.gotchas.items[0] has 26 words, the limit is 25" "$evidence/check-gotcha-words.txt"'
 
 new_world; evidence="$work_dir/evidence $case_count"
 yq -i '.sections.abilities.items = [{"text": "Claim.", "refs": ["cmd/gone.go:1"]}]' "$task/contract.draft.yaml"

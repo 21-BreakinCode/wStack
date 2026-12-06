@@ -74,7 +74,7 @@ For a stop before a non-undoable step:
 
 ## Retry
 
-When a try fails, write a `retry` line, read `retries` from `run-log.md`, add 1, and set it with `frontmatter-set.sh`. If `retries` is now 2 and still below the retry limit, follow "Reset to the last good commit" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/verify.md`. Then try again. Execute and Verify share this one counter, as `verify.md` says. Take the retry limit from the Config list in `SKILL.md`. When `retries` reaches the limit, stop as above with the reason `retry_limit reached`.
+When a try fails, follow "Count the try" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/verify.md`. `retry-count.sh` writes the `retry` line with the finding key and counts the tries of that key. Read `retries` from `run-log.md`, add 1, and set it with `frontmatter-set.sh`. If `retry-count.sh` printed `try 2` and exited 0, follow "Reset to the last good commit" in `verify.md`. Then try again. Execute and Verify share this one counter, as `verify.md` says. Take the retry limit from the Config list in `SKILL.md`. When `retry-count.sh` exits 1, stop as above with the reason `retry_limit reached: <finding key>`.
 
 ## Thinking and ops work
 

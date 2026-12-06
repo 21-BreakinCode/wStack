@@ -92,12 +92,14 @@ First decide who is wrong.
 
 ## Count the try
 
-Execute and Verify share one counter, `retries` in `run-log.md`. A failed try in either stage adds 1.
+Execute and Verify share one counter, `retries` in `run-log.md`. A failed try in either stage adds 1. The stop counts each finding on its own: a new finding never stops the task, and one finding that keeps coming back does.
 
-1. Write a `retry` line in `run-log.md` that names the failed check.
+1. Find the finding key. It is the name of the failed check. For a reviewer finding, it is the kind and the `Where:` line, for example `correctness src/parser.py:40`. The ids `F1`, `F2` restart each review, so they are never the key. Run `bash "$scripts/retry-count.sh" "$task_dir/run-log.md" "<finding key>" <retry limit>`, with the retry limit from the Config list in `SKILL.md`. It writes the `retry` line and prints `retry: <key>, try <n> of <limit>`.
 2. Read `retries`, add 1, and set it: `bash "$scripts/frontmatter-set.sh" "$task_dir/run-log.md" retries <value>`.
-3. Take the retry limit from the Config list in `SKILL.md`. If `retries` is less than the limit, set `status` to `executing`. If `retries` is now 2, follow "Reset to the last good commit". Fix the work, set `status` back to `verifying`, and run the order again from step 1. If a review already ran, follow "An edit after the last review" for the fix.
-4. If `retries` reached the limit, stop as below.
+3. Take the retry limit from the Config list in `SKILL.md`. If `retry-count.sh` exited 0, set `status` to `executing`. If it printed `try 2`, follow "Reset to the last good commit". Fix the work, set `status` back to `verifying`, and run the order again from step 1. If a review already ran, follow "An edit after the last review" for the fix.
+4. If `retry-count.sh` exited 1, one finding key reached the limit: stop as below, with that key as the failed check. Exit 2 means a bad call: fix the call.
+
+Each rule that sets `retries` to `0` also writes the `step` line `retries reset`, so the count of each key starts again.
 
 ## Reset to the last good commit
 

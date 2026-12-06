@@ -199,7 +199,7 @@ Put these values in `userConfig` in `plugin.json`. When the user enables the plu
 |---|---|---|---|
 | `vault_path` | directory | none, required | Absolute path of the Obsidian vault. |
 | `tasks_dir` | string | `Workflow/Tasks` | Task folder root, relative to `vault_path`. |
-| `retry_limit` | number | `3` | Maximum fix-and-verify loops before the task waits for the user. **(confirmed as a placeholder. The user can change it.)** |
+| `retry_limit` | number | `3` | Maximum fix-and-verify loops of one finding key before the task waits for the user. `scripts/retry-count.sh` counts the tries of each key, so new findings never stop the task. **(confirmed as a placeholder. The user can change it.)** |
 | `local_evidence_only_repos` | string, multiple | empty | Repository names (owner/repo) whose evidence must never leave the Mac. ASSUME: added for company-policy cases (section 15). |
 | `pr_media_max_mb` | number | `10` | Size limit for each pull request attachment. |
 
