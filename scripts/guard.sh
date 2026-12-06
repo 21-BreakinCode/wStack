@@ -192,6 +192,8 @@ push_is_risky() {  # <words...>, starting at the word "git"
       :*) add_push_kind branch-delete ;;
     esac
     positional=$((positional + 1))
+    # A remote that is a path or a URL names another repository, so the command is not plain: no grant (fail closed).
+    [ "$positional" != 1 ] || case "$word" in /*|./*|../*|"~"*|*://*|*@*:*) plain_command=0 ;; esac
     [ "$positional" -ge 2 ] && case "$word" in HEAD|@) refspec_is_current=1 ;; esac
     for bare in "${default_branches[@]}"; do
       case "${word#+}" in "$bare"|"refs/heads/$bare"|*":$bare"|*":refs/heads/$bare") add_push_kind push-main ;; esac

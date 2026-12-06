@@ -304,6 +304,13 @@ for cmd in 'gh pr merge 1 -Racme/other' 'gh pr merge 1 -sR acme/other' 'gh -Racm
   export WSTACK_CLOCK="$day_clock"; rule Bash "$cmd"; assert "day, from a me repository: $cmd: asks" '[ "$decision" = ask ]'
   export WSTACK_CLOCK="$night_clock"; rule Bash "$cmd"; assert "night, from a me repository: $cmd: not allowed" '[ "$decision" = deny ]'
 done
+# A git push whose remote is a path or a URL names another repository, so it drops the grant of a me cwd.
+for cmd in "git push ../${main_repo##*/} main" "git push $main_repo main" 'git push ~/x main' 'git push ./x main' \
+  'git push ssh://host/x main' "git push file://$main_repo main" 'git push user@host:x main'; do
+  export WSTACK_CLOCK="$day_clock"; rule Bash "$cmd"; assert "day, from a me repository: $cmd: asks" '[ "$decision" = ask ]'
+  export WSTACK_CLOCK="$night_clock"; rule Bash "$cmd"; assert "night, from a me repository: $cmd: not allowed" '[ "$decision" = deny ]'
+done
+export WSTACK_CLOCK="$day_clock"; rule Bash 'git push origin main'; assert "day, from a me repository: a push to the named remote origin still runs" '[ "$decision" = allow ]'
 # Review fix 3: a GIT_DIR= or GIT_WORK_TREE= prefix names a target folder for the queue and for the branch check.
 export WSTACK_CLOCK="$night_clock"
 rule Bash "GIT_DIR=$main_repo/.git git push origin wstack/x"; assert "night, from a me repository: a GIT_DIR prefix into a team repository: queued" '[ "$decision" = deny ] && [[ "$reason" == *"waits in the morning queue for $main_repo"* ]]'
