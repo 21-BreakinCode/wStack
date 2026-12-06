@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 LOCK_WAIT_S = 5
 STALE_LOCK_S = 30
-FIXED_LEVELS = {"quiet": 2, "consent": 3}
+FIXED_LEVELS = {"queue": 2, "quiet": 2, "consent": 3}  # shortcut: "quiet" is the old name of "queue", kept until the guard and pr-attach record "queue" (0.27.0 Task 4)
 REPORT_GROUPS = (("proceed", "Went on"), ("hold", "Held"), ("stop", "Stopped"))
 
 
@@ -38,20 +38,34 @@ def level_for(undo: str, reach: str) -> int:
 
 
 def decision_for(source: str, level: int, quiet: bool) -> str:
-    if source == "quiet":
+    if source == "night":
+        return "proceed"
+    if source in ("queue", "quiet"):
         return "hold"
     if source == "consent" or level == 3:
         return "stop"
     return "hold" if quiet and level == 2 else "proceed"
 
 
-def quiet_on(cwd: str) -> bool:
-    """The quiet_on of modes.sh: the ~/.wstack/quiet flag, or dev_mode only_local in the wStack.yaml of cwd."""
+def queue_on(cwd: str) -> bool:
+    """The queue_on of modes.sh: night, and audience team, in the wStack.yaml of cwd."""
     modes_sh = Path(__file__).resolve().parent / "modes.sh"
     import subprocess  # here, not at the top: only a lookup or a record needs it
 
-    check = 'source "$1"; settings_dir="$2"; quiet_on'
+    check = 'source "$1"; settings_dir="$2"; queue_on'
     return subprocess.run(["bash", "-c", check, "_", str(modes_sh), cwd], check=False).returncode == 0
+
+
+def repository_top(cwd: str) -> str:
+    import subprocess  # here, not at the top: only queue-count and report --cwd need it
+
+    top = subprocess.run(["git", "-C", cwd, "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False)
+    return os.path.realpath(top.stdout.strip()) if top.returncode == 0 and top.stdout.strip() else os.path.realpath(cwd)  # not in a repository: that folder is the top
+
+
+def inside_repository(entry: dict, top: str) -> bool:
+    entry_cwd = os.path.realpath(str(entry.get("cwd")))
+    return entry_cwd == top or entry_cwd.startswith(top + os.sep)
 
 
 def command_sha(cwd: str, command: str) -> str:
@@ -146,11 +160,23 @@ def lookup(cwd: str, command: str, max_age_s: int = 3600) -> dict | None:
     age_s = (datetime.now(timezone.utc) - parse_time(str(newest.get("time")))).total_seconds()
     if age_s > max_age_s or newest.get("level") not in (0, 1, 2, 3):
         return None
-    return {**newest, "decision": decision_for("judge", newest["level"], quiet_on(cwd))}  # quiet mode can turn on after the judgment
+    return {**newest, "decision": decision_for("judge", newest["level"], queue_on(cwd))}  # night can start after the judgment
 
 
-def report_md(since: str | None) -> str:
+def queue_count(cwd: str, since_epoch: int) -> int:
+    top = repository_top(cwd)
+    return sum(
+        1 for e in load()
+        if e.get("decision") in ("hold", "stop") and parse_time(str(e.get("time"))).timestamp() >= since_epoch
+        and inside_repository(e, top)
+    )
+
+
+def report_md(since: str | None, cwd: str | None = None) -> str:
     entries = load()
+    if cwd:
+        top = repository_top(cwd)
+        entries = [e for e in entries if inside_repository(e, top)]
     if since:
         start = parse_time(since)
         entries = [e for e in entries if parse_time(str(e.get("time"))) >= start]
@@ -169,12 +195,15 @@ def report_md(since: str | None) -> str:
 
 
 def _record(args: argparse.Namespace) -> str:
-    level = FIXED_LEVELS.get(args.source)
-    if level is None:
-        level = level_for(args.undo, args.reach)
-    decision = decision_for(args.source, level, quiet_on(args.cwd))
+    source = "queue" if args.source == "quiet" else args.source  # the old name is stored under the new one
+    level = FIXED_LEVELS.get(source)
+    if level is None and source == "night" and args.undo is None and args.reach is None:
+        level = 1
+    elif level is None:
+        level = level_for(args.undo or "yes", args.reach or "self") if source == "night" else level_for(args.undo, args.reach)
+    decision = decision_for(source, level, queue_on(args.cwd) if source == "judge" else False)
     append({
-        "source": args.source, "cwd": args.cwd, "command": args.command, "category": args.category,
+        "source": source, "cwd": args.cwd, "command": args.command, "category": args.category,
         "undo": args.undo, "undo_steps": args.undo_steps, "reach": args.reach,
         "level": level, "decision": decision, "reason": args.reason, "task_id": args.task,
     })
@@ -187,7 +216,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="risk_contract.py")
     actions = parser.add_subparsers(dest="action", required=True)
     record = actions.add_parser("record")
-    record.add_argument("--source", required=True, choices=["judge", "quiet", "consent"])
+    record.add_argument("--source", required=True, choices=["judge", "queue", "quiet", "consent", "night"])
     record.add_argument("--category", required=True)
     record.add_argument("--undo", choices=["yes", "no"])
     record.add_argument("--reach", choices=["local", "self", "others", "shared"])
@@ -197,8 +226,14 @@ def _parser() -> argparse.ArgumentParser:
     lookup_parser = actions.add_parser("lookup")
     for step_parser in (record, lookup_parser):
         step_parser.add_argument("--cwd", required=True)
-        step_parser.add_argument("--command", required=True)
-    actions.add_parser("report").add_argument("--since")
+        step_parser.add_argument("--command")
+        step_parser.add_argument("--command-file")
+    report = actions.add_parser("report")
+    report.add_argument("--since")
+    report.add_argument("--cwd")
+    queue_count_parser = actions.add_parser("queue-count")
+    queue_count_parser.add_argument("--cwd", required=True)
+    queue_count_parser.add_argument("--since", required=True, type=int)
     actions.add_parser("held-count")
     return parser
 
@@ -219,8 +254,19 @@ def main(argv: list[str]) -> int:
     if args is None:
         parser = _parser()
         args = parser.parse_args(argv)
-        if args.action in ("record", "lookup") and not (os.path.isabs(args.cwd) and args.command):
-            parser.error("--cwd must be an absolute folder and --command must not be empty")
+        if args.action in ("record", "lookup"):
+            if (args.command is None) == (args.command_file is None):
+                parser.error("give exactly one of --command and --command-file")
+            if args.command_file is not None:
+                try:
+                    with open(args.command_file, encoding="utf-8") as handle:
+                        args.command = handle.read().rstrip("\n")
+                except (OSError, UnicodeDecodeError) as error:  # handled: parser.error names the file and exits 2
+                    parser.error(f"cannot read --command-file {args.command_file}: {error}")
+            if not (os.path.isabs(args.cwd) and args.command):
+                parser.error("--cwd must be an absolute folder and the command must not be empty")
+        if args.action in ("report", "queue-count") and args.cwd and not os.path.isabs(args.cwd):
+            parser.error("--cwd must be an absolute folder")
         if args.action == "record" and args.source == "judge" and None in (args.undo, args.reach, args.undo_steps):
             parser.error("--source judge needs --undo, --reach, and --undo-steps")
         if args.action == "report" and args.since:
@@ -240,7 +286,9 @@ def main(argv: list[str]) -> int:
         if args.action == "record":
             print(_record(args))
         elif args.action == "report":
-            print(report_md(args.since))
+            print(report_md(args.since, args.cwd))
+        elif args.action == "queue-count":
+            print(queue_count(args.cwd, args.since))
         else:
             print(sum(1 for e in load() if e.get("decision") in ("hold", "stop")))
     except ContractError as error:  # handled: printed to stderr, exit 1

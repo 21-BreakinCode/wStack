@@ -199,4 +199,49 @@ for bad_call in "" "away" "away maybe" "quiet on now" "personal remove x" "statu
   assert "wstack-mode bad call exits 2: '$bad_call'" '[ "$bad_status" = 2 ]'
 done
 
+# 0.27.0 risk contract: queue source, night records, command file, queue-count, report --cwd
+rm -f "$contract"
+queue_repo="$work_dir/queue-repo"; other_repo="$work_dir/other-repo"
+mkdir -p "$queue_repo/sub" "$other_repo"
+git -C "$queue_repo" init -q; git -C "$other_repo" init -q
+risk_py="$lib_dir/risk_contract.py"
+record_in() {  # <source> <cwd> <command>
+  "$BASH" "$record" --source "$1" --cwd "$2" --command "$3" --category test --reason r 2>&1
+}
+assert "queue record is hold level 2" '[ "$(record_in queue "$queue_repo" "git push old")" = "hold level 2" ]'
+assert "quiet is stored as queue" '[ "$(record_in quiet "$queue_repo" "git push quiet-alias")" = "hold level 2" ] && [ "$(jq -r ".[-1].source" "$contract")" = queue ]'
+assert "night record is proceed level 1" '[ "$(record_in night "$queue_repo" "git push night")" = "proceed level 1" ]'
+assert "night record takes its level from undo and reach" '[ "$("$BASH" "$record" --source night --cwd "$queue_repo" --command "gh pr comment 5" --category test --undo yes --reach others --reason r 2>&1)" = "proceed level 2" ]'
+assert "night record with undo no is still proceed" '[ "$("$BASH" "$record" --source night --cwd "$queue_repo" --command "rm data" --category test --undo no --reach local --reason r 2>&1)" = "proceed level 3" ]'
+
+printf 'git push from file\n' > "$work_dir/command.txt"
+file_args=(--source judge --cwd "$service_dir" --category test --undo yes --reach self --undo-steps "revert it" --reason r)
+assert "command-file records the file text" '[ "$("$BASH" "$record" "${file_args[@]}" --command-file "$work_dir/command.txt" 2>&1)" = "proceed level 1" ]'
+assert "lookup by the same text finds the command-file record" '[ "$(lookup "git push from file")" = proceed ]'
+assert "lookup by command-file finds it too" '[ "$("$BASH" "$record" lookup --cwd "$service_dir" --command-file "$work_dir/command.txt" 2>&1)" = proceed ]'
+printf 'line one\nline "two"\n' > "$work_dir/multi.txt"
+assert "command-file keeps inner newlines and quotes" '"$BASH" "$record" "${file_args[@]}" --command-file "$work_dir/multi.txt" >/dev/null 2>&1 && [ "$(jq -r ".[-1].command" "$contract")" = "$(printf "line one\nline \"two\"")" ]'
+: > "$work_dir/empty.txt"
+assert "empty command-file exits 2" '[ "$(exit_code_of "$BASH" "$record" "${file_args[@]}" --command-file "$work_dir/empty.txt")" = 2 ]'
+assert "missing command-file exits 2" '[ "$(exit_code_of "$BASH" "$record" "${file_args[@]}" --command-file "$work_dir/none.txt")" = 2 ]'
+assert "command and command-file together exit 2" '[ "$(exit_code_of "$BASH" "$record" "${file_args[@]}" --command x --command-file "$work_dir/command.txt")" = 2 ]'
+assert "neither command nor command-file exits 2" '[ "$(exit_code_of "$BASH" "$record" "${file_args[@]}")" = 2 ]'
+
+sleep 1  # the entry time has one-second resolution
+since_epoch="$(date +%s)"
+record_in queue "$queue_repo/sub" "git push below" >/dev/null || true
+record_in queue "$other_repo" "git push elsewhere" >/dev/null || true
+count_in() { python3 "$risk_py" queue-count --cwd "$1" --since "$2" 2>&1; }
+assert "queue-count counts this repository and below, since the epoch" '[ "$(count_in "$queue_repo" "$since_epoch")" = 1 ]'
+assert "queue-count from a subfolder uses the repository top" '[ "$(count_in "$queue_repo/sub" "$since_epoch")" = 1 ]'
+assert "queue-count leaves out the other repository" '[ "$(count_in "$other_repo" 0)" = 1 ]'
+assert "queue-count from epoch 0 counts every hold in the repository" '[ "$(count_in "$queue_repo" 0)" = 3 ]'
+assert "queue-count outside a repository counts that folder" '[ "$(count_in "$work_dir/not-a-repo" 0)" = 0 ]'
+assert "queue-count needs --since" '[ "$(exit_code_of python3 "$risk_py" queue-count --cwd "$queue_repo")" = 2 ]'
+assert "held-count still counts every hold and stop" '[ "$(python3 "$risk_py" held-count)" -ge 4 ]'
+
+report_repo_out="$(python3 "$risk_py" report --cwd "$queue_repo" 2>&1 || true)"
+assert "report --cwd keeps this repository" 'printf "%s\n" "$report_repo_out" | grep_all -F "git push below"'
+assert "report --cwd leaves out the other repository" '! printf "%s\n" "$report_repo_out" | grep_all -F "git push elsewhere"'
+
 finish
