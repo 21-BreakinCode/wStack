@@ -27,4 +27,4 @@ Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/stack-build.sh" --vault "<vault>" --tre
 
 ## A command that waits for the user
 
-In away mode, the guard denies each command that it asks on, and records it in the held list. Then stop and tell the user which command is held. Do not retry it.
+By day, the guard asks the user on each of these commands. At night, it lets each one run and lists it, because the stack approval is part of the night run. If a command is still denied, tell the user the deny text and stop. Do not retry it.

@@ -443,10 +443,10 @@ Done when: every check has a pass result with evidence, the undo steps exist, an
 ### 7.5 Deliver (confirmed)
 
 - After the user's Deliver at the ship ask, the agent delivers every target without a second ask.
-- Without the user's Deliver (`decision: sleep` or `away: on`), each target that needs approval goes to the risk judge.
+- Without the user's Deliver (`mode: night`), a team repository queues each target that others see, and each other risky target goes to the risk judge when no rule places it.
 - Every task stops at the ship ask "Ship this task?" at the end of the Develop details section of `task.html` (Deliver, Fix first, Hold). The status is `awaiting-ship`, and the stop stage is `ship`. A typed `deliver`, `fix first`, or `hold` also answers it. A typed `cancel` writes `retro-note.md` and cancels the task.
 - The user's Deliver sets `ship_approved_at` in `report.md` and approves every target. Claude never sets it.
-- With `decision: sleep` or `away: on`, Claude picks Deliver (the result is `pass` and no finding blocks) or Hold. It appends a row with the Topic `Ship this task?` to `sleep-decisions.md`. The Decisions section of the page shows that table. The risk judge still judges each target that needs approval. The final reply lists every row, high impact first.
+- With `mode: night`, Claude picks Deliver (the result is `pass` and no finding blocks) or Hold. It appends a row with the Topic `Ship this task?` to `night-decisions.md`. The Decisions section of the page shows that table. The guard still queues or judges each risky target. The final reply lists every row, high impact first.
 - The agent writes `report.md`: what shipped, where, the URLs, and how to undo each target.
 - Deliver never merges. If Deliver opened a pull request, it writes `pr` and `shipped_head` into `task.md` and sets the status `in-review`. Otherwise the status becomes `delivered`.
 - At the end, the session leaves the task worktree with `ExitWorktree` and keeps it on disk.
@@ -475,7 +475,7 @@ The user runs `/wstack:start-task --task <task_id>` after Deliver, often days la
 - With no task, it lists the `in-review` tasks. It enters the task worktree, unless the session already runs there.
 - `audit-collect.sh` reads `pr` and `audited_head`, else `shipped_head`, from `task.md`. It prints the pull request state and head, the new commits, and whether the base moved or conflicts exist. It also prints the review decision, the new comments from `audited_at` on, the CI checks, and `collected_at`. It drops the comments of the user's own gh login, so a reply that the audit posted does not come back as a new comment. Every gh call only reads.
 - The reviewer agent in audit mode compares the code at the head with the design. Each mismatch gets the picks "fix code to design" and "update design to code". Each comment gets the suggested action fix, reply, or skip. The run writes `work/audit.md`, which is the Review points section of the page. Its first heading is a `## Review points` summary, so the labels of the other sections stay on the page.
-- A fix runs the tests that cover it, then the reviewer, then rebuilds the page. The audit asks before the push and before each posted reply. A blocking finding in `review.md`, also one from an earlier run, stops the push and the merge ask. The audit lists each one as a mismatch, so a fix and its review can clear it. Sleep mode and quiet mode prepare the fixes and the reply drafts, and stop before anything leaves the Mac.
+- A fix runs the tests that cover it, then the reviewer, then rebuilds the page. The audit asks before the push and before each posted reply. A blocking finding in `review.md`, also one from an earlier run, stops the push and the merge ask. The audit lists each one as a mismatch, so a fix and its review can clear it. Night mode prepares the fixes and the reply drafts, and stops before anything leaves the Mac. In a team repository, the night queue holds the push, the replies, and the merge.
 - If every pick was sent, the run writes `audited_head` and `audited_at` (the value of `collected_at`) into `task.md`. If a pick waits, both keys stay, so the next run collects the same comments again.
 - All green: the pull request is open with no conflict, every check passed, and no review decision is `CHANGES_REQUESTED`. Also, no item waits, and the local branch has no commit that the pull request lacks. Then the audit asks "Merge now?". On yes, it runs `gh pr merge <n> --merge`.
 - A merge sets `delivered`. A pull request closed without a merge sets `cancelled`.
@@ -520,7 +520,7 @@ File: `agents/contract-historian.md`. It answers "why is X like this?" from `dec
 
 ### 8.6 Risk judge agent
 
-`wstack:risk-judge` judges one step in away mode: undo, reach, undo steps, and a reason. It runs read-only commands only. It writes its judgment only with `risk-record.sh --source judge`. The Execute and Deliver stages dispatch it instead of a stop.
+`wstack:risk-judge` judges one step at night or by day, when no rule places it: undo, reach, undo steps, and a reason. It runs read-only commands only. It writes its judgment only with `risk-record.sh --source judge`. The Execute and Deliver stages dispatch it instead of a stop.
 
 ## 9. Work types (confirmed)
 
@@ -618,20 +618,20 @@ Each task has one HTML page, `~/.wstack/pages/<task_id>/task.html`. Each stage b
 │ Design           #design           spec.md, by Confirmation
 │ Develop details  #develop-details  review.md, by Execute and Verify
 │ Review points    #review-points    audit.md, by /wstack:start-task --task <task_id>
-│ Decisions        #decisions        sleep-decisions.md, by any stage in sleep mode
+│ Decisions        #decisions        night-decisions.md, by any stage at night
 └──────────────────────────────────────────────────────┘
 ```
 
 - Design is always on the page. It holds the spec and, while Confirmation runs, the ask "Approve this spec?".
 - Develop details shows once `review.md` has a result or a finding. It holds these parts in order: the Result callout with the verdict, Findings, the choices and undo steps, Evidence, the Diagram, and the Guided diff. Findings list the blocking ones first. Evidence has one item per check, with its evidence link and pass or fail. The Diagram is an architecture delta, or a sequence or flowchart. The Guided diff groups the changes by purpose, each with a one-line reason. For blog posts and videos, the last part is a before-and-after view. While Verify waits, it ends with the ship ask "Ship this task?" (Deliver, Fix first, Hold). For the status `in-review` or `delivered`, the page leaves the ship ask out. Deliver builds the page again after it sets the status.
 - Review points shows once `audit.md` exists. It holds the alignment result, the mismatches, the review comments, and the CI checks, with one pick per mismatch and per comment.
-- Decisions shows once `sleep-decisions.md` has a row. It is one table with the columns Topic, Decision, Options with pros and cons, and Impact scope, high impact first.
-- The active section is the section of the current stage. In interact mode, a decision question is the file `work/ask-<n>.md` with `:::question` blocks. The Inbox asks it, and an answered one becomes `ask-<n>.done.md`.
+- Decisions shows once `night-decisions.md` has a row. It is one table with the columns Topic, Decision, Options with pros and cons, and Impact scope, high impact first.
+- The active section is the section of the current stage. By day, a decision question is the file `work/ask-<n>.md` with `:::question` blocks. The Inbox asks it, and an answered one becomes `ask-<n>.done.md`.
 - The questions "Approve this spec?" and "Ship this task?" end with a version tag. So an Inbox answer to an older version gives `none`.
 
 ### 10.4 Build method
 
-- `build-task-page.sh` writes one Markdown draft from `spec.md`, `review.md`, `audit.md`, and `sleep-decisions.md`. `scripts/render-page.sh` renders it with the wStack page renderer (`scripts/page/page.mjs`) and the `doc` template. Then the build adds an id to each section heading and a sticky navbar of anchor links. The pages set a Content-Security-Policy that blocks an injected script, so the navbar has no script. A test pins the heading ids that the renderer makes.
+- `build-task-page.sh` writes one Markdown draft from `spec.md`, `review.md`, `audit.md`, and `night-decisions.md`. `scripts/render-page.sh` renders it with the wStack page renderer (`scripts/page/page.mjs`) and the `doc` template. Then the build adds an id to each section heading and a sticky navbar of anchor links. The pages set a Content-Security-Policy that blocks an injected script, so the navbar has no script. A test pins the heading ids that the renderer makes.
 - The page hides the Reply and Remark buttons of the renderer (`templates/mobile.css`). The Inbox carries the answer and its own comments.
 - The build writes the page to `~/.wstack/pages/<task_id>/task.html`, outside the vault. Its working files go to `/tmp/wstack-evidence/<task_id>/page/`.
 - The Diagram section is `diagram.excalidraw` from the work folder. `scripts/render-excalidraw.sh` turns it into an SVG:
@@ -756,15 +756,29 @@ A contract write needs no new approval. The approved spec covers the gate's cont
 
 The user approves in the Claude Code session, in the terminal or in the Claude app. An answer in the Plannotator Inbox is one way to give that answer.
 
-## 14.1 Away and quiet modes
+## 14.1 Night and day
 
-Away mode lets Claude keep working while the user is away. A risky step goes through only with a fresh `proceed` judgment from the `wstack:risk-judge` agent (section 8). Quiet mode holds every step that other people can see. `/wstack:mode` shows and changes both. A project sets them also in `wStack.yaml` at its repository root. `dev_mode: only_local` turns quiet mode on, and `dev_mode: to_remote` lets steps reach the remote. `decision: sleep` turns away mode on. Unset keys use time defaults in UTC+8, or in the zone that the env var `WSTACK_TIMEZONE` names.
+Each repository is in night mode or day mode. Night is the time window of the repository, `22:00-08:00` by default, in UTC+8 or in the zone that the env var `WSTACK_TIMEZONE` names. `/wstack:mode night|day|auto` flips the mode until the next edge of the window. A repository with no `wStack.yaml` is always day. The file sets `night`, `audience` (`me` or `team`, default `team`), and `allow_risk_move` (entries with `move`, `undo`, `why`, and an optional `match`). Everything is per repository. The keys `decision` and `dev_mode` are gone since 0.27.0: `wstack-mode.sh status` prints an `error:` line that names the replacement.
+
+At night, wStack answers its own questions and logs each row in `night-decisions.md`. By day, it asks. The guard decides each step by this table:
+
+| Step | Night, audience me | Night, audience team | Day, audience me | Day, audience team |
+|---|---|---|---|---|
+| A local step | run | run | run | run |
+| A step others see that can be undone (push a task branch, open a pull request) | run | queue | run | run |
+| A push to the default branch, or a pull request merge | run | queue | run | ask, unless `allow_risk_move` names it |
+| A step that cannot be undone (force push, branch delete, repo delete, R2 delete, deploy) | run, marked "no undo" | queue | run, marked "no undo" | ask, unless `allow_risk_move` names it |
+| A post to Slack or another channel, through Bash | run | queue | run | run |
+| A `/stack` approval | run, listed in the report | run, listed in the report | ask | ask |
+| A risky step that no rule places | judge | queue | judge | ask |
+
+A queued step is denied now, and saved with its command, folder, task, and reason, in the morning queue. The task stays open and keeps its worktree. `pr-attach.sh` exits 4 with `queued: night`. The Deliver stage posts the Inbox ask "Ship the queued steps?", and the answer resumes the task in day mode, where Deliver ships the queued steps. The `wstack:risk-judge` agent sees only the last row (section 8.6).
 
 The kill switch is the file `~/.wstack/guard-off`. Remove it with `rm ~/.wstack/guard-off` to turn the guard back on.
 
-Hooks enforce sleep and away mode in a task session. If away or sleep is on, the session has an open task, and the guard is on, `wstack-mode.sh status` prints `enforce: on`. With `enforce: on`, the guard denies `AskUserQuestion`. The Stop hook `scripts/sleep_stop.py` then blocks a reply that ends with a question or an offer, once. The Stop hook blocks only in the statuses where the task runs on its own: `drafting`, `executing`, and `verifying`. In every other status, the task waits for the user, so the Stop hook lets the reply through. A session with no open task is never blocked. The band shows `sleep enforced`, and it shows `GUARD OFF`, `away: on`, `quiet: on`, and `held: <n>` while each one applies.
+Hooks enforce night mode in a task session. If the mode is night, the session has an open task, and the guard is on, `wstack-mode.sh status` prints `enforce: on`. With `enforce: on`, the guard denies `AskUserQuestion`. The Stop hook `scripts/sleep_stop.py` then blocks a reply that ends with a question or an offer, once. The Stop hook blocks only in the statuses where the task runs on its own: `drafting`, `executing`, and `verifying`. In every other status, the task waits for the user, so the Stop hook lets the reply through. A session with no open task is never blocked. The band shows the mode and the audience, and it shows `GUARD OFF` and `queued: <n>` while each one applies.
 
-The quiet mode has limits. The guard reads one command text, not files or shell state. It misses three cases. One is a file that is written and then run. One is a group on other lines that is piped into a shell. One is `exec > >(bash)`.
+The queue has limits. The guard reads one command text, not files or shell state. It misses three cases. One is a file that is written and then run. One is a group on other lines that is piped into a shell. One is `exec > >(bash)`.
 
 ## 15. Security and privacy
 

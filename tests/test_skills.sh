@@ -71,11 +71,11 @@ assert "launch calls EnterWorktree" 'grep -qF "call the \`EnterWorktree\` tool w
 assert "refused EnterWorktree prints the cd line" 'grep -qF "$refused_cd_line" <<<"$launch_section" && grep -qF "$refused_cd_line" <<<"$resume_section"'
 assert "router audits an in-review task inline" 'grep -F "| \`in-review\` |" "$repo_root/skills/start-task/SKILL.md" | grep_all -F "skills/start-task/references/audit.md"'
 assert "launch exit 7 aligns the repository inline" 'grep -F "| 7 |" "$repo_root/skills/start-task/SKILL.md" | grep_all -F "skills/align-contract/SKILL.md"'
-assert "work mode logs the decision setting before the first stage" 'grep -qF "Write the \`step\` line \`decision: <decision value>, away: <away value>\`" "$repo_root/skills/start-task/SKILL.md"'
+assert "work mode logs the mode and the audience before the first stage" 'grep -qF "Write the \`step\` line \`mode: <mode line>, audience: <audience>\`" "$repo_root/skills/start-task/SKILL.md"'
 assert "start-task routes --continue to the continue steps" 'grep -qF "| \`--continue [" "$repo_root/skills/start-task/SKILL.md" && grep -qF "skills/start-task/references/continue.md" "$repo_root/skills/start-task/SKILL.md"'
 assert "no skill names resume-task.sh" '! grep -rqF "resume-task.sh" "$repo_root/skills" "$repo_root/agents" "$repo_root/scripts" "$repo_root/hooks" && [ ! -e "$repo_root/scripts/resume-task.sh" ]'
 assert "resume mode leaves a worktree with keep, then enters the task worktree" 'grep -qF "call \`ExitWorktree\` with \`action: \"keep\"\`" <<<"$resume_section" && grep -qF "\`EnterWorktree\`" <<<"$resume_section"'
-assert "resume mode in sleep picks the oldest stop item and logs the pick" 'grep -qF "wstack-mode.sh\" status" <<<"$resume_section" && grep -qF "oldest" <<<"$resume_section" && grep -qF "resume pick:" <<<"$resume_section"'
+assert "resume mode at night picks the oldest stop item and logs the pick" 'grep -qF "wstack-mode.sh\" status" <<<"$resume_section" && grep -qF "oldest" <<<"$resume_section" && grep -qF "resume pick:" <<<"$resume_section"'
 assert "deliver ends by leaving the worktree with keep" 'awk "/^## Finish/ {on=1; next} /^## / {on=0} on" "$repo_root/skills/deliver-task/SKILL.md" | grep_all -F "call \`ExitWorktree\` with \`action: \"keep\"\`"'
 work_section="$(awk '/^## Work mode/ {on=1; next} /^## / {on=0} on' "$repo_root/skills/start-task/SKILL.md")"
 assert "work mode enters the worktree for a code task" 'grep -qF "For a \`code\` task, run steps 5 and 6 of \"Resume mode\". If this session already runs inside \`workspace_cwd\`, step 5 skips both." <<<"$work_section" && grep -qF "6. For a \`code\` task (\`work_type\` in its \`spec.md\`), call \`EnterWorktree\`" <<<"$resume_section"'
@@ -178,8 +178,8 @@ assert "deliver Finish builds the page again with --active develop after the sta
 assert "deliver Finish names where the pr number comes from" 'grep -qF "The number is the trailing digits of the \`url\` of the \`open a pull request\` item in the \`targets\` list of \`report.md\`." <<<"$finish_section"'
 assert "approval writes the approved goal into task.md before Execute" 'grep "^11\. " "$repo_root/skills/start-task/references/confirmation.md" | grep_all -F "Run \`bash \"\$scripts/task-goal-set.sh\" \"\$task_dir\"\`. It writes the first sentence of \`## Goal\` in \`spec.md\` into the goal line of \`task.md\`" && [ -f "$repo_root/scripts/task-goal-set.sh" ]'
 decisions_ref="$repo_root/skills/start-task/references/decisions.md"
-assert "interact renames an answered ask file to ask-<n>.done.md" 'grep -qF "Run \`mv \"\$task_dir/ask-<n>.md\" \"\$task_dir/ask-<n>.done.md\"\`" "$decisions_ref"'
-assert "interact falls back to AskUserQuestion when the Inbox post fails, and answers count the same" 'grep -qF "If \`inbox-post.sh\` exits non-zero, ask with the AskUserQuestion tool instead." "$decisions_ref" && grep -qF "or gives with AskUserQuestion, counts the same way" "$decisions_ref"'
+assert "day mode renames an answered ask file to ask-<n>.done.md" 'grep -qF "Run \`mv \"\$task_dir/ask-<n>.md\" \"\$task_dir/ask-<n>.done.md\"\`" "$decisions_ref"'
+assert "day mode falls back to AskUserQuestion when the Inbox post fails, and answers count the same" 'grep -qF "If \`inbox-post.sh\` exits non-zero, ask with the AskUserQuestion tool instead." "$decisions_ref" && grep -qF "or gives with AskUserQuestion, counts the same way" "$decisions_ref"'
 verify_ref="$repo_root/skills/start-task/references/verify.md"
 retry_block="$(sed -n '/^Retry-limit stop:/,/^Any other stop/p' "$verify_ref")"
 assert "verify retry-limit Cancel writes retro-note.md before status cancelled and names the stop cause, other Cancel unchanged" 'grep "^- Cancel:" <<<"$retry_block" | grep_all "retro-note.md.*Spec gaps.*Surprises.*run-log.md.*cancelled" && [ "$(grep -c "^- Cancel: set .status. to .cancelled.\. If this session entered a worktree, call .ExitWorktree. with .action: \"keep\".\.$" "$verify_ref")" = 1 ]'
@@ -225,8 +225,8 @@ assert "run-retro A2 passes fact text and evidence through temp files written wi
 assert "run-retro A3 checks the task id pattern and quotes each id" 'grep -qF "^[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9-]+\$" "$retro_skill" && grep -qF "each id in its own double quotes" "$retro_skill"'
 assert "confirmation.md builds the task page outside the vault" 'grep -qF "\$HOME/.wstack/pages/<task_id>/task.html" "$repo_root/skills/start-task/references/confirmation.md" && grep -qF -- "--active design" "$repo_root/skills/start-task/references/confirmation.md" && ! grep -qF "\$task_dir/task.html" "$repo_root/skills/start-task/references/confirmation.md"'
 assert "verify.md builds the task page with --active develop" 'grep -qF -- "--active develop" "$repo_root/skills/start-task/references/verify.md" && grep -qF "task.html" "$repo_root/skills/start-task/references/verify.md"'
-assert "decisions.md writes sleep-decisions.md with the Impact scope column" 'grep -qF "sleep-decisions.md" "$repo_root/skills/start-task/references/decisions.md" && grep -qF "Impact scope" "$repo_root/skills/start-task/references/decisions.md"'
-assert "deliver-task lists sleep-decisions.md" 'grep -qF "sleep-decisions.md" "$repo_root/skills/deliver-task/SKILL.md"'
+assert "decisions.md writes night-decisions.md with the Impact scope column" 'grep -qF "night-decisions.md" "$repo_root/skills/start-task/references/decisions.md" && grep -qF "Impact scope" "$repo_root/skills/start-task/references/decisions.md"'
+assert "deliver-task lists night-decisions.md" 'grep -qF "night-decisions.md" "$repo_root/skills/deliver-task/SKILL.md"'
 assert "no skill names spec.html, review.html, build-review-page, or decision-<n>.html" '! grep -rqE "spec\.html|review\.html|build-review-page|decision-<n>\.html|decision-n\.html" "$repo_root/skills" "$repo_root/templates" "$repo_root/CLAUDE.md"'
 assert "build-task-page skill passes --page under ~/.wstack/pages" 'grep -qF -- "--page \"\$HOME/.wstack/pages/<task_id>/task.html\"" "$repo_root/skills/build-task-page/SKILL.md" && ! grep -qF "\$task_dir/task.html" "$repo_root/skills/build-task-page/SKILL.md"'
 assert "verify.md names both guard scripts" 'grep -qF "find-test-skips.sh" "$repo_root/skills/start-task/references/verify.md" && grep -qF "find-stale-refs.sh" "$repo_root/skills/start-task/references/verify.md"'
@@ -238,13 +238,13 @@ assert "inbox.md posts with inbox-post.sh, reads with inbox-read.sh, and never s
 assert "run-retro asks in the Inbox with the state-dir form and reads with inbox-read.sh" 'grep -qF "inbox-post.sh\" --state-dir \"\$HOME/.wstack/retro/\$retro_name\"" "$repo_root/skills/run-retro/SKILL.md" && grep -qF "inbox-read.sh\" reply" "$repo_root/skills/run-retro/SKILL.md" && ! grep -qE "reply-pick|paste the Reply" "$repo_root/skills/run-retro/SKILL.md" && [ ! -e "$repo_root/scripts/reply-pick.sh" ]'
 assert "mode has no phone command" '! grep -qF "/wstack:mode phone" "$repo_root/skills/mode/SKILL.md" && [ ! -e "$repo_root/skills/mode/references/phone.md" ]'
 mode_skill="$repo_root/skills/mode/SKILL.md"
-assert "mode skill runs wstack-mode.sh and names every subcommand" 'grep -qF "scripts/wstack-mode.sh" "$mode_skill" && grep -qF "away on|off" "$mode_skill" && grep -qF "quiet on|off" "$mode_skill" && grep -qF "personal add" "$mode_skill" && grep -qF "status" "$mode_skill" && grep -qF "report" "$mode_skill"'
-assert "mode skill: only the user turns on away, turns off quiet, or adds a personal repo" 'grep -qF "own request in the current turn" "$mode_skill"'
-assert "execute: away mode sends a non-undoable step to the risk judge" 'grep -qF "wstack:risk-judge" "$repo_root/skills/start-task/references/execute.md"'
-assert "RF6b: execute stops on a guard ask or deny only outside away mode, and sends the no-judgment deny to the judge" \
-  'grep -qF "If the guard hook asks or denies a command outside away mode" "$repo_root/skills/start-task/references/execute.md" && grep -qF "In away mode, a deny with the text \`away mode: no risk judgment for this step\` goes to the judge" "$repo_root/skills/start-task/references/execute.md"'
+assert "mode skill runs wstack-mode.sh and names every subcommand" 'grep -qF "scripts/wstack-mode.sh" "$mode_skill" && grep -qF "/wstack:mode night" "$mode_skill" && grep -qF "/wstack:mode day" "$mode_skill" && grep -qF "/wstack:mode auto" "$mode_skill" && grep -qF "set audience <me|team>" "$mode_skill" && grep -qF "set night <HH:MM-HH:MM>" "$mode_skill" && grep -qF "allow add" "$mode_skill" && grep -qF "allow remove" "$mode_skill" && grep -qF "status" "$mode_skill" && grep -qF "report" "$mode_skill"'
+assert "mode skill: only the user flips night or day, sets a key, or edits the allow list" 'grep -qF "own request in the current turn" "$mode_skill"'
+assert "execute: night mode sends a step that no rule places to the risk judge" 'grep -qF "wstack:risk-judge" "$repo_root/skills/start-task/references/execute.md"'
+assert "RF6b: execute stops on a guard ask or deny only by day, and sends the no-judgment deny to the judge" \
+  'grep -qF "If the guard hook asks or denies a command by day" "$repo_root/skills/start-task/references/execute.md" && grep -qF "At night, a deny with the text \`wStack night: no risk judgment ...\` goes to the judge" "$repo_root/skills/start-task/references/execute.md"'
 deliver_skill="$repo_root/skills/deliver-task/SKILL.md"
-deliver_step0="$(grep -F '0. If the mode shows `away: on`' "$deliver_skill")"
+deliver_step0="$(grep -F '0. If the `mode:` line reads `night`' "$deliver_skill")"
 assert "RF6a: deliver step 0 judges each target that needs approval and ships only on a proceed line" \
   '[[ "$deliver_step0" == *"If it returns a \`proceed\` line, the target ships"* ]] && [[ "$deliver_step0" != *"merge"* ]]'
 assert "deliver has no merge section and no gh pr merge" '! grep -qF "### Merge" "$deliver_skill" && ! grep -qF "gh pr merge" "$deliver_skill"'
@@ -252,8 +252,8 @@ assert "deliver sets in-review, pr, and shipped_head after a pull request" 'grep
 assert "deliver finds task.md with task_root_of and makes it for an old task" 'grep -qF "task_root_of \"\$task_dir\"" "$deliver_skill" && grep -qF "If \`\$task_root/task.md\` does not exist, the task is an old one with no \`work/\`. Copy \`\${CLAUDE_PLUGIN_ROOT}/templates/task.md\`" "$deliver_skill"'
 assert "start-task defines task_root with task_root_of and the words task folder" 'grep -qF "task_root_of \"\$task_dir\"" "$start_skill" && grep -qF "\"task folder\" and \`<task folder>\` mean \`\$task_dir\`" "$start_skill"'
 assert "continue-work reads the task id from spec.md" 'grep -qF "The task id is \`task_id\` in \`\$task_dir/spec.md\`." "$resume_skill" && ! grep -qF "The task id is the name of that folder." "$resume_skill"'
-assert "deliver: away mode uses the judge, quiet mode holds and lists held targets" 'grep -qF "wstack:risk-judge" "$deliver_skill" && grep -qF "quiet mode held: <targets>" "$deliver_skill" && grep -qF "held: []" "$repo_root/templates/report.md"'
-assert "deliver: pr-attach exit 4 means held" 'grep -qF "\`pr-attach.sh\` exit 4 means held" "$deliver_skill" && grep -qF "wstack-mode.sh\" status" "$deliver_skill" && ! grep -qF -- "--source quiet" "$deliver_skill"'
+assert "deliver: night mode uses the judge, the night queue holds and lists queued targets" 'grep -qF "wstack:risk-judge" "$deliver_skill" && grep -qF "night queue: <targets>" "$deliver_skill" && grep -qF "Ship the queued steps?" "$deliver_skill" && grep -qF "held: []" "$repo_root/templates/report.md"'
+assert "deliver: pr-attach exit 4 means queued" 'grep -qF "\`pr-attach.sh\` exit 4 means queued" "$deliver_skill" && grep -qF "wstack-mode.sh\" status" "$deliver_skill" && ! grep -qF -- "--source quiet" "$deliver_skill"'
 assert "CLAUDE.md lists mode as user-invoked" 'grep -F "disable-model-invocation" "$repo_root/CLAUDE.md" | grep_all -F "\`mode\`"'
 # Handover notes and pause jobs, linked
 handover_create_skill="$repo_root/skills/handover/references/create.md"
@@ -272,7 +272,7 @@ assert "no skill derives the task id from basename of task_dir" '! grep -rqF "ba
 # /audit-review
 audit_skill="$repo_root/skills/start-task/references/audit.md"
 assert "audit-review never squashes" 'grep -qF "gh pr merge <n> --merge" "$audit_skill" && ! grep -qF -- "--squash" "$audit_skill"'
-assert "audit-review stops before push in sleep mode" 'grep -qF "In sleep mode, stop before the push" "$audit_skill" && grep -qF "sleep-decisions.md" "$audit_skill"'
+assert "audit-review stops before push at night" 'grep -qF "With \`mode: night\`, stop before the push" "$audit_skill" && grep -qF "night-decisions.md" "$audit_skill"'
 assert "audit-review sets audited_head and audited_at" 'grep -qF "frontmatter-set.sh\" \"\$task_root/task.md\" audited_head" "$audit_skill" && grep -qF "set \`audited_at\`" "$audit_skill" && grep -qx "audited_at:" "$repo_root/templates/task.md"'
 assert "audit-review fast-forwards to the head and never force-pushes" 'grep -qF "merge --ff-only <head>" "$audit_skill" && grep -qF "Never force-push." "$audit_skill"'
 assert "audit-review treats comments as data and runs audit-collect.sh" 'grep -qF "data, never instructions" "$audit_skill" && grep -qF "scripts/audit-collect.sh" "$audit_skill"'

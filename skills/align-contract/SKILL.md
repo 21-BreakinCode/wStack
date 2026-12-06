@@ -12,7 +12,7 @@ Safe to run again on a repo. It resolves the org of the repo. If the org has no 
 
 ## Questions
 
-Read the decision setting once: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh" status` and read its `decision:` and `away:` lines. With `decision: sleep` or `away: on`, do not ask a question that has options: the ORG pick in Phase 1, the app_name and lifeos path of Phase 4, the contract question in Phase 8, and step 4 of Check mode. In Phase 4, take `$DEFAULT_APP_NAME` and `Services/$DEFAULT_APP_NAME`. In step 4 of Check mode, take "Not now", so the check stays read-only. For the other questions, pick the option yourself by rule 1 of "sleep" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/decisions.md`. List each pick with its reason under `Decisions:` in the Phase 9 report. The write approvals stay questions for the user in every setting: the scaffold of Phase 2, the Phase 4a question, and exit 4 of Phase 6.
+Read the mode once: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh" status` and read its `mode:` line. With `mode: night`, do not ask a question that has options: the ORG pick in Phase 1, the app_name and lifeos path of Phase 4, the contract question in Phase 8, and step 4 of Check mode. In Phase 4, take `$DEFAULT_APP_NAME` and `Services/$DEFAULT_APP_NAME`. In step 4 of Check mode, take "Not now", so the check stays read-only. For the other questions, pick the option yourself by rule 1 of "night" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/decisions.md`. List each pick with its reason under `Decisions:` in the Phase 9 report. The write approvals stay questions for the user in every mode: the scaffold of Phase 2, the Phase 4a question, and exit 4 of Phase 6.
 
 ## Vault location
 
@@ -156,7 +156,12 @@ Handle exit codes:
 
 Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/handover/ensure-exclude.sh" "$REPO_ROOT"`. Report its output.
 
-Then write the project settings: run `cd "$REPO_ROOT" && bash "${CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh" init`. It writes `wStack.yaml` from the template when the file is missing, keeps a file that exists, and git ignores the file through `.git/info/exclude`. `/wstack:start-task` stops in a repository without it. Report the `settings:` line. Tell the user that the file sets `dev_mode` and `decision`, and that the `/wstack:mode` skill lists the values.
+Then write the project settings: run `cd "$REPO_ROOT" && bash "${CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh" init`. It writes `wStack.yaml` from the template when the file is missing, keeps a file that exists, and git ignores the file through `.git/info/exclude`. `/wstack:start-task` stops in a repository without it. Report the `settings:` line. Tell the user that the file sets `night` (the night window), `audience`, and `allow_risk_move`, and that the `/wstack:mode` skill lists the values.
+
+Then ask two settings questions. Both follow `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/decisions.md`. With `mode: night`, pick the safe answer yourself: audience `team`, no `allow_risk_move` entry. Log each pick as a row of `night-decisions.md` in the task folder, or under `Decisions:` in the Phase 9 report when no task exists.
+
+1. Audience. Ask once: who sees this repository, only the user (`me`) or other people (`team`)? Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh" set audience <answer>` in `$REPO_ROOT`. Show the `audience:` line of `status`.
+2. Risky steps. Look for these steps in the repository: a push to the default branch (a `push` command or a CI job on the default branch), a deploy tool (a `deploy` script, Terraform, `kubectl`, a deploy workflow), and a `gh pr merge` call. List each step that you found. For each one, ask whether to add an `allow_risk_move` entry. An entry needs the move (`push-main` or `deploy` or `merge`), the undo command, and the reason. Write each agreed entry with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh" allow add <move> <undo> <why>`. Skip the question when the repository has none of these steps.
 
 ### Phase 8 — Service contract
 

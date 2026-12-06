@@ -1,17 +1,17 @@
 # Questions to the user
 
-Goal: every question that a stage asks the user follows the `decision:` setting of the project.
+Goal: every question that a stage asks the user follows the mode of the project.
 
-Read the setting once per stage: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh" status` in `workspace_cwd` and read its `decision:` line. `decision: sleep` and `away: on` mean the same thing here. A line that reads `not set` counts as `interact`.
+Read the setting once per stage: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wstack-mode.sh" status` in `workspace_cwd` and read its `mode:` line. `mode: night` means "night" below. `mode: day` means "day" below.
 
-This rule covers a question that has options, a question about an unclear spec, and a question about a choice inside the work. It does not cover the approval of the spec, a non-undoable step, or a guard ask. Those stay stops for the user in every setting. One exception: step 7 of `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/confirmation.md` approves a spec with a low undo rating in sleep. Away mode handles a non-undoable step with the `wstack:risk-judge` agent. The ship ask of the task page follows "sleep" only. With `decision: sleep`, "Ship stop" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/verify.md` answers it. In every other setting, it waits for the user on the task page.
+This rule covers a question that has options, a question about an unclear spec, and a question about a choice inside the work. It does not cover the approval of the spec, a non-undoable step, or a guard ask. Those stay stops for the user in every setting. One exception: step 7 of `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/confirmation.md` approves a spec with a low undo rating at night. At night, a non-undoable step that no rule places goes to the `wstack:risk-judge` agent. The ship ask of the task page follows "night" only. With `mode: night`, "Ship stop" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/verify.md` answers it. By day, it waits for the user on the task page.
 
-## sleep
+## night
 
 Do not ask. Hooks enforce this in a task session: the guard denies `AskUserQuestion`, and the Stop hook blocks a reply that ends with a question, except at the stops above. Answer the question yourself:
 
 1. Pick the option that the spec, the contract brief, and the code already favor. If none favors one, pick the option that keeps the work local and easy to undo.
-2. Append one row to `$task_dir/sleep-decisions.md`. If the file is missing, write the table head first:
+2. Append one row to `$task_dir/night-decisions.md`. If the file is missing, write the table head first:
 
    ```
    | Topic | Decision | Options with pros and cons | Impact scope |
@@ -22,7 +22,7 @@ Do not ask. Hooks enforce this in a task session: the guard denies `AskUserQuest
 3. Write a `step` line in `run-log.md` with the time from `date -u +%Y-%m-%dT%H:%M:%SZ`, the stage that asks (for example `execute`), and the topic.
 4. Go on with the work. The Decisions section of the task page shows the rows sorted by impact, so the user reads every answer in one place.
 
-## interact
+## day
 
 Questions go to the Plannotator Inbox as question cards, with the task page attached. Nothing runs while the task waits. `<n>` is 1 for the first question file of the task, then 2, 3, and so on. Set `$active` from the stage that asks: `confirmation` gives `design`, and `execute` and `verify` give `develop`.
 

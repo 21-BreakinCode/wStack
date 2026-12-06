@@ -32,7 +32,7 @@ The task runs in the session where you type it. A `code` task gets a git worktre
 | `/wstack:stack` | Build a local Docker stack of the service and its contract neighbors, then run the cross-service scenarios. `--down` stops it. `--forget` removes its state. |
 | `/wstack:handover [<topic>]` | With a topic, write a handover document under `./handover/`. With none, wrap up all active handovers in the vault. |
 | `/wstack:run-retro [list \| all]` | Find the patterns of the user in the finished tasks that no retro read yet. Each proposal becomes a project script or note, a contract fact, or a wStack change. Run it inside a project repository for that project and a drift check of the service contract of that repository. `list` shows the unread tasks per repository. `all` reads every project. |
-| `/wstack:mode` | Show or change away mode and quiet mode. |
+| `/wstack:mode` | Show or change the night and day mode, the audience, and the allowed risky steps. |
 
 The agent uses three helper skills: `build-task-page`, `capture-evidence`, and `deliver-task`. Each skill file in `skills/` has the full arguments.
 
@@ -40,7 +40,7 @@ The agent uses three helper skills: `build-task-page`, `capture-evidence`, and `
 
 A service contract is one YAML file per mapped service, in the vault next to the handover files. It states what the service does now. The top keys are `app_name`, `repo`, `base_branch`, `verified_commit`, `verified_at`, `pending`, `ignore`, `tags`, `summary`, `sections`, and `planned`. `team_docs`, `abilities`, `interfaces`, and `depends_on` list their `sources` globs.
 
-The optional section `risk` is the risk map. Each item names the paths where a change is hard to undo. It has `paths`, a `level` of `low`, `medium`, or `high`, and an `undo` line. The contract reader proposes new items in the gate patch, and you approve them with the spec. Confirmation rates each task from the paths that it plans to change, and writes `Undo rating:` under `## Scope`. After the work, wStack rates the changed files again. If the rating rose, the task stops for you. Four facts let wStack approve a spec itself under `decision: sleep`: the rating is `low`, no step is non-undoable, the contract does not change, and no deliver target pushes or opens a pull request.
+The optional section `risk` is the risk map. Each item names the paths where a change is hard to undo. It has `paths`, a `level` of `low`, `medium`, or `high`, and an `undo` line. The contract reader proposes new items in the gate patch, and you approve them with the spec. Confirmation rates each task from the paths that it plans to change, and writes `Undo rating:` under `## Scope`. After the work, wStack rates the changed files again. If the rating rose, the task stops for you. Four facts let wStack approve a spec itself at night: the rating is `low`, no step is non-undoable, the contract does not change, and no deliver target pushes or opens a pull request.
 
 A `code` or `ops` task runs the contract gate in Confirmation. The gate finds the stale sections and patches them after you approve the spec. Each write keeps an undo copy. The drift check of the retro writes `<retro>.contract-before.yaml` in the Retros folder. `docs/spec.md` describes the gate, the views, and the scripts.
 
@@ -98,7 +98,7 @@ When you install wStack, Claude Code asks for these values.
 
 Evidence stays on your Mac in `/tmp/wstack-evidence/<task_id>/`. The ship ask attaches it to the Plannotator Inbox message, and the Inbox keeps a copy.
 
-Each repository has a `wStack.yaml` with the keys `dev_mode` and `decision`. A band above the prompt shows them. Press a value to switch it. With `decision: sleep`, wStack decides each question itself and logs the decision. In a task session, hooks enforce it, and the band shows `sleep enforced`. The band also shows `GUARD OFF`, `away: on`, `quiet: on`, and the count of held steps while each one applies. If a hook logged an error in `~/.wstack/errors.log`, it shows `errors: <n>` in red. `docs/runbook-errors.md` says how to report each error as a GitHub issue. Away mode, quiet mode, and the kill switch `~/.wstack/guard-off` are in section 14.1 of `docs/spec.md`.
+Each repository has a `wStack.yaml` with the keys `night` (the night window), `audience` (`me` or `team`), and `allow_risk_move`. A band above the prompt shows the mode and the audience. Press a value to switch it. At night, wStack decides each question itself and logs the decision in `night-decisions.md`. In a team repository at night, every step that others see waits in the morning queue, and a click on the task page ships it. By day, wStack asks, and in a team repository a step that cannot be undone, a push to the default branch, and a pull request merge ask unless `allow_risk_move` names them. In a task session, hooks enforce night mode. The band also shows `GUARD OFF` and the count of queued steps while each one applies. If a hook logged an error in `~/.wstack/errors.log`, it shows `errors: <n>` in red. `docs/runbook-errors.md` says how to report each error as a GitHub issue. Night mode, day mode, and the kill switch `~/.wstack/guard-off` are in section 14.1 of `docs/spec.md`.
 
 ## Diagrams
 
