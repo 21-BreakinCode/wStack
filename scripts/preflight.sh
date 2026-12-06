@@ -4,6 +4,7 @@
 set -euo pipefail
 
 failed=0
+script_dir="${BASH_SOURCE[0]:-$0}"; script_dir="${script_dir%/*}"; [ "$script_dir" != "${BASH_SOURCE[0]:-$0}" ] || script_dir=.; script_dir="$(cd "$script_dir" && pwd)"
 
 # true when $1 >= $2, comparing dot-separated numbers
 version_ge() {
@@ -57,6 +58,15 @@ check_base() {
   check_yq
   check claude 'claude --version' 2.1.51 'claude update'
   check_playwright_cli  # every spec render checks the page width with it
+  check_plannotator_theme
+}
+
+# Prints the install line when the Plannotator pages do not use the wStack theme. Never changes the theme.
+check_plannotator_theme() {
+  local theme_rc=0
+  command -v plannotator >/dev/null 2>&1 || return 0  # expected: without plannotator the asks fall back to the chat
+  bash "$script_dir/plannotator-theme.sh" status || theme_rc=$?
+  case "$theme_rc" in 0|4) ;; *) failed=1 ;; esac
 }
 
 check_video() {

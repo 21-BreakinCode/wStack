@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.30.0 - 2026-12-06
+
+- **feat:** Before the ship ask of a code task, `scripts/inbox-guide.sh` sends the task branch diff to the task thread of the Plannotator Inbox as a guided code review. The user comments on diff lines, and the comments come back with the answer. The script refuses a guide that misses a changed file, places a file twice, or names a file with no change.
+- **feat:** `themes/plannotator-night-shift.json` gives the Plannotator pages (Inbox, plan review, code review, annotate) the Night Shift colors. `scripts/plannotator-theme.sh install` turns it on, and `preflight.sh base` prints that line until the theme is in use.
+- **docs:** `docs/runbook-inbox-remote.md` says how to open the Inbox on the phone with Tailscale or with Cloudflare Access on your own domain. `docs/decisions.md` S-review-surface says why the base64 share link and `annotate --gate` are not used.
+
 ## 0.29.0 - 2026-12-06
 
 If another wStack task is mid-run, wait before you install this version. A session that changes version mid-run reads the renamed status lines.

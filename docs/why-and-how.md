@@ -19,7 +19,7 @@ This file shows the current design only. History goes to `CHANGELOG.md`, and dec
 | One-shot exhaustion | The agent builds too much at once, and the context runs out mid-change | Spec with scope, one task per branch |
 | Early victory | A fresh agent sees progress and calls the task done | Verification plan, evidence lines, the plan lock, the JSON check list, the review gate |
 | Messy handoff | The next session builds on a broken or unknown state | Task folder state, status router, orientation, pause and handover |
-| Self-evaluation bias | The builder praises its own work | Reviewer agent in a fresh context, reviewer examples, plan review, UI rubric, evidence from the real product |
+| Self-evaluation bias | The builder praises its own work | Reviewer agent in a fresh context, reviewer examples, plan review, UI rubric, evidence from the real product, the user's guided code review |
 | Scope drift and patch loops | The target moves, and patches pile up | Approved spec, re-review after each edit, retry limit, reset to the last good commit, wrong-spec path |
 | Unsafe autonomy | The agent runs a step that it cannot undo | Worktree, undo steps, undo rating, guard rules, scope setting (solo or team), risk judge |
 | Stopping to ask | The agent stops for the user who is away | Work_mode away and here, away stop hook, away decisions table, morning queue |
@@ -90,7 +90,9 @@ Problem: the agent that built the work praises it.
 
 How: Verify sends the change to the `reviewer` agent. The agent did not write the work, and it starts with a fresh context. It reads the spec, the diff, and the evidence. It writes findings with a kind, and the kind sets whether the finding blocks: spec mismatch, correctness, security, contract mismatch, and UI rubric block. `review-check.sh counts` recounts the findings from their headings, so a wrong count cannot pass the gate. Before the merge, the same agent audits the pull request head in audit mode. Before each review, it reads up to 5 past misses from the private file `~/.wstack/reviewer-examples.md`. Each one is a finding that a later review, an audit, or the user caught after a pass. `/run-retro` collects them as `missed finding` proposals. The file stays out of the repository, because the repository is public and a real finding can name a private service.
 
-Files: `agents/reviewer.md`, `skills/start-task/references/audit.md`, `~/.wstack/reviewer-examples.md` (private).
+Right before the ship ask of a code task, `inbox-guide.sh` sends the branch diff to the task thread of the Plannotator Inbox as a guided review, so the user also reads the diff and comments on its lines. The Plannotator pages use the theme `wstack-night-shift`, so they look like the task page.
+
+Files: `agents/reviewer.md`, `skills/start-task/references/audit.md`, `~/.wstack/reviewer-examples.md` (private), `scripts/inbox-guide.sh`, `scripts/plannotator-theme.sh`, `themes/plannotator-night-shift.json`.
 
 Bet: a model is a lenient judge of its own work, and a separate skeptic is easier to tune than a self-critic.
 
