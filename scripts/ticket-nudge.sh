@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # UserPromptSubmit hook: in a repository mapped to a service contract, with no open task in this session, a ticket-shaped prompt
-# (a ticket key such as CR-2949, or a work word such as deploy or pull request) gets one line of context: the mode,
-# the audience, and how a task starts. Never blocks, prints nothing for any other prompt.
+# (a ticket key such as CR-2949, or a work word such as deploy or pull request) gets one line of context: the work_mode,
+# the scope, and how a task starts. Never blocks, prints nothing for any other prompt.
 set -euo pipefail
 
 case "${BASH_SOURCE[0]}" in */*) script_dir="${BASH_SOURCE[0]%/*}" ;; *) script_dir=. ;; esac  # no dirname start
@@ -33,9 +33,9 @@ status="$(cd "$cwd" && CLAUDE_CODE_SESSION_ID="$session_id" bash "$script_dir/ws
   || log_and_exit "wstack-mode.sh status failed in $cwd: ${status##*$'\n'}"  # fail open: never block
 field() { sed -n "s/^$1: //p" <<<"$status" | head -n 1; }
 [ "$(field task)" = none ] || exit 0  # expected: an open task already runs the wStack flow
-mode="$(field mode)"; audience="$(field audience)"
-message="wStack: no task is open in this session (mode: $mode, audience: $audience). For ticket work, ask the user to type /wstack:start-task <ticket>: only the user can start it."
-if [[ "$mode" == night* && "$audience" == team ]]; then
-  message="$message At night in a team repository, the guard puts each step that others see (push, deploy, pull request) in the morning queue, with or without a task. Run the step and let the guard queue it; do not keep it only in chat."
+mode="$(field work_mode)"; audience="$(field scope)"
+message="wStack: no task is open in this session (work_mode: $mode, scope: $audience). For ticket work, ask the user to type /wstack:start-task <ticket>: only the user can start it."
+if [[ "$mode" == away* && "$audience" == team ]]; then
+  message="$message In work_mode away in a team repository, the guard puts each step that others see (push, deploy, pull request) in the morning queue, with or without a task. Run the step and let the guard queue it; do not keep it only in chat."
 fi
 jq -nc --arg message "$message" '{hookSpecificOutput:{hookEventName:"UserPromptSubmit",additionalContext:$message}}'

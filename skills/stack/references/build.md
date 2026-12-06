@@ -27,4 +27,4 @@ Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/stack-build.sh" --vault "<vault>" --tre
 
 ## A command that waits for the user
 
-By day, the guard asks the user on each of these commands. At night, it lets each one run and lists it, because the stack approval is part of the night run. If a command is still denied, tell the user the deny text and stop. Do not retry it.
+In work_mode here, the guard asks the user on each of these commands. In work_mode away, it lets each one run and lists it, because the stack approval is part of the away run. If a command is still denied, tell the user the deny text and stop. Do not retry it.

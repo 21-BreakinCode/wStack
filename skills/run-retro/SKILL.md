@@ -199,6 +199,7 @@ Apply only the proposals the user named. Make the change that each one names in 
 - `facts`: write it with `facts-add.sh` as A2 does, with the answer `fact`. The `Facts file` must be a `facts_file` of `$data`. Make no commit.
 - `project`: the change goes to the repository of the scope, the current git checkout. If `$scope` is `all`, skip the proposal and tell the user to run a project retro in that repository. Use the branch steps below in that repository.
 - `wstack`: the change goes to the wStack source repository, as below.
+- `examples`: the example goes to a private file, as "Reviewer examples and trials" says.
 
 A change to wStack itself goes to the wStack source repository. Never edit `${CLAUDE_PLUGIN_ROOT}`, because an update replaces it. The source repository is a git checkout whose `.claude-plugin/plugin.json` has `"name": "wstack"`. If the current directory is not that checkout, ask the user for its path, end the reply, and wait.
 
@@ -207,3 +208,11 @@ In the target repository, run `git status --porcelain` first. If it prints anyth
 After each applied proposal, add a line under `## Applied` in `$retro_dir/$retro_name.md`: the proposal number, the title, the target, and the commit SHA. A `facts` proposal has no commit, so write the facts file path. Replace `None yet.` on the first line. Render the page again as in step 6.
 
 Tell the user which proposals you applied and which you skipped.
+
+## Reviewer examples and trials
+
+The analyst can return two more kinds of proposal. A `missed finding` is a finding that a later review, an audit, or the user caught after the reviewer passed the work. A `trial result` looks at the trial tasks of one part. It compares their retries and blocking findings with the tasks of the same repository before the trial.
+
+For each approved `missed finding` proposal (its `Target` is `examples`), add its `Example:` line to the private file `$HOME/.wstack/reviewer-examples.md`. Read the file first, then write it with the Write tool. If it does not exist, create it with the heading `# Reviewer examples`. The file holds at most 5 examples, one `- ` line each, oldest first. To add a 6th, drop the oldest line. Never put an example into a repository or a commit, because the wStack repository is public and an example can name a private service. Under `## Applied`, write the proposal number, the title, and the file path. The reviewer agent reads the file on each review.
+
+A `trial result` proposal changes no file. A trial ends after `trial_tasks` trial tasks. Only the user ends it, with `/wstack:mode set trial_off none`. Show the user the `Change` line of the proposal: keep the part, remove the part, or go on with the trial. Never run `set` yourself.

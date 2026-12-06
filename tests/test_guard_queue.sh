@@ -11,10 +11,10 @@ check pass 'git push origin main'
 assert "kill switch: Write into confirmed/: pass" '[ "$(decide_in "$feature_repo" Write "" "$HOME/.wstack/stacks/x/confirmed/tree-1")" = "pass" ]'
 rm "$HOME/.wstack/guard-off"
 
-# Night with audience team: a step that other people can see is denied and saved in the morning queue.
+# Night with scope team: a step that other people can see is denied and saved in the morning queue.
 # A git -C folder counts as the target, so the quoted folders below sit inside the hook cwd's repository.
 mkdir -p "$feature_repo/a b"
-set_mode night team
+set_mode away team
 for cmd in 'git push' 'git push origin wstack/x' 'git -C . push -u origin wstack/x' 'echo ok && git push' \
   'gh pr create --title x --body y' 'gh pr comment 1 --body x' 'gh pr review 1 --approve' 'gh pr edit 1 --title x' \
   'gh pr merge 1' 'gh pr close 1' 'gh pr ready 1' 'gh pr reopen 1' 'gh pr -R acme/x comment 1 --body x' \
@@ -53,11 +53,11 @@ check_queued "an R2 bucket delete" 'cf r2 buckets delete b'
 # A failed record still denies. errors.log names it.
 rm -f "$HOME/.wstack/errors.log"
 PATH="$work_dir/failing-python:$PATH" run_guard Bash 'git push'
-assert "queue: a failed check and record still deny" '[ "$decision" = deny ] && [ "$reason" = "wStack night: unreadable command was not saved in the morning queue, so note this step yourself." ]'
+assert "queue: a failed check and record still deny" '[ "$decision" = deny ] && [ "$reason" = "wStack away: unreadable command was not saved in the morning queue, so note this step yourself." ]'
 assert "queue: a failed record: errors.log names it" 'grep_all "guard.sh: risk-record.sh queue record in $feature_repo (exit 1)" "$HOME/.wstack/errors.log"'
 rm -f "$HOME/.wstack/errors.log"
 chmod 500 "$HOME/.wstack"; run_guard Bash 'git push'; chmod 700 "$HOME/.wstack"
-assert "queue: a failed record still denies, and the reason says so" '[ "$decision" = deny ] && [ "$reason" = "wStack night: a git push was not saved in the morning queue, so note this step yourself." ]'
+assert "queue: a failed record still denies, and the reason says so" '[ "$decision" = deny ] && [ "$reason" = "wStack away: a git push was not saved in the morning queue, so note this step yourself." ]'
 # Ruling RF2: the queue reads shell words, so quotes and comments hide no visible step. Each line is <command>|<category>.
 while IFS='|' read -r cmd category; do
   before="$(queue_entries)"; actual="$(decide "$cmd")"

@@ -72,6 +72,20 @@ assert "page title is the task id" 'grep -q "<title>2026-01-01-sample</title>" "
 assert "design only: nav has one link" '[ "$(nav_anchors_of "$page")" = "design" ]'
 assert "design page holds no ask: the Inbox asks the approve question" '[ "$(ask_count "$page")" -eq 0 ] && ! grep -qF "$(bash "$repo_root/scripts/page-head.sh" question spec "$design")" "$page"'
 assert "spec.md Decisions heading renamed in the page" 'grep -q "<h2>Spec choices</h2>" "$page" && ! grep -q "<h2[^>]*>Decisions</h2>" "$page"'
+assert "no plan-review.md: no Plan review block" '! grep -qF "Plan review" "$page"'
+planned="$(make_task planned code no no)"
+printf '\n## Verification plan\n\n- `unit tests`: exit 0. Evidence: check-unit.txt\n\n## Decisions\n\n- Keep the old route.\n' >> "$planned/spec.md"
+printf -- '---\nweak_checks: 1\n---\n\n- cannot-fail: `unit tests`: the rule exit 0 holds for an empty suite\n' > "$planned/plan-review.md"
+fake_build planned "$planned" --active design
+page="$(page_for planned)"
+plan_item_line="$(line_of "$page" "cannot-fail: ")"
+assert "plan-review.md: its count and items sit under the Verification plan" '[ -n "$plan_item_line" ] && [ "$plan_item_line" -gt "$(line_of "$page" "<h2>Verification plan</h2>")" ] && [ "$plan_item_line" -lt "$(line_of "$page" "<h2>Spec choices</h2>")" ] && grep -qF "Weak checks: 1" "$page"'
+assert "plan-review.md: no extra nav link" '[ "$(nav_anchors_of "$page")" = "design" ]'
+printf '\n## Verification plan\n\n- `lint`: exit 0. Evidence: check-lint.txt\n' >> "$design/spec.md"
+cp "$planned/plan-review.md" "$design/"
+fake_build plan-last "$design" --active design
+plan_item_line="$(line_of "$(page_for plan-last)" "cannot-fail: ")"
+assert "plan-review.md: a plan that ends the spec still gets the items" '[ -n "$plan_item_line" ] && [ "$plan_item_line" -gt "$(line_of "$(page_for plan-last)" "<h2>Verification plan</h2>")" ]'
 template="$(make_task template code template no)"
 fake_build template "$template" --active design
 assert "review.md with no result and no finding: no Develop details" '[ "$(nav_anchors_of "$(page_for template)")" = "design" ]'
@@ -109,13 +123,13 @@ assert "empty sleep-decisions.md: no Decisions link" '! grep -q "href=\"#decisio
 assert "review page holds no ask" '[ "$(ask_count "$page")" -eq 0 ]'
 fake_build review-ask "$review" --active review --ask "$work_root/ask.md"
 assert "--ask is gone: the build exits 2" '[ "$build_exit" -eq 2 ]'
-# night: night-decisions.md, Timeline, Queue (held names, contract entries), old file fallback, unreadable contract
+# away: away-decisions.md, Timeline, Queue (held names, contract entries), old file fallback, unreadable contract
 night_workspace="$work_root/night-workspace"
 mkdir -p "$night_workspace"
 night="$(make_task night code yes no)"
 sed -i.bak "s|^workspace_cwd:.*|workspace_cwd: $night_workspace|" "$night/spec.md"
 rm "$night/spec.md.bak"
-cp "$develop/sleep-decisions.md" "$night/night-decisions.md"
+cp "$develop/sleep-decisions.md" "$night/away-decisions.md"
 printf -- '---\ntask_id: 2026-01-01-sample\nstarted_at: 2026-12-06T22:10:00+08:00\n---\n\n## Steps\n\n- 2026-12-06T22:11:00+08:00 step wrote the parser\n- 2026-12-06T22:30:00+08:00 retry test failed once | rerun\n- 2026-12-06T22:40:00+08:00 stop needs a human\n' > "$night/run-log.md"
 printf -- '---\ntask_id: 2026-01-01-sample\ntargets: [{"target":"api","url":"u"},"web"]\nheld: ["open a pull request","docs","api"]\n---\n\n## What shipped\n\nx\n' > "$night/report.md"
 night_home="$work_root/night-home"
@@ -136,11 +150,11 @@ HOME="$night_home" WSTACK_PAGE_CLI="$fake_cli" bash "$build" --task-dir "$night"
 page="$(page_for night)"
 assert "night build exits 0" '[ "$night_build_exit" -eq 0 ]'
 assert "nav order: decisions, timeline, queue" '[ "$(nav_anchors_of "$page" | tr "\n" " ")" = "design develop-details review-points decisions timeline queue " ]'
-assert "night-decisions.md rows fill Decisions" 'grep -q "| Retry limit" "$page"'
+assert "away-decisions.md rows fill Decisions" 'grep -q "| Retry limit" "$page"'
 assert "timeline has one row per step line, pipes in a step become slashes" '[ "$(grep -c "^<p>| 2026-12-06T22:[0-9:+]* | \(step\|retry\|stop\) |" "$page")" -eq 3 ] && grep -qF "failed once / rerun" "$page"'
 assert "queue lists held names first, multi-word names whole, shipped targets dropped" '! grep -qF "Waiting for your Ship | api" "$page" && [ "$(line_of "$page" "Waiting for your Ship | open a pull request")" -lt "$(line_of "$page" "| Held |")" ] && grep -qF "Waiting for your Ship | docs" "$page"'
-assert "queue lists contract Held, Stopped, and night Went on of this workspace since the start" 'grep -qF "| Held | \`git push origin main\` | level 2 |" "$page" && grep -qF "| Stopped | \`gh pr merge 5\` | level 3 |" "$page" && grep -qF "| Ran at night | \`stack approve api\` | level 1 |" "$page"'
-assert "queue order: held names, Held and Stopped, then Ran at night" '[ "$(line_of "$page" "Waiting for your Ship | docs")" -lt "$(line_of "$page" "| Held |")" ] && [ "$(line_of "$page" "| Stopped |")" -lt "$(line_of "$page" "| Ran at night |")" ] && [ "$(line_of "$page" "| Held |")" -lt "$(line_of "$page" "| Ran at night |")" ]'
+assert "queue lists contract Held, Stopped, and night Went on of this workspace since the start" 'grep -qF "| Held | \`git push origin main\` | level 2 |" "$page" && grep -qF "| Stopped | \`gh pr merge 5\` | level 3 |" "$page" && grep -qF "| Ran while away | \`stack approve api\` | level 1 |" "$page"'
+assert "queue order: held names, Held and Stopped, then Ran while away" '[ "$(line_of "$page" "Waiting for your Ship | docs")" -lt "$(line_of "$page" "| Held |")" ] && [ "$(line_of "$page" "| Stopped |")" -lt "$(line_of "$page" "| Ran while away |")" ] && [ "$(line_of "$page" "| Held |")" -lt "$(line_of "$page" "| Ran while away |")" ]'
 assert "queue cell: backticks become quotes, newline and pipe cannot break the row" 'grep -qF "| Held | \`echo '"'"'date'"'"' ls / wc\` | level 2 |" "$page"'
 assert "queue skips old entries, judge Went on, and other workspaces" '! grep -qF "git push before start" "$page" && ! grep -qF "touch plain-step" "$page" && ! grep -qF "git push other" "$page"'
 in_night_queue="$(awk '/^## Queue$/ { q = 1 } q' "$work_root/night/tmp/task-draft.md")"
@@ -151,6 +165,10 @@ oldname="$(make_task oldname code yes no)"
 cp "$develop/sleep-decisions.md" "$oldname/sleep-decisions.md"
 fake_build oldname "$oldname" --active review
 assert "old sleep-decisions.md still fills Decisions; no Timeline, no Queue" '[ "$(nav_anchors_of "$(page_for oldname)" | tr "\n" " ")" = "design develop-details review-points decisions " ]'
+nightname="$(make_task nightname code yes no)"
+cp "$develop/sleep-decisions.md" "$nightname/night-decisions.md"
+fake_build nightname "$nightname" --active review
+assert "old night-decisions.md (before 0.29.0) still fills Decisions" '[ "$(nav_anchors_of "$(page_for nightname)" | tr "\n" " ")" = "design develop-details review-points decisions " ]'
 
 # an unreadable contract: the page still builds, with a one-line note
 bad_home="$work_root/bad-home"

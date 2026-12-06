@@ -15,7 +15,16 @@ Usage: `/wstack:start-task --continue [<job folder, job.md, handover note, or no
 4. If both kinds exist, list them and ask the user which one to resume.
 5. If you found no note, tell the user there is nothing to resume and stop.
 6. For a task note, hand the task off and stop. A file read by path gets no configuration values, so do not run the steps below in this session. Read `workspace_cwd` with `(source "$scripts/lib/frontmatter.sh" && fm_get "$task_dir/spec.md" workspace_cwd)`. Tell the user to run `cd '<workspace_cwd>' && claude '/wstack:start-task --task <task_id>'`, with the path as is inside the single quotes and no backslash. Its `paused` row runs Steps 1-3 in that session. If `pwd` is already `<workspace_cwd>`, say that `/wstack:start-task --task <task_id>` in this session also works. When start-task reads this file, it starts at Step 1, so this step does not run there.
-7. For a session job, take it first, before you follow any step of `job.md`. If the folder name already holds `.continued-`, the job was taken before. Then do not rename it, and tell the user that the job was taken before. If not, rename its folder to `<name>.continued-<time>` with `mv`, so no other agent takes it. `<name>` is the folder name, and `<time>` comes from `date +%Y%m%d-%H%M%S`. Then read `job.md` in the renamed folder. If it holds a `- handover: <note path>` line, mark the note as continued with `python3 "$scripts/handover/pause_link.py" continue "<note path>" "<abs job folder>" '<agent>'`. The job folder is the renamed folder, and `<agent>` is your name, for example `Claude`. If the note does not exist, or the command exits 1, tell the user and go on. Then follow its "How to continue (any agent)" steps from step 2, because step 1 is done. Paths inside the folder are relative to `job.md`, so the rename keeps them valid. Steps 1 to 4 below do not run for a session job. If a step fails, the renamed folder stays, so the user passes its path to `/wstack:start-task --continue`. An old note keeps Steps 1 to 4 below.
+7. For a session job, check its `job.json` first, as "Read job.json first" says. Then take the job, before you follow any step of `job.md`. If the folder name already holds `.continued-`, the job was taken before. Then do not rename it, and tell the user that the job was taken before. If not, rename its folder to `<name>.continued-<time>` with `mv`, so no other agent takes it. `<name>` is the folder name, and `<time>` comes from `date +%Y%m%d-%H%M%S`. Then read `job.md` in the renamed folder. If it holds a `- handover: <note path>` line, mark the note as continued with `python3 "$scripts/handover/pause_link.py" continue "<note path>" "<abs job folder>" '<agent>'`. The job folder is the renamed folder, and `<agent>` is your name, for example `Claude`. If the note does not exist, or the command exits 1, tell the user and go on. Then follow its "How to continue (any agent)" steps from step 2, because step 1 is done. Paths inside the folder are relative to `job.md`, so the rename keeps them valid. Steps 1 to 4 below do not run for a session job. If a step fails, the renamed folder stays, so the user passes its path to `/wstack:start-task --continue`. An old note keeps Steps 1 to 4 below.
+
+## Read job.json first
+
+A new job of `/wstack:pause-work` holds `job.json` next to `job.md`. An old job has none. Only `task-state.py` writes it. If the job folder holds `job.json`, run `python3 "$scripts/task-state.py" check "<job folder>/job.json"` before you read `job.md`.
+
+- Exit 1: the file is broken. Show its stderr text to the user. It names the broken field. Stop, and do not take the job. Tell the user to fix or delete `job.json`, and then to run `--continue` again.
+- Exit 0: read `job.json` first. Its `handoff` block holds the stage, the next step, the blockers, and the files touched. Its `agents` and `shells` lists name the stopped agents and shells. Then read `job.md` for the rest. When the two differ, `job.json` wins.
+
+With no `job.json`, read `job.md` as before.
 
 ## Step 1: compare the git state
 
@@ -25,7 +34,7 @@ If a path in the note does not exist, for example a moved folder or another Mac,
 
 ## Step 2: show the note
 
-Show the user the goal, done, in progress, and next steps of the note. Read each file under `read first on resume`, or under "Read first" in `job.md`. For a task job, also read each entry under "Stopped agents" as the "How to continue" steps say. For a task job, do not follow the rename or status steps of `job.md`. Step 3 does them. If a listed file does not exist, say so, keep the note, and ask the user before you go on.
+For a task job, check its `job.json` first, as "Read job.json first" says. Show the user the goal, done, in progress, and next steps of the note. Read each file under `read first on resume`, or under "Read first" in `job.md`. For a task job, also read each entry under "Stopped agents" as the "How to continue" steps say. For a task job, do not follow the rename or status steps of `job.md`. Step 3 does them. If a listed file does not exist, say so, keep the note, and ask the user before you go on.
 
 ## Step 3: mark the note as used
 

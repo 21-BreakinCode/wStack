@@ -2,7 +2,7 @@
 # Usage: build-task-page.sh --task-dir <work> --work-dir <tmp> --page <out> --active design|develop|review
 # Builds the one task page at <page> from the files in <task-dir> (the work/ folder). Working files go in <work-dir>. Neither goes in the vault.
 # Sections in order, each under a "## <label>" marker panel: Design (always), Develop details (review.md has a result
-# or a finding), Review points (audit.md exists), Decisions (night-decisions.md, else the old sleep-decisions.md, has a row),
+# or a finding), Review points (audit.md exists), Decisions (away-decisions.md, else the old night-decisions.md or sleep-decisions.md, has a row),
 # Timeline (run-log.md has step lines), Queue (report.md names held targets, or the risk contract has entries for this task). The active section is
 # always shown. The page holds no ask: inbox-post.sh asks each question in the Plannotator Inbox, with this page attached.
 # With --active develop, Develop details ends with the ship table, unless the spec status is in-review or delivered.
@@ -34,8 +34,9 @@ done
 [ -n "$work_dir" ] && [ -n "$page_out" ] || fail "$usage"
 case "$active" in design|develop|review) ;; *) fail "$usage" ;; esac
 mkdir -p "$work_dir" "$(dirname "$page_out")"
-review_file="$task_dir/review.md" audit_file="$task_dir/audit.md" decisions_file="$task_dir/night-decisions.md"
-[ -f "$decisions_file" ] || decisions_file="$task_dir/sleep-decisions.md"  # old tasks keep the old name
+review_file="$task_dir/review.md" audit_file="$task_dir/audit.md" decisions_file="$task_dir/away-decisions.md"
+[ -f "$decisions_file" ] || decisions_file="$task_dir/night-decisions.md"  # tasks before 0.29.0 keep the old name
+[ -f "$decisions_file" ] || decisions_file="$task_dir/sleep-decisions.md"  # tasks before 0.27.0 keep the older name
 
 body_of() {  # <file> [new name of its "## Decisions" heading]: the file without its frontmatter and its "# " title line
   awk -v decisions="${2:-}" '
@@ -47,6 +48,20 @@ body_of() {  # <file> [new name of its "## Decisions" heading]: the file without
     decisions != "" && $0 == "## Decisions" { $0 = "## " decisions }
     { print }
   ' "$1"
+}
+# Adds the weak checks of plan-review.md (written by Confirmation) at the end of the "## Verification plan" section.
+with_plan_review() {
+  local plan_review="$task_dir/plan-review.md"
+  [ -f "$plan_review" ] || { cat; return; }
+  local block="$work_dir/plan-review-block.md"
+  { printf '\n### Plan review\n\nWeak checks: %s\n\n' "$(fm_get "$plan_review" weak_checks)"; body_of "$plan_review"; echo; } > "$block"
+  awk -v block="$block" '
+    function emit(   line) { while ((getline line < block) > 0) print line; close(block); done = 1 }
+    inside && /^## / { emit(); inside = 0 }
+    $0 == "## Verification plan" { inside = 1 }
+    { print }
+    END { if (inside && !done) emit() }
+  '
 }
 without_ask() { awk '/^```ask/ { skip = 1 } !skip { print } skip && /^```$/ { skip = 0 }'; }
 # <marker>: renames the first "## " heading of stdin to "## <marker>", so the marker heading carries content and is no empty card.
@@ -124,7 +139,7 @@ if [ -n "$workspace_cwd" ] && [ -n "$started_at" ]; then
     # shortcut: the page note keeps 80 characters, because a long path in it widens the page past 375 px. The warning above keeps the whole line.
     queue_note="queue: could not read the risk contract: ${contract_error_line:0:80}"
   else
-    # Held and Stopped rows come first, "Ran at night" rows last. A command may span lines, so lines that are no "- " entry and no "  - " detail join the entry.
+    # Held and Stopped rows come first, "Ran while away" rows last. A command may span lines, so lines that are no "- " entry and no "  - " detail join the entry.
     queue_rows="$queue_rows$(awk '
       function flush(   level, command, last, rest) {
         if (entry == "") return
@@ -135,12 +150,12 @@ if [ -n "$workspace_cwd" ] && [ -n "$started_at" ]; then
         command = last > 0 ? substr(command, 1, last - 1) : command
         gsub(/\|/, "/", command); gsub(/`/, "\047", command)
         line = sprintf("| %s | `%s` | level %s |\n", group, command, level)
-        if (group == "Ran at night") night_rows = night_rows line; else waiting_rows = waiting_rows line
+        if (group == "Ran while away") night_rows = night_rows line; else waiting_rows = waiting_rows line
         entry = ""
       }
-      /^## / { flush(); group = ""; if ($0 ~ /^## Went on/) group = "Ran at night"; else if ($0 ~ /^## Held/) group = "Held"; else if ($0 ~ /^## Stopped/) group = "Stopped"; next }
+      /^## / { flush(); group = ""; if ($0 ~ /^## Went on/) group = "Ran while away"; else if ($0 ~ /^## Held/) group = "Held"; else if ($0 ~ /^## Stopped/) group = "Stopped"; next }
       group == "" { next }
-      /^- / { flush(); if (group != "Ran at night" || $0 ~ /\(night[,)]/) entry = $0; next }
+      /^- / { flush(); if (group != "Ran while away" || $0 ~ /\(night[,)]/) entry = $0; next }
       /^  - / { flush(); next }
       /^[ \t]*$/ { next }
       entry != "" { entry = entry " " $0 }
@@ -160,7 +175,7 @@ draft="$work_dir/task-draft.md"
   echo
   bash "$script_dir/page-head.sh" spec "$task_dir" | without_ask | as_section Design
   echo
-  body_of "$task_dir/spec.md" "Spec choices"
+  body_of "$task_dir/spec.md" "Spec choices" | with_plan_review
   if $develop_shown; then
     echo
     bash "$script_dir/page-head.sh" review "$task_dir" | as_section "Develop details"

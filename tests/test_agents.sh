@@ -41,10 +41,20 @@ assert "reviewer judges skipped cases and stale references" 'grep -qF "skipped c
 assert "reviewer audit mode writes Mismatches in audit.md with the two picks" 'grep -qx "## Audit mode" "$repo_root/agents/reviewer.md" && grep -qF "under \`## Mismatches\` in \`audit.md\`" "$repo_root/agents/reviewer.md" && grep -qF -- "- Picks: fix code to design | update design to code" "$repo_root/agents/reviewer.md"'
 judge="$repo_root/agents/risk-judge.md"
 assert "risk-judge has the read tools and Write for its command file" 'grep -qx "tools: Read, Grep, Glob, Bash, Write" "$judge" && grep -qF "Use the Write tool only for your command file" "$judge"'
-assert "risk-judge reads audience from wStack.yaml with the Read tool and never names personal-repos" 'grep -qF "/wStack.yaml\` with the Read tool" "$judge" && grep -qF "\`audience\`" "$judge" && ! grep -qF "personal-repos" "$judge"'
+assert "risk-judge reads scope (old name audience) from wStack.yaml with the Read tool and never names personal-repos" 'grep -qF "/wStack.yaml\` with the Read tool" "$judge" && grep -qF "\`scope\`" "$judge" && grep -qF "\`audience\`" "$judge" && ! grep -qF "personal-repos" "$judge"'
 assert "risk-judge text has no git -C and no worktree list, and takes the main worktree from the dispatch" '! grep -qF -- "git -C" "$judge" && ! grep -qF "worktree list" "$judge" && grep -qF "main worktree: <path>" "$judge"'
 assert "risk-judge records only through risk-record.sh --source judge --command-file" 'grep -qF "risk-record.sh" "$judge" && grep -qF -- "--source judge" "$judge" && grep -qF -- "--command-file" "$judge" && ! grep -qF -- "--command '"'"'" "$judge"'
 assert "RF6d: risk-judge gives the quoting rule for --command and says how to pick the category" \
   'grep -qF "write each \`'"'"'\` of a value as \`'"'"'\\'"'"''"'"'\`" "$judge" && grep -qF "\`<category>\` names what the step does, in the words the guard uses" "$judge"'
 assert "risk-judge never runs the step or writes a mode file" 'grep -qF "Never run the step" "$judge" && grep -qF "Never write a mode file" "$judge"'
+reviewer="$repo_root/agents/reviewer.md"
+assert "reviewer has the blocking kind ui-rubric and design stays non-blocking" 'grep -qF "| \`ui-rubric\` | yes |" "$reviewer" && grep -qF "| \`design\` | no |" "$reviewer"'
+assert "reviewer scores the four ui criteria from 1 to 5 and a score below 3 is ui-rubric" 'grep -qF "names \`rubric: ui\`" "$reviewer" && grep -qF "Each score below 3 is a blocking finding of kind \`ui-rubric\`." "$reviewer" && [ "$(grep -cE "^- (design|originality|craft|function): " "$reviewer")" -eq 4 ]'
+assert "reviewer plan mode names the three weak kinds and the count line" 'grep -qx "## Plan mode" "$reviewer" && grep -qF -- "- \`cannot-fail\`:" "$reviewer" && grep -qF -- "- \`no-check\`:" "$reviewer" && grep -qF -- "- \`no-evidence\`:" "$reviewer" && grep -qx "weak_checks: 2" "$reviewer"'
+assert "the kind table of review-check.sh matches reviewer.md" 'grep -qF "contract-mismatch|ui-rubric) expected=\"blocking:yes\"" "$repo_root/scripts/review-check.sh"'
+assert "reviewer: the description names the plan mode dispatch" 'sed -n "s/^description: //p" "$reviewer" | grep_all -F "in plan mode before the user approves a spec"'
+assert "reviewer reads the private examples file by path and goes on without it" 'grep -qx "## Past misses" "$reviewer" && grep -qF "\$HOME/.wstack/reviewer-examples.md" "$reviewer" && grep -qF "If the file is missing, go on without it." "$reviewer" && grep -qF "at most 5 findings" "$reviewer"'
+assert "no reviewer example text in the repository" '[ ! -e "$repo_root/agents/reviewer-examples.md" ] && ! git -C "$repo_root" ls-files | grep_all "reviewer-examples"'
+assert "analyst proposes missed findings to the examples target" 'grep -qx "## Missed findings" "$analyst" && grep -qF "kind \`missed finding\`" "$analyst" && grep -qF "Its \`Target\` is \`examples\`." "$analyst" && grep -qF -- "- Example: <kind>:" "$analyst"'
+assert "analyst compares trial tasks with the tasks before" 'grep -qx "## Trials" "$analyst" && grep -qF "trial_off: <part> (trial_tasks <n>)" "$analyst" && grep -qF "kind \`trial result\`" "$analyst" && grep -qF "the mean \`run_log.retries\`, the mean \`review.blocking_findings\`" "$analyst"'
 finish

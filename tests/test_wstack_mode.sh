@@ -231,7 +231,7 @@ report_repo_out="$(python3 "$risk_py" report --cwd "$queue_repo" 2>&1 || true)"
 assert "report --cwd keeps this repository" 'printf "%s\n" "$report_repo_out" | grep_all -F "git push below"'
 assert "report --cwd leaves out the other repository" '! printf "%s\n" "$report_repo_out" | grep_all -F "git push elsewhere"'
 
-# 0.27.0 subcommands: night, day, auto, set, allow, gone commands, and the new status
+# Subcommands: away, here, auto, set, allow, gone commands, and the status (night and day before 0.29.0)
 cmd_repo="$work_dir/cmd-repo"; plain_dir="$work_dir/plain-dir"
 mkdir -p "$cmd_repo" "$plain_dir"; git -C "$cmd_repo" init -q
 cmd_repo="$(cd "$cmd_repo" && pwd -P)"  # the settings line prints the real path
@@ -239,24 +239,24 @@ run_mode() { (cd "$cmd_repo" && env -u WSTACK_VAULT_PATH -u CLAUDE_PLUGIN_OPTION
 mode_exit() { local code=0; "$@" >/dev/null 2>&1 || code=$?; echo "$code"; }
 rm -rf "$HOME/.wstack/personal-repos.txt" "$HOME/.wstack/away" "$HOME/.wstack/quiet"
 plain_status="$(cd "$plain_dir" && env -u WSTACK_VAULT_PATH -u CLAUDE_PLUGIN_OPTION_VAULT_PATH WSTACK_CLOCK="1 12 0" "$BASH" "$mode" status 2>&1)"
-assert "status without wStack.yaml: day, team, nothing queued or allowed" '[ "$plain_status" = "$(printf "%s\n" "mode: day (no wStack.yaml)" "audience: team" "queue: 0" "allow: none" "guard: on" "errors: 0" "settings: none" "enforce: off" "task: none")" ]'
+assert "status without wStack.yaml: here, team, nothing queued or allowed" '[ "$plain_status" = "$(printf "%s\n" "work_mode: here (no wStack.yaml)" "scope: team" "queue: 0" "allow: none" "guard: on" "errors: 0" "settings: none" "trial_off: none" "enforce: off" "task: none")" ]'
 run_mode init >/dev/null
-assert "status with the template: lines in order" '[ "$(run_mode status)" = "$(printf "%s\n" "mode: day (window 22:00-08:00)" "audience: team" "queue: 0" "allow: none" "guard: on" "errors: 0" "settings: $cmd_repo/wStack.yaml" "enforce: off" "task: none")" ]'
-assert "night: flips until the next window edge" '[ "$(run_mode night)" = "mode: night (flip until 22:00)" ] && grep_all "^flip: night [0-9]*$" "$cmd_repo/wStack.yaml"'
-assert "status after night shows the flip" '[ "$(run_mode status | sed -n 1p)" = "mode: night (flip until 22:00)" ]'
-assert "day at night: flips until the window end" '[ "$(CLOCK="1 23 0" run_mode day)" = "mode: day (flip until 08:00)" ] && [ "$(grep -c "^flip:" "$cmd_repo/wStack.yaml")" = 1 ]'
-assert "auto: removes the flip and follows the window" '[ "$(CLOCK="1 23 0" run_mode auto)" = "mode: night (window 22:00-08:00)" ] && ! grep_all "^flip:" "$cmd_repo/wStack.yaml"'
-for flip_word in night day auto; do
+assert "status with the template: lines in order" '[ "$(run_mode status)" = "$(printf "%s\n" "work_mode: here (window 22:00-08:00)" "scope: team" "queue: 0" "allow: none" "guard: on" "errors: 0" "settings: $cmd_repo/wStack.yaml" "trial_off: none" "enforce: off" "task: none")" ]'
+assert "away: flips until the next window edge" '[ "$(run_mode away)" = "work_mode: away (flip until 22:00)" ] && grep_all "^flip: away [0-9]*$" "$cmd_repo/wStack.yaml"'
+assert "status after away shows the flip" '[ "$(run_mode status | sed -n 1p)" = "work_mode: away (flip until 22:00)" ]'
+assert "here in the away window: flips until the window end" '[ "$(CLOCK="1 23 0" run_mode here)" = "work_mode: here (flip until 08:00)" ] && [ "$(grep -c "^flip:" "$cmd_repo/wStack.yaml")" = 1 ]'
+assert "auto: removes the flip and follows the window" '[ "$(CLOCK="1 23 0" run_mode auto)" = "work_mode: away (window 22:00-08:00)" ] && ! grep_all "^flip:" "$cmd_repo/wStack.yaml"'
+for flip_word in away here auto night day; do
   assert "$flip_word with an argument exits 2" '[ "$(mode_exit run_mode $flip_word now)" = 2 ]'
   assert "$flip_word with no wStack.yaml exits 1" '[ "$(mode_exit "$BASH" -c "cd \"$plain_dir\" && \"$BASH\" \"$mode\" $flip_word")" = 1 ]'
 done
 
-assert "set audience prints the new value and writes it" '[ "$(run_mode set audience me)" = "audience: me" ] && [ "$(run_mode status | sed -n 2p)" = "audience: me" ]'
-assert "set night prints the new window" '[ "$(run_mode set night 20:00-06:00)" = "night: 20:00-06:00" ] && [ "$(run_mode status | sed -n 1p)" = "mode: day (window 20:00-06:00)" ]'
-assert "set night with a bad value exits 2" '[ "$(mode_exit run_mode set night 8-9)" = 2 ]'
+assert "set scope prints the new value and writes it" '[ "$(run_mode set scope solo)" = "scope: solo" ] && [ "$(run_mode status | sed -n 2p)" = "scope: solo" ]'
+assert "set away_window prints the new window" '[ "$(run_mode set away_window 20:00-06:00)" = "away_window: 20:00-06:00" ] && [ "$(run_mode status | sed -n 1p)" = "work_mode: here (window 20:00-06:00)" ]'
+assert "set away_window with a bad value exits 2" '[ "$(mode_exit run_mode set away_window 8-9)" = 2 ]'
 assert "set dev_mode exits 2 with the gone wording" '[ "$(mode_exit run_mode set dev_mode only_local)" = 2 ] && [[ "$(run_mode set dev_mode only_local || true)" == *"dev_mode in wStack.yaml is gone since 0.27.0"* ]]'
-assert "set with no wStack.yaml exits 1" '[ "$(mode_exit "$BASH" -c "cd \"$plain_dir\" && \"$BASH\" \"$mode\" set audience me")" = 1 ]'
-run_mode set audience team >/dev/null; run_mode set night 22:00-08:00 >/dev/null
+assert "set with no wStack.yaml exits 1" '[ "$(mode_exit "$BASH" -c "cd \"$plain_dir\" && \"$BASH\" \"$mode\" set scope solo")" = 1 ]'
+run_mode set scope team >/dev/null; run_mode set away_window 22:00-08:00 >/dev/null
 
 assert "allow add prints added" '[ "$(run_mode allow add deploy "argocd app rollback <app>" "rollback is one command")" = "allow: deploy added" ]'
 assert "allow add with a match keeps # and : through the reader" '[ "$(run_mode allow add merge "git revert -m 1 #1: it" "reverts clean" "gh pr merge #12: x")" = "allow: merge added" ]'
@@ -267,7 +267,7 @@ assert "allow add of a listed move exits 1 and changes nothing" '[ "$(mode_exit 
 assert "allow add of an unknown move exits 2" '[ "$(mode_exit run_mode allow add rm-rf x y)" = 2 ]'
 assert "allow add with too few words exits 2" '[ "$(mode_exit run_mode allow add push-main only-undo)" = 2 ]'
 assert "allow add with a double quote exits 2" '[ "$(mode_exit run_mode allow add push-main "say \"hi\"" why)" = 2 ]'
-assert "allow add keeps lines that follow the block" '{ printf "night: 21:00-07:00\n"; } >>"$cmd_repo/wStack.yaml" && run_mode allow add push-main "git revert" "small repo" >/dev/null && [ "$(run_mode status | sed -n 4p)" = "allow: deploy, merge, push-main" ] && grep_all "^night: 21:00-07:00$" "$cmd_repo/wStack.yaml"'
+assert "allow add keeps lines that follow the block" '{ printf "away_window: 21:00-07:00\n"; } >>"$cmd_repo/wStack.yaml" && run_mode allow add push-main "git revert" "small repo" >/dev/null && [ "$(run_mode status | sed -n 4p)" = "allow: deploy, merge, push-main" ] && grep_all "^away_window: 21:00-07:00$" "$cmd_repo/wStack.yaml"'
 assert "allow remove prints removed and keeps the others" '[ "$(run_mode allow remove merge)" = "allow: merge removed" ] && [ "$(run_mode status | sed -n 4p)" = "allow: deploy, push-main" ] && ! grep_all "gh pr merge #12" "$cmd_repo/wStack.yaml"'
 assert "allow remove of a move not listed exits 1" '[ "$(mode_exit run_mode allow remove merge)" = 1 ]'
 assert "allow with no verb exits 2" '[ "$(mode_exit run_mode allow)" = 2 ] && [ "$(mode_exit run_mode allow remove)" = 2 ]'
@@ -279,31 +279,31 @@ run_mode allow add r2-delete "restore from backup" "bucket has a copy" >/dev/nul
 assert "allow add into a comments-only file starts the block" '[ "$(head -n 2 "$cmd_repo/wStack.yaml" | tail -n 1)" = "allow_risk_move:" ]'
 run_mode init >/dev/null; printf '# fresh\n' >"$cmd_repo/wStack.yaml"
 
-for gone_command in "away on" "away" "quiet off" "personal add /x"; do
+for gone_command in "quiet" "quiet off" "personal add /x"; do
   set -f; gone_out="$(run_mode $gone_command || true)"; gone_code="$(mode_exit run_mode $gone_command)"; set +f
   assert "gone command exits 2: $gone_command" '[ "$gone_code" = 2 ] && [[ "$gone_out" == "wstack-mode: ${gone_command%% *} is gone since 0.27.0: "* ]]'
 done
-assert "away names night, day, auto" '[ "$(run_mode away on || true)" = "wstack-mode: away is gone since 0.27.0: use night|day|auto" ]'
-assert "personal names audience: me" '[ "$(run_mode personal add /x || true)" = "wstack-mode: personal is gone since 0.27.0: add audience: me to wStack.yaml of that repository" ]'
+assert "quiet names away, here, auto" '[ "$(run_mode quiet off || true)" = "wstack-mode: quiet is gone since 0.27.0: use away|here|auto" ]'
+assert "personal names scope: solo" '[ "$(run_mode personal add /x || true)" = "wstack-mode: personal is gone since 0.27.0: add scope: solo to wStack.yaml of that repository" ]'
 assert "the gone commands write no flag file" '[ ! -e "$HOME/.wstack/away" ] && [ ! -e "$HOME/.wstack/quiet" ] && [ ! -e "$HOME/.wstack/personal-repos.txt" ]'
-assert "bad calls exit 2" '[ "$(mode_exit run_mode)" = 2 ] && [ "$(mode_exit run_mode status now)" = 2 ] && [ "$(mode_exit run_mode set audience)" = 2 ] && [ "$(mode_exit run_mode bogus)" = 2 ]'
+assert "bad calls exit 2" '[ "$(mode_exit run_mode)" = 2 ] && [ "$(mode_exit run_mode status now)" = 2 ] && [ "$(mode_exit run_mode set scope)" = 2 ] && [ "$(mode_exit run_mode away on)" = 2 ] && [ "$(mode_exit run_mode bogus)" = 2 ]'
 
 printf 'decision: sleep\ndev_mode: only_local\n' >"$cmd_repo/wStack.yaml"
 old_key_status="$(run_mode status)"
-assert "status: an error line per old key, and the mode ignores them" 'grep_all -x "error: decision in wStack.yaml is gone since 0.27.0: delete the line, and use night: and /wstack:mode night|day|auto" <<<"$old_key_status" && grep_all -x "error: dev_mode in wStack.yaml is gone since 0.27.0: delete the line, and use audience:" <<<"$old_key_status" && grep_all -x "mode: day (window 22:00-08:00)" <<<"$old_key_status"'
-assert "status: the error lines sit between settings and enforce" '[ "$(grep -n "" <<<"$old_key_status" | sed -n "7,10p" | cut -d: -f2- | cut -c1-9 | tr "\n" " ")" = "settings: error: de error: de enforce:  " ]'
+assert "status: an error line per old key, and the mode ignores them" 'grep_all -x "error: decision in wStack.yaml is gone since 0.27.0: delete the line, and use away_window: and /wstack:mode away|here|auto" <<<"$old_key_status" && grep_all -x "error: dev_mode in wStack.yaml is gone since 0.27.0: delete the line, and use scope:" <<<"$old_key_status" && grep_all -x "work_mode: here (window 22:00-08:00)" <<<"$old_key_status"'
+assert "status: the error lines sit between settings and trial_off" '[ "$(grep -n "" <<<"$old_key_status" | sed -n "7,10p" | cut -d: -f2- | cut -c1-9 | tr "\n" " ")" = "settings: error: de error: de trial_off " ]'
 # P3: a bad value falls back to its default, and status shows an error line for it.
-printf 'night: 23:00-7:00\naudience: Me\nflip: tonight 5\nallow_risk_move:\n  - move: push_main\n    undo: git revert\n  - move: deploy\n' >"$cmd_repo/wStack.yaml"
+printf 'away_window: 23:00-7:00\nscope: Me\nflip: tonight 5\nallow_risk_move:\n  - move: push_main\n    undo: git revert\n  - move: deploy\n' >"$cmd_repo/wStack.yaml"
 bad_value_status="$(run_mode status)"
-assert "status: an error line for a bad night window" 'grep_all -x "error: night: 23:00-7:00 is not HH:MM-HH:MM: uses 22:00-08:00" <<<"$bad_value_status"'
-assert "status: an error line for a bad audience" 'grep_all -x "error: audience: Me is not me or team: uses team" <<<"$bad_value_status" && grep_all -x "audience: team" <<<"$bad_value_status"'
-assert "status: an error line for a bad flip line" 'grep_all -x "error: flip line '"'"'flip: tonight 5'"'"' is not '"'"'flip: night|day <epoch>'"'"': ignored" <<<"$bad_value_status"'
+assert "status: an error line for a bad away window" 'grep_all -x "error: away_window: 23:00-7:00 is not HH:MM-HH:MM: uses 22:00-08:00" <<<"$bad_value_status"'
+assert "status: an error line for a bad scope" 'grep_all -x "error: scope: Me is not solo or team: uses team" <<<"$bad_value_status" && grep_all -x "scope: team" <<<"$bad_value_status"'
+assert "status: an error line for a bad flip line" 'grep_all -x "error: flip line '"'"'flip: tonight 5'"'"' is not '"'"'flip: away|here <epoch>'"'"': ignored" <<<"$bad_value_status"'
 assert "status: an error line per invalid allow entry" 'grep_all -x "error: allow_risk_move entry 1: unknown move push_main" <<<"$bad_value_status" && grep_all -x "error: allow_risk_move entry 2: needs undo:" <<<"$bad_value_status" && grep_all -x "allow: none" <<<"$bad_value_status"'
-assert "status: the bad value lines come in the order window, flip, allow, audience, each once" '[ "$(grep "^error: " <<<"$bad_value_status" | cut -d" " -f2 | tr "\n" " ")" = "night: flip allow_risk_move allow_risk_move audience: " ]'
+assert "status: the bad value lines come in the order window, flip, allow, scope, each once" '[ "$(grep "^error: " <<<"$bad_value_status" | cut -d" " -f2 | tr "\n" " ")" = "away_window: flip allow_risk_move allow_risk_move scope: " ]'
 # Every write keeps the file mode: set, allow add, allow remove, and a flip.
-printf 'audience: team\n' >"$cmd_repo/wStack.yaml"; chmod 644 "$cmd_repo/wStack.yaml"
-run_mode set audience me >/dev/null; run_mode allow add deploy "redeploy old" why >/dev/null; run_mode allow remove deploy >/dev/null; run_mode night >/dev/null
-assert "set, allow add, allow remove, and night keep the file mode 644" '[ "$(stat -f %Lp "$cmd_repo/wStack.yaml" 2>/dev/null || stat -c %a "$cmd_repo/wStack.yaml")" = 644 ] && grep_all -x "audience: me" "$cmd_repo/wStack.yaml" && grep_all "^flip: night " "$cmd_repo/wStack.yaml"'  # expected: BSD stat first, then GNU stat
+printf 'scope: team\n' >"$cmd_repo/wStack.yaml"; chmod 644 "$cmd_repo/wStack.yaml"
+run_mode set scope solo >/dev/null; run_mode allow add deploy "redeploy old" why >/dev/null; run_mode allow remove deploy >/dev/null; run_mode away >/dev/null
+assert "set, allow add, allow remove, and away keep the file mode 644" '[ "$(stat -f %Lp "$cmd_repo/wStack.yaml" 2>/dev/null || stat -c %a "$cmd_repo/wStack.yaml")" = 644 ] && grep_all -x "scope: solo" "$cmd_repo/wStack.yaml" && grep_all "^flip: away " "$cmd_repo/wStack.yaml"'  # expected: BSD stat first, then GNU stat
 # A write that fails part way (a full disk, a write error) leaves the file as it was, and the call exits 2 with the
 # error. The shims write one line, then fail, for the one write step of each call; every other call runs the real tool.
 write_fail_bin="$work_dir/write-fail-bin"; mkdir -p "$write_fail_bin"
@@ -311,40 +311,40 @@ printf '#!/bin/bash\ncase " $* " in *" move="*|*" key="*) echo partial; echo "aw
 printf '#!/bin/bash\ncase " $* " in *" -v ^flip: "*) echo partial; echo "grep: write error" >&2; exit 2 ;; esac\nexec %s "$@"\n' "$(command -v grep)" > "$write_fail_bin/grep"
 chmod +x "$write_fail_bin/awk" "$write_fail_bin/grep"
 while IFS='|' read -r label call; do
-  printf 'night: 22:00-08:00\naudience: team\nallow_risk_move:\n  - move: deploy\n    undo: redeploy\n    why: x\n' >"$cmd_repo/wStack.yaml"
+  printf 'away_window: 22:00-08:00\nscope: team\nallow_risk_move:\n  - move: deploy\n    undo: redeploy\n    why: x\n' >"$cmd_repo/wStack.yaml"
   cp "$cmd_repo/wStack.yaml" "$work_dir/settings-before"
   write_rc=0; write_out="$(eval "PATH=\"$write_fail_bin:\$PATH\" run_mode $call")" || write_rc=$?
   assert "a failed write in $label: exit 2, the error shows, the file and its folder are unchanged" '[ "$write_rc" = 2 ] && grep_all "write error" <<<"$write_out" && cmp -s "$work_dir/settings-before" "$cmd_repo/wStack.yaml" && [ -z "$(find "$cmd_repo" -maxdepth 1 -name "wStack.yaml.*")" ]'
 done <<'EOF'
 allow remove|allow remove deploy
 allow add|allow add merge "gh pr reopen" why
-set|set audience me
-night|night
+set|set scope solo
+away|away
 EOF
 # An unreadable settings file: the reader's error never shows as an allow name.
 chmod 000 "$cmd_repo/wStack.yaml"; unreadable_status="$(run_mode status || true)"; chmod 644 "$cmd_repo/wStack.yaml"  # expected: status fails on the unreadable file; its output is the check
 assert "status on an unreadable settings file: allow: none, and the error stays out of the allow line" 'grep_all -x "allow: none" <<<"$unreadable_status" && ! grep_all "^allow: .*awk" <<<"$unreadable_status"'
-assert "status: good settings print no error line" '! grep_all "^error:" <<<"$(printf "night: 23:00-07:00\naudience: me\n" >"$cmd_repo/wStack.yaml"; run_mode status)"'
+assert "status: good settings print no error line" '! grep_all "^error:" <<<"$(printf "away_window: 23:00-07:00\nscope: solo\n" >"$cmd_repo/wStack.yaml"; run_mode status)"'
 # A1: allow add on a file whose last line has no new line keeps that line.
-printf 'audience: me' >"$cmd_repo/wStack.yaml"
-assert "allow add after a last line with no new line keeps it" '[ "$(run_mode allow add deploy "redeploy old" why)" = "allow: deploy added" ] && grep_all -x "audience: me" "$cmd_repo/wStack.yaml" && [ "$(run_mode status | sed -n 2p)" = "audience: me" ] && [ "$(run_mode status | sed -n 4p)" = "allow: deploy" ]'
+printf 'scope: solo' >"$cmd_repo/wStack.yaml"
+assert "allow add after a last line with no new line keeps it" '[ "$(run_mode allow add deploy "redeploy old" why)" = "allow: deploy added" ] && grep_all -x "scope: solo" "$cmd_repo/wStack.yaml" && [ "$(run_mode status | sed -n 2p)" = "scope: solo" ] && [ "$(run_mode status | sed -n 4p)" = "allow: deploy" ]'
 # A2: an entry with move: on a later line is removed too.
-printf 'allow_risk_move:\n  - undo: git revert x\n    move: push-main\n  - move: deploy\n    undo: redeploy\nnight: 22:00-08:00\n' >"$cmd_repo/wStack.yaml"
-assert "allow remove finds move: on a later line of its entry" '[ "$(run_mode allow remove push-main)" = "allow: push-main removed" ] && [ "$(run_mode status | sed -n 4p)" = "allow: deploy" ] && ! grep_all "git revert x" "$cmd_repo/wStack.yaml" && grep_all -x "night: 22:00-08:00" "$cmd_repo/wStack.yaml"'
-printf 'audience: me\n' >"$cmd_repo/wStack.yaml"
+printf 'allow_risk_move:\n  - undo: git revert x\n    move: push-main\n  - move: deploy\n    undo: redeploy\naway_window: 22:00-08:00\n' >"$cmd_repo/wStack.yaml"
+assert "allow remove finds move: on a later line of its entry" '[ "$(run_mode allow remove push-main)" = "allow: push-main removed" ] && [ "$(run_mode status | sed -n 4p)" = "allow: deploy" ] && ! grep_all "git revert x" "$cmd_repo/wStack.yaml" && grep_all -x "away_window: 22:00-08:00" "$cmd_repo/wStack.yaml"'
+printf 'scope: solo\n' >"$cmd_repo/wStack.yaml"
 mkdir -p "$HOME/.wstack"
 printf '/p/one\n/p/two\n' >"$HOME/.wstack/personal-repos.txt"; touch "$HOME/.wstack/away" "$HOME/.wstack/quiet"
 old_file_status="$(run_mode status)"
-assert "status: a note per listed personal path" 'grep_all -x "note: personal-repos.txt is gone since 0.27.0: add audience: me to wStack.yaml of /p/one" <<<"$old_file_status" && grep_all -x "note: personal-repos.txt is gone since 0.27.0: add audience: me to wStack.yaml of /p/two" <<<"$old_file_status"'
+assert "status: a note per listed personal path" 'grep_all -x "note: personal-repos.txt is gone since 0.27.0: add scope: solo to wStack.yaml of /p/one" <<<"$old_file_status" && grep_all -x "note: personal-repos.txt is gone since 0.27.0: add scope: solo to wStack.yaml of /p/two" <<<"$old_file_status"'
 assert "status: a note for the away file and one for the quiet file" 'grep_all -x "note: the away file in ~/.wstack is gone since 0.27.0: delete it" <<<"$old_file_status" && grep_all -x "note: the quiet file in ~/.wstack is gone since 0.27.0: delete it" <<<"$old_file_status"'
-assert "status: the old flag files do not change the mode" 'grep_all -x "mode: day (window 22:00-08:00)" <<<"$old_file_status" && grep_all -x "enforce: off" <<<"$old_file_status"'
+assert "status: the old flag files do not change the mode" 'grep_all -x "work_mode: here (window 22:00-08:00)" <<<"$old_file_status" && grep_all -x "enforce: off" <<<"$old_file_status"'
 assert "status never deletes the old files" '[ -e "$HOME/.wstack/personal-repos.txt" ] && [ -e "$HOME/.wstack/away" ] && [ -e "$HOME/.wstack/quiet" ]'
 rm -f "$HOME/.wstack/personal-repos.txt" "$HOME/.wstack/away" "$HOME/.wstack/quiet"
-# A listed repository that already says audience: me needs no note. With none left, one note says to delete the file.
+# A listed repository that already says scope: solo (or the old audience: me) needs no note. With none left, one note says to delete the file.
 mkdir -p "$HOME/me-repo"; printf 'audience: me\n' >"$HOME/me-repo/wStack.yaml"
 printf '/p/one\n%s\n' "$HOME/me-repo" >"$HOME/.wstack/personal-repos.txt"
 mixed_status="$(run_mode status)"
-assert "status: no personal note for a listed repository with audience: me" 'grep_all -x "note: personal-repos.txt is gone since 0.27.0: add audience: me to wStack.yaml of /p/one" <<<"$mixed_status" && ! grep_all "of $HOME/me-repo" <<<"$mixed_status" && ! grep_all "personal-repos.txt file" <<<"$mixed_status"'
+assert "status: no personal note for a listed repository with audience: me" 'grep_all -x "note: personal-repos.txt is gone since 0.27.0: add scope: solo to wStack.yaml of /p/one" <<<"$mixed_status" && ! grep_all "of $HOME/me-repo" <<<"$mixed_status" && ! grep_all "personal-repos.txt file" <<<"$mixed_status"'
 printf '%s\n' "$HOME/me-repo" >"$HOME/.wstack/personal-repos.txt"
 done_status="$(run_mode status)"
 assert "status: one delete note when every listed repository has audience: me" '[ "$(grep -c "^note: " <<<"$done_status")" = 1 ] && grep_all -x "note: the personal-repos.txt file in ~/.wstack is gone since 0.27.0: delete it" <<<"$done_status"'
@@ -361,7 +361,7 @@ rc.append({"time": aged.strftime("%Y-%m-%dT%H:%M:%SZ"), "source": "queue", "cwd"
   "command": "git push aged hold", "category": "test", "undo": None, "undo_steps": None, "reach": None,
   "level": 2, "decision": "hold", "reason": "aged hold", "task_id": None})' "$queue_status_repo" >/dev/null || true
 assert "status queue: a hold from before the last night start is left out" '[ "$(CLOCK="1 23 0" run_mode status | sed -n 3p)" = "queue: 1" ] && [ "$(CLOCK="1 12 0" run_mode status | sed -n 3p)" = "queue: 2" ]'
-assert "status enforce: night with no task is off" '[ "$(CLOCK="1 23 0" run_mode status | grep "^enforce:")" = "enforce: off" ]'
+assert "status enforce: away with no task is off" '[ "$(CLOCK="1 23 0" run_mode status | grep "^enforce:")" = "enforce: off" ]'
 touch "$HOME/.wstack/guard-off"
 assert "status guard: off with the kill switch" 'grep_all -x "guard: off" <<<"$(run_mode status)"'
 rm -f "$HOME/.wstack/guard-off"

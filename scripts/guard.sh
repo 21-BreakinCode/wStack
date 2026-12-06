@@ -96,7 +96,7 @@ record_step() {  # <source> <command> <category> <reason> [<more risk-record.sh 
 # Night: a step that needs the user's own yes is recorded in the morning queue and denied.
 hold_for_consent() {  # <command> <category> <reason>
   local reason="$3"
-  record_step consent "$1" "$2" "night holds a step that needs the user's own yes" \
+  record_step consent "$1" "$2" "away holds a step that needs the user's own yes" \
     || reason="${reason//$queue_note/The record in the morning queue failed, so note this step yourself.}"
   emit_json deny "${reason%$'\n'}"
 }
@@ -107,13 +107,13 @@ if [ "$tool_name" = "AskUserQuestion" ]; then
   # Fail open: a night check that cannot run lets the ask through, but it logs why, so the band shows it.
   if ! mode_status="$({ cd "$cwd" && CLAUDE_CODE_SESSION_ID="${session_id:-${CLAUDE_CODE_SESSION_ID:-}}" \
       bash "$scripts_dir/wstack-mode.sh" status; } 2>&1)"; then
-    reason="guard.sh: night check failed in $cwd: $(printf '%s' "$mode_status" | tail -1)"
+    reason="guard.sh: away check failed in $cwd: $(printf '%s' "$mode_status" | tail -1)"
     wstack_log_error "$reason" || echo "$reason (cannot write ~/.wstack/errors.log)" >&2  # logging must not block the ask
     exit 0
   fi
   if grep -qx "enforce: on" <<<"$mode_status"; then
     task_id="$(sed -n 's/^task: //p' <<<"$mode_status")"
-    emit_json deny "wStack night is on for task $task_id: do not ask the user. Pick the option by \"night\" in skills/start-task/references/decisions.md, and append a row to night-decisions.md. To lift this for this repository, the user presses the mode in the band, or types: ! bash \"$scripts_dir/wstack-mode.sh\" day"
+    emit_json deny "wStack work_mode away is on for task $task_id: do not ask the user. Pick the option by \"away\" in skills/start-task/references/decisions.md, and append a row to away-decisions.md. To lift this for this repository, the user presses the work_mode in the band, or types: ! bash \"$scripts_dir/wstack-mode.sh\" here"
   fi
   exit 0
 fi
@@ -141,7 +141,7 @@ if [ "$tool_name" = "Write" ] || [ "$tool_name" = "Edit" ]; then
     */.wstack/stacks/*/confirmed/*|*/.wstack/stacks/*/stamp.json)  # the pre-push hook trusts stamp.json (RF6c (5))
       if night_on; then
         hold_for_consent "$tool_name $file_path" "an approval record change" \
-          "wStack night: an approval record change needs the user's own yes. $queue_note"
+          "wStack away: an approval record change needs the user's own yes. $queue_note"
       else
         emit ask "$records_reason"
       fi ;;
@@ -599,7 +599,7 @@ if [ "$agent_type" != wstack:risk-judge ]; then  # the exact type (ruling RF6c (
   fi
 fi
 if [ -n "$record_check" ]; then
-  if night_on; then emit deny "wStack night: only the wstack:risk-judge agent records a judgment"; exit 0; fi
+  if night_on; then emit deny "wStack away: only the wstack:risk-judge agent records a judgment"; exit 0; fi
   emit ask "wStack: only the wstack:risk-judge agent records a judgment"
   exit 0
 fi
@@ -612,18 +612,18 @@ if [[ "$command_text" != *'`'* && "$command_text" != *'$('* \
   && [ "$record_shape" = one ]; then
   exit 0
 fi
-# Night with audience team (spec "Guard rules"): a step that other people can see waits in the morning queue.
+# Night with scope team (spec "Guard rules"): a step that other people can see waits in the morning queue.
 # queue_folder names the folder whose night + team rule queued the step.
 queue_folder="$cwd"
 queue_step() {  # <category>: records the command with --source queue and denies it
-  local queue_reason="wStack night: $1 waits in the morning queue for $queue_folder (audience team)."
-  record_step queue "$command_text" "$1" "night queues a step that other people can see (audience team in $queue_folder)" \
-    || queue_reason="wStack night: $1 was not saved in the morning queue, so note this step yourself."
+  local queue_reason="wStack away: $1 waits in the morning queue for $queue_folder (scope team)."
+  record_step queue "$command_text" "$1" "away queues a step that other people can see (scope team in $queue_folder)" \
+    || queue_reason="wStack away: $1 was not saved in the morning queue, so note this step yourself."
   emit_json deny "$queue_reason"
 }
 # The mode and audience of a folder, read once per folder: settings_cache_init holds only the hook cwd.
 folder_settings=""
-read_folder() {  # <folder>: sets folder_mode (night|day) and folder_audience (me|team)
+read_folder() {  # <folder>: sets folder_mode (night|day, inside words for away|here) and folder_audience (solo|team)
   local entry rest
   while IFS= read -r entry; do
     [ "${entry%%$'\t'*}" = "$1" ] || continue
@@ -643,7 +643,7 @@ any_folder_is() {  # <night team|night> <folders, one per line>: succeeds when a
   done <<< "$2"
   return 1
 }
-# Review fix 2, the grant rule: audience me and allow_risk_move apply only to a plain command, one that provably runs in
+# Review fix 2, the grant rule: scope solo and allow_risk_move apply only to a plain command, one that provably runs in
 # the hook cwd's repository. A command that changes folder, names another repository or git folder, or runs text as
 # code gets no grant: by day it asks, and at night the queue or the judge decides.
 not_plain_command='(^|[^[:alnum:]_.-])(cd|pushd|popd|eval)([^[:alnum:]_.-]|$)|[[:space:]]-C([[:space:]]|$)|--git-dir|--work-tree|GIT_DIR|GIT_WORK_TREE|core\.worktree|[[:space:]](-[a-zA-Z]*R|--repo)|GH_REPO|https?://|git@|repos/[^/[:space:]]+/[^/[:space:]]+|(^|[^[:alnum:]_.-])(bash|sh|zsh)[[:space:]]+-[a-z]*c|[()`]'
@@ -686,7 +686,7 @@ if [ "$folders_overflow" = 1 ]; then  # fail closed, before the kill switch: den
 fi
 # Ruling RF6c (2): the judge's plain record call above only writes the local contract, so the queue never holds it.
 # The queue comes before the kill switch, so the switch never lets a visible step through. It applies when any target
-# folder of the command, the hook cwd included, is night with audience team.
+# folder of the command, the hook cwd included, is night with scope team.
 queued_category=""
 if any_folder_is "night team" "$all_folders"; then
   # The category of a step that other people can see, or nothing (spec "Guard rules", the queue). quiet_check.py reads
@@ -703,7 +703,7 @@ mode_script_call="^[[:space:]]*${command_prefix}${optional_quote}([^[:space:]]*/
 mode_call="wstack-mode\.sh${optional_quote}[[:space:]]+[^[:space:]]"
 free_mode_call="^[[:space:]]*((bash|sh)[[:space:]]+)?${optional_quote}([^[:space:]]*/)?wstack-mode\.sh${optional_quote}[[:space:]]+(status|init|report([[:space:]]+--since[[:space:]]+[0-9][0-9TZ:.+-]*)?([[:space:]]+--cwd[[:space:]]+[A-Za-z0-9_./~-]+)?)[[:space:]]*$"
 mode_word="${optional_quote}[[:space:]]+${optional_quote}"
-settings_call="wstack-mode\.sh${mode_word}(night|day|auto|set|allow)${optional_quote}([[:space:]]|$)"
+settings_call="wstack-mode\.sh${mode_word}(away|here|night|day|auto|set|allow)${optional_quote}([[:space:]]|$)"
 # The base names count as words only next to .wstack in the text (ruling RF3g): cd ~/.wstack && touch guard-off.
 mode_file_word='(^|[^[:alnum:]_.-])(guard-off|risk-contract\.json)([^[:alnum:]_.-]|$)'
 wstack_folder_move="${start}(rm|mv)[[:space:]].*\.wstack/?${optional_quote}([[:space:]]|$)"  # rm -rf ~/.wstack (RF3h)
@@ -820,7 +820,7 @@ allow_covers() {  # <segment> <classes, joined by commas> <folder>
 }
 # Every risky segment counts: the first reason names the step. Each one gets a rank: 0 runs, 1 the judge decides, 2 asks
 # (queued at night), 3 queued. The strictest segment wins for the command. Only a plain command gets the grants of the
-# hook cwd: audience me and allow_risk_move.
+# hook cwd: scope solo and allow_risk_move.
 first_reason="" undo=yes risky_rank=0 judge_mode=day run_mode="" run_by_audience=0 allow_note="" segment_index=0
 while IFS= read -r segment; do
   segment_bases="${segment_base_list[segment_index]}"
@@ -838,13 +838,13 @@ while IFS= read -r segment; do
     read_folder "$cwd"
     case "$folder_mode $folder_audience" in
       "night team") rank=3; queue_folder="$cwd" ;;
-      *" me")
+      *" solo")
         if [ -z "$step_class" ]; then rank=1; [ "$folder_mode" = day ] || judge_mode=night
         else rank=0; run_by_audience=1; run_mode="$folder_mode"; fi ;;
       *)
         if [ -n "$step_class" ] && allow_covers "$segment" "$step_class" "$cwd"; then
           rank=0
-          [ -n "$allow_note" ] || allow_note="wStack day: allow_risk_move ${step_class//,/ and } covers $reason. Undo: $(allow_risk_move_undo "${step_class%%,*}" "$cwd")"
+          [ -n "$allow_note" ] || allow_note="wStack here: allow_risk_move ${step_class//,/ and } covers $reason. Undo: $(allow_risk_move_undo "${step_class%%,*}" "$cwd")"
         else rank=2; fi ;;
     esac
   fi
@@ -853,7 +853,7 @@ done <<< "$separated"
 reason="$first_reason"
 
 # Acts on the rank of the risky segments. 3 queues. 2 queues at night and returns by day for the caller to ask. 1 runs
-# the judge. 0 records an audience me step. Sets risky_allow_line for an allowed step.
+# the judge. 0 records a scope solo step. Sets risky_allow_line for an allowed step.
 # A --source night entry lists a step in the report. The audience or the night rules allow the step already, so a failed
 # record never blocks it (ruling 3): errors.log names the failure.
 risky_allow_line=""
@@ -864,7 +864,7 @@ risky_outcome() {  # <night|day>: the mode of the hook cwd
     3) queue_step "$reason"; exit 0 ;;
     2) [ "$1" = day ] && return 0; queue_step "$reason"; exit 0 ;;
     1) [ "$1" = day ] || judge_mode=night
-       # The judge decides a risky step that no rule places, with audience me. A judgment is bound to the exact command
+       # The judge decides a risky step that no rule places, with scope solo. A judgment is bound to the exact command
        # text and folder. lookup prints the decision as its last line, after any stderr line that names a corrupt contract.
        lookup_output="$(bash "$scripts_dir/risk-record.sh" lookup --cwd "$cwd" --command "$command_text" 2>&1)" \
          && judgment="${lookup_output##*$'\n'}" || judgment=none  # handled: no judgment means deny or ask below (fail closed), and the reason is logged
@@ -873,19 +873,19 @@ risky_outcome() {  # <night|day>: the mode of the hook cwd
        fi
        case "$judgment" in  # a proceed goes on; hold and stop deny; no judgment denies at night and asks by day
          proceed) ;;
-         hold) emit_json deny "wStack $judge_mode: hold (level 2): $reason"; exit 0 ;;
-         stop) emit_json deny "wStack $judge_mode: stop (level 3): $reason"; exit 0 ;;
+         hold) emit_json deny "wStack $(work_mode_word "$judge_mode"): hold (level 2): $reason"; exit 0 ;;
+         stop) emit_json deny "wStack $(work_mode_word "$judge_mode"): stop (level 3): $reason"; exit 0 ;;
          *) if [ "$judge_mode" = night ]; then
-              emit_json deny "wStack night: no risk judgment for this step in folder $cwd. Run the wstack:risk-judge agent on it with that folder, then run it again."
+              emit_json deny "wStack away: no risk judgment for this step in folder $cwd. Run the wstack:risk-judge agent on it with that folder, then run it again."
             else
               emit ask "wStack guard: $reason. This step cannot be undone. Ask the user first."
             fi
             exit 0 ;;
        esac
-       risky_allow_line="wStack $judge_mode: a proceed judgment covers $reason" ;;
+       risky_allow_line="wStack $(work_mode_word "$judge_mode"): a proceed judgment covers $reason" ;;
     *) if [ "$run_by_audience" = 1 ]; then
-         record_step night "$command_text" "$reason" "audience me runs a risky step" --undo "$undo" --reach self || true  # handled: record_step logged the failure, and the step runs (ruling 3)
-         risky_allow_line="wStack $run_mode: audience me runs $reason"
+         record_step night "$command_text" "$reason" "scope solo runs a risky step" --undo "$undo" --reach self || true  # handled: record_step logged the failure, and the step runs (ruling 3)
+         risky_allow_line="wStack $(work_mode_word "$run_mode"): scope solo runs $reason"
        else
          risky_allow_line="$allow_note"
        fi ;;
@@ -900,7 +900,7 @@ if [ "$folder_mode" = night ]; then
     case "$category" in
       "") ;;
       "a tree approval"|"a substitution approval"|"a stack hook change") run_categories+="${run_categories:+, }$category" ;;
-      *) hold_lines+="wStack night: $category needs the user's own yes. $queue_note"$'\n'; hold_categories+="${hold_categories:+, }$category" ;;
+      *) hold_lines+="wStack away: $category needs the user's own yes. $queue_note"$'\n'; hold_categories+="${hold_categories:+, }$category" ;;
     esac
   done <<< "$consent_categories"
   if [ -n "$hold_categories" ]; then hold_for_consent "$command_text" "$hold_categories" "$hold_lines$mode_reasons$docker_reason"; exit 0; fi
@@ -908,8 +908,8 @@ if [ "$folder_mode" = night ]; then
   risky_outcome night
   [ -z "$risky_allow_line" ] || allow_lines+="$risky_allow_line"$'\n'
   if [ -n "$run_categories" ]; then
-    record_step night "$command_text" "$run_categories" "night runs a /stack approval and lists it in the report" || true  # handled: record_step logged the failure, and the step runs (ruling 3)
-    allow_lines+="wStack night: $run_categories runs and is listed in the report."$'\n'
+    record_step night "$command_text" "$run_categories" "away runs a /stack approval and lists it in the report" || true  # handled: record_step logged the failure, and the step runs (ruling 3)
+    allow_lines+="wStack away: $run_categories runs and is listed in the report."$'\n'
   fi
   [ -n "$allow_lines" ] || exit 0  # expected: no risky step found
   emit_json allow "${allow_lines%$'\n'}"
@@ -917,7 +917,7 @@ if [ "$folder_mode" = night ]; then
 fi
 
 # Day in the hook cwd: a step that a night team repository sees is queued first. Then the stack rules ask. Then each
-# risky segment follows its folder: audience me runs, and audience team asks unless allow_risk_move names it.
+# risky segment follows its folder: scope solo runs, and scope team asks unless allow_risk_move names it.
 if [ -n "$reason" ] && [ "$risky_rank" = 3 ]; then queue_step "$reason"; exit 0; fi
 stack_reasons+="$mode_reasons"
 if [ -n "$stack_reasons$subs_reasons" ]; then  # stack rules (1, 2, 5, 6, 7) show their own reasons, and any other risk

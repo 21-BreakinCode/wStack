@@ -44,6 +44,12 @@ assert "counts: correctness marked blocking:no exits 1" '[ "$status" = 1 ]'
 make_review $'### F1 style blocking:no\n- Where: a.sh:1' "$good_decisions" "$good_evidence"
 status=0; bash "$script" counts "$review" >/dev/null 2>&1 || status=$?
 assert "counts: unknown kind exits 1" '[ "$status" = 1 ]'
+make_review $'### F1 ui-rubric blocking:yes\n- Where: check-3.webp\n\n### F2 design blocking:no\n- Where: b.sh:2' "$good_decisions" "$good_evidence"
+bash "$script" counts "$review" >/dev/null
+assert "counts: ui-rubric blocks and design stays non-blocking" '[ "$(fm_get "$review" blocking_findings)" = 1 ] && [ "$(fm_get "$review" non_blocking_findings)" = 1 ]'
+make_review $'### F1 ui-rubric blocking:no\n- Where: check-3.webp' "$good_decisions" "$good_evidence"
+status=0; err="$(bash "$script" counts "$review" 2>&1 >/dev/null)" || status=$?
+assert "counts: ui-rubric marked blocking:no exits 1 and names F1" '[ "$status" = 1 ] && [[ "$err" == *F1*ui-rubric* ]]'
 status=0; bash "$script" counts "$work_dir/none.md" >/dev/null 2>&1 || status=$?
 assert "counts: missing file exits 2" '[ "$status" = 2 ]'
 # RK7a: a heading that starts with ### F<n> but is not in the exact form counts as blocking
@@ -164,6 +170,37 @@ make_spec $'Run the suite and open the page.'; bash "$script" lock "$task_dir" >
 fm_set "$review" result ""
 bash "$script" gate "$task_dir" >/dev/null
 assert "count: a plan in prose has no list items, so the count does not apply" '[ "$(fm_get "$review" result)" = pass ]'
+rm -f "$spec"
+
+# state.json: lock writes checks[], and the gate matches each check id to a pass and an evidence line
+state_script="$repo_root/scripts/task-state.py"
+evidence_dir="/tmp/wstack-evidence/$task_id"
+trap 'rm -rf "$work_dir" "$evidence_dir"' EXIT
+id_plan=$'1. `unit tests`: bash t.sh. Pass: exit 0. Evidence: `check-1.log`.\n2. `page check`: open it. Pass: no error. Evidence: `check-2.webp`.'
+tagged_evidence=$'- [check:c1] unit tests → check-1.log → pass\n- [check:c2] page check → check-2.webp → pass'
+make_review "$no_findings" "$good_decisions" "$tagged_evidence"; make_page; make_spec "$id_plan"
+python3 "$state_script" init "$task_dir"
+bash "$script" lock "$task_dir" >/dev/null
+assert "lock: with state.json it also writes checks[] from the plan" '[ "$(jq -r "[.checks[].id] | join(\",\")" "$task_dir/state.json")" = c1,c2 ]'
+gate_fails "a check with passes false is named by id" "check c1 has passes: false"
+mkdir -p "$evidence_dir"; : >"$evidence_dir/check-1.log"; : >"$evidence_dir/check-2.webp"
+python3 "$state_script" pass "$task_dir" c1; python3 "$state_script" pass "$task_dir" c2
+fm_set "$review" result ""
+bash "$script" gate "$task_dir" >/dev/null
+assert "gate: every check passes with a tagged evidence line" '[ "$(fm_get "$review" result)" = pass ]'
+make_review "$no_findings" "$good_decisions" $'- [check:c1] unit tests → check-1.log → pass\n- page check [check:c2] → check-2.webp → pass'
+gate_fails "a tag after the check name does not count, and the gate names the id" "check c2 has no evidence line"
+make_review "$no_findings" "$good_decisions" "$good_evidence"
+gate_fails "untagged evidence lines name each id" "check c1 has no evidence line"
+make_review "$no_findings" "$good_decisions" "$tagged_evidence"
+jq '.checks[0].passes = "yes"' "$task_dir/state.json" >"$work_dir/bad.json"; mv "$work_dir/bad.json" "$task_dir/state.json"
+gate_fails "a hand-edited state.json fails the schema check" "state.json does not match the schema"
+rm -f "$task_dir/state.json"
+make_review "$no_findings" "$good_decisions" "$good_evidence"
+bash "$script" lock "$task_dir" >/dev/null
+fm_set "$review" result ""
+bash "$script" gate "$task_dir" >/dev/null
+assert "old task: with no state.json, lock and gate run as before on untagged lines" '[ "$(fm_get "$review" result)" = pass ] && [ ! -f "$task_dir/state.json" ]'
 rm -f "$spec"
 
 # usage

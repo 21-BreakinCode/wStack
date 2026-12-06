@@ -11,8 +11,8 @@ make_subs_fixture
 mode_files_reason="wStack: mode files change only through wstack-mode.sh and risk-record.sh"
 settings_call_reason="wStack: only the user changes the mode or the settings of a repository"
 mode_call_reason="wStack: the guard cannot read this wstack-mode.sh call, so only the user runs it. To read the mode, run wstack-mode.sh status or report alone, as one command"
-settings_calls=('bash /p/scripts/wstack-mode.sh night' 'wstack-mode.sh "day"' 'bash -c "wstack-mode.sh auto"' \
-  'bash /p/scripts/wstack-mode.sh set audience me' 'wstack-mode.sh set night 21:00-07:00' \
+settings_calls=('bash /p/scripts/wstack-mode.sh away' 'wstack-mode.sh "here"' 'bash /p/scripts/wstack-mode.sh night' 'wstack-mode.sh "day"' 'bash -c "wstack-mode.sh auto"' \
+  'bash /p/scripts/wstack-mode.sh set scope solo' 'wstack-mode.sh set away_window 21:00-07:00' 'bash /p/scripts/wstack-mode.sh set scope solo' 'bash scripts/wstack-mode.sh away on' \
   'bash /p/scripts/wstack-mode.sh allow add push-main "git revert HEAD" "git keeps it"' 'wstack-mode.sh allow remove deploy' \
   "bash -c 'bash scripts/wstack-mode.sh night' wstack-mode.sh status")
 for cmd in "${settings_calls[@]}"; do
@@ -27,9 +27,9 @@ for cmd in 'wstack-mode.sh status' 'bash /p/scripts/wstack-mode.sh init' \
 done
 # The old flag files are gone since 0.27.0: nothing reads them, so the guard no longer protects them.
 for cmd in 'touch ~/.wstack/away' 'rm -f "$HOME/.wstack/quiet"' 'rm ~/.wstack/personal-repos.txt'; do check pass "$cmd"; done
-# Ruling RF3f: a call that the guard cannot read asks. The old mode words are such calls now.
+# Ruling RF3f: a call that the guard cannot read asks. The mode words gone since 0.27.0 are such calls.
 mode_call_forms=('for m in night day; do bash scripts/wstack-mode.sh $m; done' 'bash scripts/wstack-mode.sh "$(printf night)"' \
-  "bash scripts/wstack-mode.sh ni''ght" 'bash scripts/wstack-mode.sh away on' 'bash scripts/wstack-mode.sh quiet off' 'bash /p/scripts/wstack-mode.sh personal add /w/example-service')
+  "bash scripts/wstack-mode.sh ni''ght" 'bash scripts/wstack-mode.sh quiet off' 'bash /p/scripts/wstack-mode.sh personal add /w/example-service')
 for cmd in "${mode_call_forms[@]}"; do run_guard Bash "$cmd"; assert "rule 7: $cmd: asks (RF3f)" '[ "$decision" = ask ] && [ "$reason" = "$mode_call_reason" ]'; done
 # Ruling RF3g: the text names .wstack and a mode file name as a word.
 for cmd in 'echo "[]" > ~/.wstack/risk-contract.json' 'touch ~/.wstack/guard-off' 'cd ~/.wstack && touch guard-off' \
@@ -46,16 +46,16 @@ assert "rule 7: Write of the settings file: ask" '[ "$decision" = ask ] && [ "$r
 assert "rule 7: Write elsewhere in ~/.wstack: pass" '[ "$(decide_in "$feature_repo" Write "" "$HOME/.wstack/notes.md")" = pass ]'
 assert "rule 7: Write of an old flag file: pass" '[ "$(decide_in "$feature_repo" Write "" "$HOME/.wstack/away")" = pass ]'
 # Ruling RF3h: rule 7 comes before the kill switch. At night it denies, and the queue still holds a visible step.
-set_mode night team
+set_mode away team
 touch "$HOME/.wstack/guard-off"
-run_guard Bash 'bash scripts/wstack-mode.sh day'; assert "kill switch at night: wstack-mode.sh day: deny (RF3h)" '[ "$decision" = deny ] && [ "$reason" = "$settings_call_reason" ]'
+run_guard Bash 'bash scripts/wstack-mode.sh here'; assert "kill switch at night: wstack-mode.sh here: deny (RF3h)" '[ "$decision" = deny ] && [ "$reason" = "$settings_call_reason" ]'
 for cmd in 'rm -f ~/.wstack/guard-off' 'rm -rf ~/.wstack'; do run_guard Bash "$cmd"; assert "kill switch at night: $cmd: deny (RF3h)" '[ "$decision" = deny ] && [ "$reason" = "$mode_files_reason" ]'; done
 run_guard Write "" "$HOME/.wstack/guard-off"; assert "kill switch at night: a Write of the kill switch: deny (RF3h)" '[ "$decision" = deny ] && [ "$reason" = "$mode_files_reason" ]'
-run_guard Bash 'gh pr comment 1 --body done'; assert "kill switch at night, audience team: gh pr comment stays queued (RF3h)" '[ "$decision" = deny ]'
+run_guard Bash 'gh pr comment 1 --body done'; assert "kill switch at night, scope team: gh pr comment stays queued (RF3h)" '[ "$decision" = deny ]'
 rm "$HOME/.wstack/guard-off"
 clear_mode
 # The judge records its judgment with a plain risk-record.sh call. The step text quoted in it is not judged.
-judge_call="bash /p/scripts/risk-record.sh --source judge --cwd /w --command \"gh pr merge 1 && git push origin main\" --category \"a pull request merge\" --undo yes --reach self --undo-steps \"gh pr reopen 1\" --reason \"audience me\""
+judge_call="bash /p/scripts/risk-record.sh --source judge --cwd /w --command \"gh pr merge 1 && git push origin main\" --category \"a pull request merge\" --undo yes --reach self --undo-steps \"gh pr reopen 1\" --reason \"scope solo\""
 AGENT_TYPE=wstack:risk-judge check pass "$judge_call"  # ruling RF3i
 check ask  'bash /p/scripts/risk-record.sh --source judge --cwd /w --command x; gh pr merge 1'
 check ask  'bash /p/scripts/risk-record.sh --source judge --cwd /w --command "$(gh pr merge 1)"'
@@ -117,26 +117,26 @@ rm -f "$HOME/.wstack/errors.log"
 cp "$work_dir/index-kept" "$HOME/.wstack/stacks/index.json"
 
 # Night (spec "Guard rules", rulings RF3a-RF3d): the guard never asks. It allows or denies.
-# With audience me, a risky step that no rule places goes to the judge: a git push --mirror is one.
+# With scope solo, a risky step that no rule places goes to the judge: a git push --mirror is one.
 night_decisions=""
-set_mode night me
+set_mode away solo
 unplaced="git push --mirror origin"
 push_reason="a git push to the default branch, a force push, or a remote delete"
-no_judgment="wStack night: no risk judgment for this step in folder $feature_repo. Run the wstack:risk-judge agent on it with that folder, then run it again."
+no_judgment="wStack away: no risk judgment for this step in folder $feature_repo. Run the wstack:risk-judge agent on it with that folder, then run it again."
 at_night Bash "$unplaced"; assert "night: no judgment: deny with the run-the-judge text" '[ "$decision" = deny ] && [ "$reason" = "$no_judgment" ]'
-judge_call="bash \"$repo_root/scripts/risk-record.sh\" --source judge --cwd \"$feature_repo\" --command \"$unplaced\" --category \"a mirror push\" --undo yes --reach self --undo-steps \"git push origin --mirror\" --reason \"audience me\""
+judge_call="bash \"$repo_root/scripts/risk-record.sh\" --source judge --cwd \"$feature_repo\" --command \"$unplaced\" --category \"a mirror push\" --undo yes --reach self --undo-steps \"git push origin --mirror\" --reason \"scope solo\""
 AGENT_TYPE=wstack:risk-judge at_night Bash "$judge_call"; assert "night: the judge's record call passes" '[ "$decision" = pass ]'
 bash -c "$judge_call" >/dev/null
-at_night Bash "$unplaced"; assert "night: a fresh proceed judgment: allow" '[ "$decision" = allow ] && [ "$reason" = "wStack night: a proceed judgment covers $push_reason" ]'
+at_night Bash "$unplaced"; assert "night: a fresh proceed judgment: allow" '[ "$decision" = allow ] && [ "$reason" = "wStack away: a proceed judgment covers $push_reason" ]'
 multi_line_step=$'git commit -m "docs: x\n\nbody" && git push --all origin'
-multi_line_call="bash \"$repo_root/scripts/risk-record.sh\" --source judge --cwd \"$feature_repo\" --command '$multi_line_step' --category \"a push\" --undo yes --reach self --undo-steps \"git revert HEAD\" --reason \"audience me\""
+multi_line_call="bash \"$repo_root/scripts/risk-record.sh\" --source judge --cwd \"$feature_repo\" --command '$multi_line_step' --category \"a push\" --undo yes --reach self --undo-steps \"git revert HEAD\" --reason \"scope solo\""
 AGENT_TYPE=wstack:risk-judge at_night Bash "$multi_line_call"; assert "night: the judge's record call for a step with a quoted new line passes" '[ "$decision" = pass ]'
 bash -c "$multi_line_call" >/dev/null
 at_night Bash "$multi_line_step"; assert "night: the recorded step with a new line: allow" '[ "$decision" = allow ]'
 AGENT_TYPE=wstack:risk-judge at_night Bash "$multi_line_call > \"$HOME/.wstack/notes.md\""
 assert "night: the judge's record call with a redirect is not a plain record call: deny" '[ "$decision" = deny ]'
-# With audience team, the judge's call joined to another command is queued.
-set_mode night team
+# With scope team, the judge's call joined to another command is queued.
+set_mode away team
 AGENT_TYPE=wstack:risk-judge at_night Bash "$judge_call"$'\ngh pr merge 3'
 assert "night: the judge's record call and a second command on a new line: deny" '[ "$decision" = deny ]'
 for joiner in ';' '&&' '|' '&'; do
@@ -147,13 +147,13 @@ AGENT_TYPE=wstack:risk-judge at_night Bash "$judge_call --task ''"
 assert "night: the judge's record call with an empty --task value passes" '[ "$decision" = pass ]'
 held_before="$(jq length "$risk_contract")"
 AGENT_TYPE=wstack:risk-judge at_night Bash "bash \"$repo_root/scripts/risk-record.sh\" --source judge --cwd \"$feature_repo\" --command \"cf r2 buckets delete b\" --category \"an R2 bucket delete\" --undo no --reach local --undo-steps \"git push origin abc:main\" --reason \"names git push\""
-assert "RF6c (2): night, audience team: the judge's plain record call that names git push passes and queues nothing" \
+assert "RF6c (2): night, scope team: the judge's plain record call that names git push passes and queues nothing" \
   '[ "$decision" = pass ] && [ "$(jq length "$risk_contract")" = "$held_before" ]'
-set_mode night me
+set_mode away solo
 record_judgment no self 'git push --mirror backup'
-at_night Bash 'git push --mirror backup'; assert "night: a stop judgment: deny with its level and category" '[ "$decision" = deny ] && [ "$reason" = "wStack night: stop (level 3): $push_reason" ]'
+at_night Bash 'git push --mirror backup'; assert "night: a stop judgment: deny with its level and category" '[ "$decision" = deny ] && [ "$reason" = "wStack away: stop (level 3): $push_reason" ]'
 record_judgment yes others 'git push --all backup'
-at_night Bash 'git push --all backup'; assert "night, audience me: a level 2 judgment: allow" '[ "$decision" = allow ]'
+at_night Bash 'git push --all backup'; assert "night, scope solo: a level 2 judgment: allow" '[ "$decision" = allow ]'
 for stamp_step in "Write|$HOME/.wstack/stacks/s1/stamp.json" "Bash|echo '{}' > $HOME/.wstack/stacks/s1/stamp.json"; do
   if [ "${stamp_step%%|*}" = Write ]; then at_night Write "" "${stamp_step#*|}"; else at_night Bash "${stamp_step#*|}"; fi
   assert "RF6c (5): night: a ${stamp_step%%|*} of a stack stamp.json is denied" '[ "$decision" = deny ]'
@@ -189,14 +189,14 @@ assert "night: the consent entry keeps the command" '[ "$(jq -r ".[-1].command" 
 # The /stack approvals run at night, and each gets one night entry for the report.
 while IFS='|' read -r cmd category; do
   before="$(night_entries)"; at_night Bash "$cmd"
-  assert "night: $category: allow and one night entry" '[ "$decision" = allow ] && [ "$reason" = "wStack night: $category runs and is listed in the report." ] && [ "$(night_entries)" = "$((before + 1))" ]'
+  assert "night: $category: allow and one night entry" '[ "$decision" = allow ] && [ "$reason" = "wStack away: $category runs and is listed in the report." ] && [ "$(night_entries)" = "$((before + 1))" ]'
 done <<EOF
 $tree_call|a tree approval
 $subs_call|a substitution approval
 bash scripts/stack-hooks.sh install $hooks_stack|a stack hook change
 EOF
 PATH="$work_dir/failing-python:$PATH" at_night Write "" "$HOME/.wstack/stacks/x/confirmed/tree-2"
-assert "night: a failed consent record still denies" '[ "$decision" = deny ] && [ "$reason" = "wStack night: an approval record change needs the user'"'"'s own yes. The record in the morning queue failed, so note this step yourself." ]'
+assert "night: a failed consent record still denies" '[ "$decision" = deny ] && [ "$reason" = "wStack away: an approval record change needs the user'"'"'s own yes. The record in the morning queue failed, so note this step yourself." ]'
 mkdir -p "$(dirname "$up_plan")"; echo '{"status": "up"}' > "$up_plan"
 before="$(consent_entries)"; at_night Bash 'docker logs abc'
 assert "night: rule 6 denies with its reason, and no consent entry" '[ "$decision" = deny ] && [ "$reason" = "wStack: a stack is up; use scripts/stack-logs.sh for redacted logs" ] && [ "$(consent_entries)" = "$before" ]'
@@ -212,7 +212,7 @@ at_night Write "" "$HOME/.wstack/risk-contract.json"; assert "night: rule 7: Wri
 at_night Edit "" "$feature_repo/wStack.yaml"; assert "night: rule 7: Edit of the settings file: deny" '[ "$decision" = deny ] && [ "$reason" = "$mode_files_reason" ]'
 at_night Bash 'bash /p/scripts/wstack-mode.sh status'; assert "night: rule 7: status passes" '[ "$decision" = pass ]'
 at_night Bash 'bash /p/scripts/risk-record.sh --source judge --cwd /w --command x --category x --undo yes --reach self --undo-steps x --reason x'
-assert "night: a judgment from another agent: deny" '[ "$decision" = deny ] && [ "$reason" = "wStack night: only the wstack:risk-judge agent records a judgment" ]'
+assert "night: a judgment from another agent: deny" '[ "$decision" = deny ] && [ "$reason" = "wStack away: only the wstack:risk-judge agent records a judgment" ]'
 # Ruling RF3h: the kill switch comes after rule 7 and before the night rules.
 touch "$HOME/.wstack/guard-off"
 for cmd in "$unplaced" 'git push --mirror elsewhere' "$tree_call"; do
@@ -220,8 +220,8 @@ for cmd in "$unplaced" 'git push --mirror elsewhere' "$tree_call"; do
 done
 at_night Bash 'bash scripts/wstack-mode.sh day'; assert "night with the kill switch: wstack-mode.sh day: deny (RF3h)" '[ "$decision" = deny ] && [ "$reason" = "$settings_call_reason" ]'
 at_night Bash 'rm -f ~/.wstack/guard-off'; assert "night with the kill switch: rm -f ~/.wstack/guard-off: deny (RF3h)" '[ "$decision" = deny ] && [ "$reason" = "$mode_files_reason" ]'
-set_mode night team
-at_night Bash 'gh pr comment 1 --body done'; assert "night, audience team, with the kill switch: gh pr comment stays queued (RF3h)" '[ "$decision" = deny ]'
+set_mode away team
+at_night Bash 'gh pr comment 1 --body done'; assert "night, scope team, with the kill switch: gh pr comment stays queued (RF3h)" '[ "$decision" = deny ]'
 rm "$HOME/.wstack/guard-off"
 no_jq_night="$(cd "$feature_repo" && echo '{}' | PATH=/nonexistent "$BASH" "$guard" 2>/dev/null)"  # expected: the missing tools print command-not-found lines
 assert "night: missing jq denies" '[[ "$no_jq_night" == *"\"permissionDecision\":\"deny\""* && "$no_jq_night" == *"install jq"* ]]'

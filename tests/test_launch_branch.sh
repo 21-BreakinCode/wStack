@@ -42,6 +42,7 @@ assert "ticket key names the branch" '[ "$(git -C "$worktree" branch --show-curr
 assert "task_branch is recorded" '[ "$(fm_get "$task_dir/spec.md" task_branch)" = dev.person/CR-2887/doc-sync ]'
 assert "no commit outside origin/staging" '[ -z "$(git -C "$worktree" log --oneline origin/staging..HEAD)" ]'
 assert "starts at the fresh fetch" '[ "$(git -C "$worktree" log -1 --format=%s)" = "newer staging" ]'
+assert "base_commit in state.json is the sha of origin/staging" '[ "$(jq -r .handoff.base_commit "$task_dir/state.json")" = "$(git -C "$repo" rev-parse origin/staging)" ]'
 
 task_dir="$(new_task plain-fix "Fix the UTF-8 header in the page title")"
 launch "$task_dir"
