@@ -94,6 +94,12 @@ Enter the task worktree first. Read `work_type` and `workspace_cwd` from `$task_
 
 Change `status` only with `bash "$scripts/frontmatter-set.sh" "$task_dir/spec.md" status <value>`.
 
+Shell lines run in zsh:
+
+- For a separator line, use `printf '%s\n' ---`, not `echo =====`.
+- Write `"${c}:path"`, not `"$c:path"`, because zsh reads `:p` as a modifier.
+- Quote a word list or use an array: zsh does not split an unquoted `$var`.
+
 ## Waiting for a subagent
 
 This rule applies to every stage. After you dispatch a subagent or start a background command, never end a turn to wait for it while it is not running. If a notice gives a result and says that the agent still waits on its own background work, find out whether the agent still runs. If it does not run, that notice is its result. Go on.

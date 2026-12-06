@@ -154,6 +154,46 @@ check pass 'gh pr close 1'
 assert "git push origin HEAD on main: ask" '[ "$(decide_in "$main_repo" Bash "git push origin HEAD")" = "ask" ]'
 assert "git push origin @ on main: ask" '[ "$(decide_in "$main_repo" Bash "git push origin @")" = "ask" ]'
 
+# Retro P6: the name rules read command words only. Text that no shell runs passes; a real call still asks.
+p6() {  # <expected> <label> <command>
+  p6_expected="$1"; p6_actual="$(decide "$3")"
+  assert "P6: $2: $1" '[ "$p6_actual" = "$p6_expected" ]'
+}
+p6 pass "a heredoc that names wStack.yaml" $'cat > notes.md <<\'EOF\'\nset scope in wStack.yaml\nEOF'
+p6 ask  "a real write to wStack.yaml through >" "printf 'scope: solo\n' > wStack.yaml"
+p6 ask  "a real write to wStack.yaml through sed -i" "sed -i '' 's/a/b/' wStack.yaml"
+p6 ask  "a sed script that writes wStack.yaml" "sed 's/x/y/w wStack.yaml' f"
+p6 pass "a sed argument that names evidence-delete.sh" "sed -i '' 's/evidence-delete.sh x/gone/' docs/notes.md"
+p6 ask  "a real call to evidence-delete.sh" 'bash scripts/evidence-delete.sh x'
+p6 ask  "a sed script that runs evidence-delete.sh" "sed -n '1e bash scripts/evidence-delete.sh x' f"
+p6 pass "a commit message that names gh pr merge" "git commit -m 'docs: run gh pr merge 5 after review'"
+p6 pass "a heredoc commit message that names gh pr merge" $'git commit -m "$(cat <<\'EOF\'\ndocs: gh pr merge 5 and wstack-mode.sh away\nEOF\n)"'
+p6 ask  "a real call to gh pr merge" 'gh pr merge 5'
+p6 ask  "gh pr merge after a commit" "git commit -m 'x' && gh pr merge 5"
+p6 ask  "a commit message that runs gh pr merge" 'git commit -m "$(gh pr merge 5)"'
+p6 pass "a commit message that names wstack-mode.sh" "git commit -m 'note: wstack-mode.sh here turns away off'"
+p6 pass "printf text that names wstack-mode.sh" "printf '%s\n' 'run wstack-mode.sh here'"
+p6 ask  "a real call to wstack-mode.sh" 'bash scripts/wstack-mode.sh here'
+p6 ask  "bash -c runs evidence-delete.sh" 'bash -c "bash scripts/evidence-delete.sh x"'
+p6 ask  "\$( ) runs evidence-delete.sh" 'echo "$(bash scripts/evidence-delete.sh x)"'
+p6 ask  "backticks run gh pr merge" 'echo `gh pr merge 5`'
+p6 ask  "eval runs gh pr merge" 'eval "printf x; gh pr merge 5"'
+p6 ask  "xargs runs gh pr merge" 'echo 5 | xargs gh pr merge'
+p6 ask  "printf text piped into bash" "printf 'gh pr merge 5' | bash"
+p6 ask  "printf text piped into sh names wstack-mode.sh" "printf 'wstack-mode.sh here' | sh"
+p6 ask  "printf text read by bash through <( )" "bash <(printf 'gh pr merge 5')"
+p6 ask  "a heredoc fed to bash" $'bash <<\'EOF\'\nbash scripts/evidence-delete.sh x\nEOF'
+p6 ask  "a heredoc fed to sh" $'sh <<\'EOF\'\ngh pr merge 5\nEOF'
+# A heredoc that writes a script, then runs it in the same command, keeps its body judged (review F1).
+p6 ask  "a heredoc script run with bash" $'cat <<\'EOF\' > run.sh\ngh pr merge 5\nEOF\nbash run.sh'
+p6 ask  "a heredoc script run with chmod and ./" $'cat > run.sh <<\'EOF\'\ngh pr merge 5\nEOF\nchmod +x run.sh && ./run.sh'
+p6 ask  "a heredoc script run with ." $'cat <<\'EOF\' > run.sh\nbash scripts/evidence-delete.sh x\nEOF\n. run.sh'
+p6 ask  "a heredoc script run with source" $'tee run.sh <<\'EOF\'\nwstack-mode.sh here\nEOF\nsource run.sh'
+p6 ask  "a heredoc script run by its path" $'cat <<\'EOF\' > /tmp/run.sh\ngh pr merge 5\nEOF\n/tmp/run.sh'
+p6 ask  "a heredoc script run with python3" $'cat <<\'EOF\' > w.py\nopen("wStack.yaml", "w").write("x")\nEOF\npython3 w.py'
+p6 pass "a heredoc to a notes file next to mkdir and ls" $'mkdir -p notes && cat > notes/a.md <<\'EOF\'\nset scope in wStack.yaml\nEOF\nls notes'
+p6 pass "a git commit -F heredoc after git add" $'git add a.md && git commit -F - <<\'EOF\'\ndocs: gh pr merge 5 after review\nEOF'
+
 # A3-7 full path, A3-16 checkout judged per segment
 check ask  '/usr/bin/git push origin main'
 check ask  '/usr/local/bin/gh pr merge 1'

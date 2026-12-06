@@ -3,7 +3,8 @@
 people can see, or nothing. Prints "unreadable" when it cannot read the command. Arguments: the deploy list of guard.sh.
 With --exemption-segments it prints the copy that the read-only check of guard.sh reads, one segment per line.
 With --single-command it prints "one" when the command is one command with no redirection.
-With --record-check it prints "held" when the command can record a judgment (ruling RF3j)."""
+With --record-check it prints "held" when the command can record a judgment (ruling RF3j).
+With --command-words it prints the text that the name rules of guard.sh read (retro P6)."""
 from __future__ import annotations
 
 import re
@@ -50,6 +51,12 @@ READ_ONLY_ACTIONS = {"risk-record.sh": {"lookup"}, "risk_contract.py": {"lookup"
 FREE_SOURCES = {"consent", "queue"}  # a record with these sources opens no step
 FAN_OUT = {"xargs", "parallel"}  # they add words that the guard cannot see
 EXPANSION = re.compile(r"[$`*?\[{]")  # a word that the shell can expand into more words, as $x into --source judge
+PRINTERS = {"echo", "printf"}
+# Commands that run no file: next to them a dropped heredoc body cannot become a script that runs (retro P6, F1).
+RUNS_NO_FILE = {"cat", "tee", "echo", "printf", "grep", "wc", "head", "tail", "ls", "mkdir", "cd", "pwd", "true", "$"}
+GIT_DATA_SUBCOMMANDS = {"commit", "add", "status", "diff", "log", "show", "tag"}
+SED_FILE_OR_RUN = re.compile(r"(^|[^A-Za-z_.-])[ewWrR](\s|$|;|})")  # sed e runs a command; w, W, r, R name a file
+SED_SUBSTITUTE = re.compile(r"s(.)(?:\\.|(?!\1).)*\1(?:\\.|(?!\1).)*\1([A-Za-z0-9]*)", re.DOTALL)
 
 
 def _double_quoted(text: str, i: int) -> tuple[str, int]:
@@ -118,7 +125,7 @@ class _Scan:
         self.text, self.runs_code = text, runs_code
         self.out, self.pending, self.parens = [], [], []  # parens: True for a substitution whose output a shell runs
         self.command_start = self.line_start = 0
-        self.in_backticks = False
+        self.in_backticks = self.saw_backticks = self.dropped_heredoc = False
 
     def open_substitution(self, words: list | None) -> None:
         """words: the words before the substitution in its command, or None for a subshell, whose output no shell runs."""
@@ -160,6 +167,7 @@ class _Scan:
         data = plain and all(pending[3] for pending in self.pending)
         self.plain("\n")
         i = _skip_heredoc_bodies(self.text, i + 1, self.pending) if data else i + 1
+        self.dropped_heredoc = self.dropped_heredoc or data
         self.pending = []
         return i
 
@@ -197,6 +205,7 @@ class _Scan:
                 elif self.parens:
                     self.parens.pop()
                 self.in_backticks = not self.in_backticks
+                self.saw_backticks = True
                 self.plain(";")
                 i += 1
             elif c == "#" and self.starts_word(i):
@@ -439,8 +448,127 @@ def nested_category(text: str, deploys: list, depth: int, runs_code: bool) -> st
         return None
 
 
+def _is_redirect(word: str) -> bool:
+    return word in REDIRECTS or (bool(word) and set(word) <= set("<>&|") and bool(set(word) & set("<>")))
+
+
+def _sed_runs_or_writes(script: str) -> bool:
+    """True when a sed script can run a command (e) or name a file (w, W, r, R), also as an s flag."""
+    flags = "".join(match.group(2) for match in SED_SUBSTITUTE.finditer(script))
+    return SED_FILE_OR_RUN.search(script) is not None or "e" in flags or "w" in flags
+
+
+def _sed_script_indexes(words: list, head: int, protected: set) -> list:
+    """The indexes of the script words of a sed command: each -e value, else the first word that is no option."""
+    scripts, positional, expect, script_option = [], [], None, False
+    for index in range(head + 1, len(words)):
+        word = words[index]
+        if index in protected:
+            continue
+        if expect:
+            if expect == "script":
+                scripts.append(index)
+            expect = None
+        elif word == "-i" and words[index + 1:index + 2] == [""]:  # BSD sed -i '' names no backup file
+            expect = "value"
+        elif word in ("--line-length", "-l"):
+            expect = "value"
+        elif word in ("--expression", "--file") or re.fullmatch(r"-[a-zA-Z]*[ef]", word):
+            expect = "value" if word == "--file" or word.endswith("f") else "script"
+            script_option = True
+        elif word.startswith(("--expression=", "--file=")):
+            script_option = True
+        elif not word.startswith("-") or word == "-":
+            positional.append(index)
+    return scripts if script_option else positional[:1]
+
+
+def _commit_message_indexes(words: list, head: int) -> set:
+    """The indexes of the message words of git commit: -m <text>, -m<text>, -am <text>, --message[=]<text>."""
+    rest = words[head + 1:]
+    start = next((head + 2 + index for index, word in subcommands(rest) if word == "commit"), None)
+    if start is None:
+        return set()
+    found, expect = set(), False
+    for index in range(start, len(words)):
+        word = words[index]
+        if expect:
+            found.add(index)
+            expect = False
+        elif word == "--message" or re.fullmatch(r"-[a-zA-Z]*m", word):
+            expect = True
+        elif word.startswith("--message=") or re.fullmatch(r"-m.+", word, re.DOTALL):
+            found.add(index)
+    return found
+
+
+def _data_indexes(words: list, head: int, printed_text_runs: bool) -> set:
+    """The words of one command that no shell runs as a command: a commit message, and the arguments of echo, printf,
+    and a sed script that runs nothing and names no file. A redirection and its file always stay."""
+    name = _basename(words[head])
+    protected = set()
+    for index, word in enumerate(words):
+        if _is_redirect(word):
+            protected |= {index, index + 1}
+    if name == "git":
+        return _commit_message_indexes(words, head) - protected
+    if printed_text_runs:  # the printed text can reach a shell, as in printf x | bash or bash <(printf x)
+        return set()
+    if name in PRINTERS:
+        return set(range(head + 1, len(words))) - protected
+    if name == "sed":
+        return {index for index in _sed_script_indexes(words, head, protected) if not _sed_runs_or_writes(words[index])}
+    return set()
+
+
+def _runs_no_file(words: list) -> bool:
+    """True when the command cannot run a file: a command of RUNS_NO_FILE, or git with a data subcommand and no -c."""
+    head = next((word for word in words if not ASSIGNMENT.match(word)), None)
+    if head is None:
+        return True
+    rest = words[words.index(head) + 1:]
+    if _basename(head) == "git":
+        first = next((word for _, word in subcommands(rest)), None)
+        return first in GIT_DATA_SUBCOMMANDS and not any(word == "-c" or word.startswith("--config-env") for word in rest)
+    return _basename(head) in RUNS_NO_FILE
+
+
+def command_words(text: str, runs_code: bool = True, depth: int = 0) -> tuple:
+    """The text that the name rules of guard.sh read (retro P6): one line of words per command, without comments, data
+    heredoc bodies, commit messages, and the text of echo, printf, and sed. A $( ) inside a dropped word adds its own
+    lines. Returns (lines, dropped). Raises ValueError on text it cannot read, on a backtick substitution, and on a
+    dropped heredoc body next to a command that can run a file, so the whole text is judged."""
+    scan = _Scan(text, runs_code)
+    cleaned = scan.run()
+    if scan.saw_backticks or depth > MAX_DEPTH:
+        raise ValueError("a backtick substitution or a deep nest")
+    if scan.dropped_heredoc and not all(_runs_no_file(words) for words in commands(cleaned)):
+        raise ValueError("a heredoc body next to a command that can run a file, as in cat <<EOF > x.sh; bash x.sh")
+    tokens = [token for token in _tokens(cleaned) if token]
+    operators = [token for token in tokens if set(token) <= SEPARATOR_CHARS]
+    printed_text_runs = (any("(" in token or ("|" in token and token != "||") for token in operators)
+                         or any(_basename(token) in RUNNERS | FAN_OUT for token in tokens))
+    lines, dropped = [], cleaned != text
+    for words in commands(cleaned):
+        head = next((index for index, word in enumerate(words) if not ASSIGNMENT.match(word)), None)
+        data = set() if head is None else _data_indexes(words, head, printed_text_runs)
+        lines.append(" ".join(word for index, word in enumerate(words) if index not in data))
+        for index in sorted(data):
+            dropped = True
+            if "$(" in words[index] or "`" in words[index]:  # the shell runs these commands inside the text
+                lines.extend(command_words(words[index], False, depth + 1)[0])
+    return lines, dropped
+
+
 def main(argv: list) -> int:
     text = sys.stdin.buffer.read().decode("utf-8", "surrogateescape")
+    if argv[:1] == ["--command-words"]:
+        try:
+            lines, dropped = command_words(text)
+        except ValueError:  # expected: text that it cannot read stays whole, so the name rules read all of it
+            lines, dropped = [], False
+        sys.stdout.buffer.write(("\n".join(lines) if dropped else text).encode("utf-8", "surrogateescape"))
+        return 0
     if argv[:1] == ["--exemption-segments"]:
         sys.stdout.buffer.write(exemption_segments(text).encode("utf-8", "surrogateescape"))
         return 0

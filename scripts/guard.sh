@@ -343,7 +343,8 @@ judge_segment() {
   for bare in "${default_branches[@]}"; do
     [[ "$segment" =~ ^[[:space:]]*${command_prefix}${optional_quote}([^[:space:]]*/)?git${optional_quote}${cf_flags}${space}(checkout|switch)([[:space:]]+-[^[:space:]]+)*${space}${optional_quote}${bare}${optional_quote}([^[:alnum:]_./-]|$) ]] && switches_to_default=1
   done
-  if [[ "$segment" =~ ${start}gh${cf_flags}${space}pr${cf_flags}${space}merge ]]; then
+  # merge_named and evidence_named: the name is in the command words, not only in a message or printed text (retro P6).
+  if [ "$merge_named" = 1 ] && [[ "$segment" =~ ${start}gh${cf_flags}${space}pr${cf_flags}${space}merge ]]; then
     # --delete-branch with or without a value, or a short flag cluster with d (-d, -sd, -ds)
     if [[ "$segment" =~ [[:space:]]${optional_quote}(-[a-zA-Z]*d[a-zA-Z]*|--delete-branch(=[^[:space:]]*)?)${optional_quote}([[:space:]]|$) ]]; then add_risky_kind "a pull request merge" merge,branch-delete
     else add_risky_kind "a pull request merge" merge; fi
@@ -361,7 +362,7 @@ judge_segment() {
   elif [[ "$segment" =~ ${start}cf${cf_flags}${space}r2${cf_flags}${space}buckets${cf_flags}${space}jobs${cf_flags}${space}create ]]; then
     add_risky_kind "an R2 bucket job (a prefixDelete job deletes objects or empties the bucket)" r2-delete
   # evidence-delete.sh left wStack in 0.26.0, but older plugin versions in the cache still hold it.
-  elif [[ "$segment" =~ ${start}[^[:space:]]*evidence-delete\.sh${optional_quote}([[:space:]]|$) && "$segment" != *"--dry-run"* ]]; then
+  elif [ "$evidence_named" = 1 ] && [[ "$segment" =~ ${start}[^[:space:]]*evidence-delete\.sh${optional_quote}([[:space:]]|$) && "$segment" != *"--dry-run"* ]]; then
     add_risky_kind "an R2 evidence delete (evidence-delete.sh runs cf delete commands)" r2-delete
   fi
   for deploy_command in "${deploy_commands[@]}"; do
@@ -695,6 +696,28 @@ if any_folder_is "night team" "$all_folders"; then
   [ "$queued_category" != unreadable ] || queued_category="unreadable command"
 fi
 if [ -n "$queued_category" ]; then queue_step "$queued_category"; exit 0; fi
+# Retro P6: the name rules (evidence-delete.sh, gh pr merge, wstack-mode.sh, wStack.yaml) read command words only.
+# quiet_check.py drops what no shell runs: comments, data heredoc bodies, commit messages, and echo, printf, and sed
+# text when nothing pipes it into a shell. Text that it cannot read, or a failed call, stays whole (fail closed).
+lower_into lower_command "$command_text"
+name_text="$command_text"
+if [[ "$lower_command" =~ evidence-delete|wstack-mode|wstack\.yaml|merge ]]; then
+  name_text="$(printf '%s' "$command_text" | python3 "$scripts_dir/lib/quiet_check.py" --command-words)" \
+    || name_text="$command_text"  # handled: a failed call reads the whole text, as before P6
+fi
+if [ "$name_text" = "$command_text" ]; then
+  name_separated="$separated"
+elif edit_in_place "$name_text"; then
+  name_separated="${name_text//[&|;()<>]/$'\n'}"
+else
+  name_separated="$(split_segments "$name_text")" && name_separated="${name_separated%x}"
+fi
+lower_into lower_name_text "$name_text"
+merge_named=0 evidence_named=0
+while IFS= read -r segment; do
+  [[ ! "$segment" =~ ${start}gh${cf_flags}${space}pr${cf_flags}${space}merge ]] || merge_named=1
+  [[ ! "$segment" =~ ${start}[^[:space:]]*evidence-delete\.sh${optional_quote}([[:space:]]|$) ]] || evidence_named=1
+done <<< "$name_separated"
 # Rule 7 (design decision 5, rulings RF3a, RF3e to RF3h): wstack-mode.sh with an argument runs unasked only as
 # status, init, or report, the whole segment in literal words. A mode or settings change names its own reason. Any other
 # call is a form the guard cannot read. The mode files and the .wstack folder change only through the two mode scripts.
@@ -712,23 +735,24 @@ add_mode_reason() { [[ "$mode_reasons" == *"$1"* ]] || mode_reasons+="$1"$'\n'; 
 while IFS= read -r segment; do
   [[ "$segment" =~ $mode_script_call && "$segment" != *'`'* ]] || text_outside_mode_scripts+="$segment"$'\n'
   [[ ! "$segment" =~ $wstack_folder_move ]] || add_mode_reason "$mode_files_reason"
+done <<< "$separated"
+while IFS= read -r segment; do
   if [[ "$segment" =~ $mode_call && ! "$segment" =~ $free_mode_call ]]; then
     if [[ "$segment" =~ $settings_call ]]; then add_mode_reason "wStack: only the user changes the mode or the settings of a repository"
     else add_mode_reason "wStack: the guard cannot read this wstack-mode.sh call, so only the user runs it. To read the mode, run wstack-mode.sh status or report alone, as one command"
     fi
   fi
-done <<< "$separated"
+done <<< "$name_separated"
 lower_into text_outside_mode_scripts "$text_outside_mode_scripts"
 case "$text_outside_mode_scripts" in
   *.wstack/guard-off*|*risk-contract.json*)
     add_mode_reason "$mode_files_reason" ;;
 esac
 # wStack.yaml stays readable: a command that names it asks only with a redirect into a file or a program that
-# can write files. 2>/dev/null and 2>&1 are not redirects into it. The whole text counts, because the segments
+# can write files. 2>/dev/null and 2>&1 are not redirects into it. The whole name text counts, because the segments
 # above drop the redirect target.
 settings_write='(^|[^0-9>&])>([^&]|$)|(^|[^[:alnum:]_.-])(sed|perl|python|python3|ruby|node|tee|cp|mv|rm|ln|truncate|install|dd|ed|ex|vi|vim|nano|touch|chmod)([^[:alnum:]_.-]|$)'
-lower_into lower_command "$command_text"
-if [[ "$text_outside_mode_scripts$lower_command" == *wstack.yaml* && "$lower_command" =~ $settings_write ]]; then
+if [[ "$lower_name_text" == *wstack.yaml* && "$lower_name_text" =~ $settings_write ]]; then
   add_mode_reason "$mode_files_reason"
 fi
 if [[ "$text_outside_mode_scripts" == *.wstack* && "$text_outside_mode_scripts" =~ $mode_file_word ]]; then
