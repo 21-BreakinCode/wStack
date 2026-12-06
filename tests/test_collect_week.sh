@@ -93,6 +93,13 @@ assert "only bad ids gives null" '[ "$(jq -c ".[] | select(.task_id == \"2026-11
 assert "other task keeps its stats" '[ "$(jq -r ".[] | select(.task_id == \"2026-11-18-with-sessions\") | .transcript_stats.found" <<<"$bad_id_out")" = 1 ]'
 assert "session_ids gives transcript_stats with found 1" '[ "$(jq -r ".[0].transcript_stats.found" <<<"$stats_out")" = 1 ]'
 assert "transcript_stats counts the compaction" '[ "$(jq -r ".[0].transcript_stats.compactions" <<<"$stats_out")" = 1 ]'
+# A run-log window (+08:00 times) reaches the stats: session-a lines run 10:20Z-10:26Z, the window is 10:22Z-10:25Z.
+window_vault="$stats_home/window-vault"; window_task="$window_vault/Tasks/2026-11-22-windowed"
+mkdir -p "$window_task"
+printf -- '---\ntask_id: 2026-11-22-windowed\nsession_ids: ["%s"]\n---\n' "$stats_session" > "$window_task/spec.md"
+printf -- '---\nstarted_at: 2026-11-22T18:22:00+08:00\nended_at: 2026-11-22T20:00:00+08:00\n---\n\n## Steps\n- 2026-11-22T18:23:00+08:00 step one\n- 2026-11-22T18:25:00+08:00 step two\n' > "$window_task/run-log.md"
+window_out="$(HOME="$stats_home" bash "$script" --vault "$window_vault" --tasks-dir Tasks --today 2026-11-22)"
+assert "P5: collect-week passes --since started_at and --until the last run-log line to the stats" '[ "$(jq -c ".[0].transcript_stats | [.started_at, .ended_at]" <<<"$window_out")" = "[\"2026-11-22T10:22:00Z\",\"2026-11-22T10:25:00Z\"]" ]'
 # stats failure: an unreadable transcript gives null, one stderr line, exit 0
 chmod 000 "$stats_home/.claude/projects/-proj/$stats_session.jsonl"
 trap 'chmod 644 "$stats_home/.claude/projects/-proj/$stats_session.jsonl" 2>/dev/null || true; rm -rf "$stats_home" "$(dirname "$mark_vault")"' EXIT

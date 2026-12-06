@@ -2,6 +2,7 @@
 # Usage: collect-week.sh --vault <abs> --tasks-dir <rel> [--today YYYY-MM-DD] [--repo <owner/repo>] [--summary]
 # Prints a JSON array, one object per dated task folder whose spec has no retro_read mark. _archive/ is never read.
 # Each object holds frontmatter, state (finished or open), age_days, facts_file, retro-note flag, and transcript stats.
+# Transcript stats count only the task window: run-log started_at to its last step line time (else ended_at).
 # --repo keeps only the tasks whose spec repo is that owner/repo.
 # --summary prints one object per repo instead, {repo, finished, open, oldest}, most finished first. No repo counts as "none".
 set -euo pipefail
@@ -65,8 +66,14 @@ for folder in "$vault/$tasks_dir"/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-*/;
   while IFS= read -r session_id; do
     session_id_ok "$session_id" && session_ids+=("$session_id")
   done < <(frontmatter_or_empty "$work_dir/spec.md" | jq -r '.session_ids[]? // empty')
+  # The task window, as Deliver counts tokens: started_at to the time of the last run-log line (else ended_at).
+  window_args=()
+  task_started="$(fm_get "$work_dir/run-log.md" started_at 2>/dev/null || true)"  # expected: an old task has no run-log.md
+  task_last_line="$(grep -oE '^- [0-9]{4}-[0-9]{2}-[0-9]{2}T[^ ]+' "$work_dir/run-log.md" 2>/dev/null | tail -n 1 | cut -c3- || true)"  # expected: no run-log.md or no step line
+  [ -n "$task_last_line" ] || task_last_line="$(fm_get "$work_dir/run-log.md" ended_at 2>/dev/null || true)"  # expected: no run-log.md
+  [ -z "$task_started" ] || [ -z "$task_last_line" ] || window_args=(--since "$task_started" --until "$task_last_line")
   if [ "${#session_ids[@]}" -gt 0 ]; then
-    transcript_stats="$(bash "$script_dir/transcript-stats.sh" "${session_ids[@]}")" || {
+    transcript_stats="$(bash "$script_dir/transcript-stats.sh" ${window_args[@]+"${window_args[@]}"} "${session_ids[@]}")" || {
       echo "collect-week: transcript stats failed for $task_id" >&2
       transcript_stats=null
     }

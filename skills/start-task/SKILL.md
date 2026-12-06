@@ -61,6 +61,7 @@ The argument is a rough idea. Run these steps in order.
 | 0 | ready | The last output line is `workspace_cwd`. For a `code` task, call the `EnterWorktree` tool with `path` set to `workspace_cwd`. If the tool refuses, print `cd "<repo path>" && claude "/wstack:start-task --task <task_id>"` and stop. `<repo path>` is the `--repo-path` value. Then run work mode in this session for the task. |
 | 6 | git failed to create the worktree | Print the error from stderr. Stop. |
 | 7 | the repository has no `wStack.yaml` | The script cancelled the task. Align the repository now: read `${CLAUDE_PLUGIN_ROOT}/skills/align-contract/SKILL.md` and run its flow with the repository path as the one target. Its Phase 4a still asks the user before any write. If the flow wrote the settings file, run steps 5 and 6 again. Otherwise stop. |
+| 8 | this session already holds another open task | The script cancelled the new task. Print stderr. Tell the user to start a fresh Claude session and run the idea there. Stop. |
 | 1 | bad input | Print stderr. Stop. |
 
 Size flag: `--light` asks for the light path of a small task, and `--full` forces the normal path. Drop the flag from the idea text. In step 5, add `--size-flag light` or `--size-flag full`. The script writes it as `size_flag` in `spec.md`, and Confirmation reads it in "Task size".

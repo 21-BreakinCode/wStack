@@ -74,6 +74,21 @@ assert "top_bash lists only safe words for the leak shapes" '[ "$(jq -c "[.top_b
 assert "no output holds the leak-shape secrets" '! grep -q -e ghp_ -e LITERAL -e tail2 -e pw5 -e Bearer -e hunter <<<"$shapes_out"'
 assert "a subcommand tool keeps its subcommand" '[ "$(jq -r ".top_bash[0].command" <<<"$out")" = "git status" ]'
 
+# --since and --until: work before and after the window drops out of tool calls and tool errors
+session_w=12121212-1212-4212-8212-121212121212
+timed_tool() {  # <time> <is_error>: one Bash call and its result
+  jq -nc --arg at "$1" '{type:"assistant",timestamp:$at,message:{content:[{type:"tool_use",name:"Bash",input:{command:"ls"}}]}}'
+  jq -nc --arg at "$1" --argjson err "$2" '{type:"user",timestamp:$at,message:{content:[{type:"tool_result",is_error:$err}]}}'
+}
+{ timed_tool 2026-11-22T09:00:00.000Z true; timed_tool 2026-11-22T10:15:00.500Z true; timed_tool 2026-11-22T10:20:00.500Z false
+  timed_tool 2026-11-22T12:00:00.000Z true; } >"$folder_one/$session_w.jsonl"
+window_out="$(bash "$script" --since 2026-11-22T18:10:00+08:00 --until 2026-11-22T10:30:00Z "$session_w")"
+assert "P5: tool errors count only the window" '[ "$(jq .tool_errors <<<"$window_out")" = 1 ]'
+assert "P5: tool calls count only the window" '[ "$(jq -c .tool_calls <<<"$window_out")" = "{\"Bash\":2}" ]'
+assert "P5: the time range is the window part" '[ "$(jq -r .started_at <<<"$window_out")" = 2026-11-22T10:15:00.500Z ]'
+assert "P5: no window counts all three errors" '[ "$(bash "$script" "$session_w" | jq .tool_errors)" = 3 ]'
+assert "P5: a bad --until time exits 1" '! bash "$script" --until soon "$session_w" 2>/dev/null'
+
 unknown_out="$(bash "$script" "$unknown")"
 assert "unknown id gives found 0" '[ "$(jq -r .found <<<"$unknown_out")" = 0 ]'
 assert "unknown id gives null times" '[ "$(jq -r .started_at <<<"$unknown_out")" = null ]'

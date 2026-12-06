@@ -12,7 +12,8 @@
 #   1 bad input
 #   6 git could not create the worktree ("could not create worktree: <stderr>")
 #   7 the repository has no wStack.yaml ("no wStack.yaml in <path>: run /wstack:align-contract in the repository first")
-# Exit 6 and 7 set status to cancelled first, so the task leaves the open list.
+#   8 this session (CLAUDE_CODE_SESSION_ID) is in session_ids of another open task ("this session already holds the open task <id>: ...")
+# Exit 6, 7, and 8 set status to cancelled first, so the task leaves the open list.
 set -euo pipefail
 
 script_dir="${BASH_SOURCE[0]:-$0}"; script_dir="${script_dir%/*}"; [ "$script_dir" != "${BASH_SOURCE[0]:-$0}" ] || script_dir=.; script_dir="$(cd "$script_dir" && pwd)"
@@ -57,6 +58,18 @@ done
 [[ "$task_dir" = /* ]] && [ -f "$task_dir/spec.md" ] || fail "no spec.md in task dir: $task_dir"
 task_id="$(fm_get "$task_dir/spec.md" task_id)"
 work_type="$(fm_get "$task_dir/spec.md" work_type)"
+task_root="$(task_root_of "$task_dir")"
+tasks_root="$(dirname "$task_root")"
+# One session works one task: refuse when this session is in session_ids of another open task (as wstack-mode.sh status finds it).
+if [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then
+  while IFS= read -r open_task_line; do
+    open_folder="${open_task_line##*$'\t'}"
+    [ "$open_folder" != "$task_root" ] || continue
+    case "$(fm_get "$(work_dir_of "$open_folder")/spec.md" session_ids)" in *"\"$CLAUDE_CODE_SESSION_ID\""*)
+      cancel_and_fail "this session already holds the open task ${open_task_line%%$'\t'*}: start a fresh Claude session for the new task" 8 ;;
+    esac
+  done < <(bash "$script_dir/list-open-tasks.sh" --vault "$(dirname "$tasks_root")" --tasks-dir "$(basename "$tasks_root")")
+fi
 if [ -n "$repo_path" ] && ! settings_file "$repo_path" >/dev/null; then
   cancel_and_fail "no wStack.yaml in $repo_path: run /wstack:align-contract in the repository first" 7
 fi

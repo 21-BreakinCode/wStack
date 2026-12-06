@@ -1,10 +1,23 @@
 #!/usr/bin/env bash
-# Usage: transcript-stats.sh <session-id>...
+# Usage: transcript-stats.sh [--since <ISO time>] [--until <ISO time>] <session-id>...
 # Prints one JSON object of tool use, errors, compactions, user turns and time range for the given sessions.
+# --since and --until count only the transcript lines whose timestamp lies in that window (a time with Z or an offset).
 set -euo pipefail
 
 script_dir="${BASH_SOURCE[0]:-$0}"; script_dir="${script_dir%/*}"; [ "$script_dir" != "${BASH_SOURCE[0]:-$0}" ] || script_dir=.; script_dir="$(cd "$script_dir" && pwd)"
 source "$script_dir/lib/transcripts.sh"
+
+since_epoch=null until_epoch=null
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --since|--until)
+      [ $# -ge 2 ] || { echo "transcript-stats: missing value for $1" >&2; exit 1; }
+      epoch="$(iso_epoch "$2")" || exit 1
+      if [ "$1" = --since ]; then since_epoch="$epoch"; else until_epoch="$epoch"; fi
+      shift 2 ;;
+    *) break ;;
+  esac
+done
 
 for session_id in "$@"; do
   session_id_ok "$session_id" || { echo "transcript-stats: bad session id: $session_id" >&2; exit 1; }
@@ -16,7 +29,9 @@ subagent_files="$(transcript_subagent_files "$@")"
 slurp_files() {  # <newline list of files>: print one JSON array of every parsable object line
   local file
   while IFS= read -r file; do
-    if [ -n "$file" ]; then jq -R 'fromjson? // empty | select(type == "object")' "$file"; fi
+    if [ -n "$file" ]; then
+      jq -R --argjson since "$since_epoch" --argjson until "$until_epoch" "$transcript_window_jq"'fromjson? // empty | select(type == "object") | select(in_window)' "$file"
+    fi
   done <<<"$1" | jq -s '.'
 }
 

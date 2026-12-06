@@ -74,6 +74,17 @@ no_file_dir="$(new_task no-file code)"
 rc=0; (cd "$outside_dir" && bash "$script" --task-dir "$no_file_dir" --repo-path "$no_file_repo" >/dev/null 2>"$work_dir/err") || rc=$?
 assert "no wStack.yaml: exit 7" '[ "$rc" = 7 ] && grep -q "run /wstack:align-contract" "$work_dir/err" && [ "$(fm_get "$no_file_dir/spec.md" status)" = cancelled ] && [ "$(fm_get "${no_file_dir%/work}/task.md" status)" = cancelled ]'
 
+busy_session=56565656-5656-4656-8656-565656565656
+bash "$repo_root/scripts/session-id-add.sh" "$ops_dir/spec.md" "$busy_session"
+second_dir="$(new_task second-idea ops)"
+rc=0; (cd "$outside_dir" && CLAUDE_CODE_SESSION_ID="$busy_session" bash "$script" --task-dir "$second_dir" >/dev/null 2>"$work_dir/err") || rc=$?
+assert "P5: a launch from a session that holds an open task exits 8, names the task, and cancels" '[ "$rc" = 8 ] && grep -q "already holds the open task 2026-11-18-check-logs" "$work_dir/err" && [ "$(fm_get "$second_dir/spec.md" status)" = cancelled ]'
+third_dir="$(new_task third-idea ops)"
+rc=0; (cd "$outside_dir" && CLAUDE_CODE_SESSION_ID=78787878-7878-4878-8878-787878787878 bash "$script" --task-dir "$third_dir" >/dev/null) || rc=$?
+assert "P5: a session with no open task launches" '[ "$rc" = 0 ]'
+rc=0; (cd "$outside_dir" && CLAUDE_CODE_SESSION_ID="$busy_session" bash "$script" --task-dir "$ops_dir" >/dev/null) || rc=$?
+assert "P5: the session may launch its own task again" '[ "$rc" = 0 ]'
+
 rc=0; bash "$script" --task-dir "$ops_dir" --mobile >/dev/null 2>&1 || rc=$?
 assert "an unknown argument exits 1" '[ "$rc" = 1 ]'
 assert "never calls herdr" '[ ! -s "$FAKE_LOG" ]'
