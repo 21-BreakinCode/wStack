@@ -288,6 +288,18 @@ set_mode day team "$(printf 'allow_risk_move:\n  - move: merge\n    undo: gh pr 
 for cmd in 'gh pr merge 1 -sd' 'gh pr merge 1 -ds' 'gh pr merge 1 --delete-branch=true'; do
   rule Bash "$cmd"; assert "day, audience team: a merge entry alone does not cover $cmd" '[ "$decision" = ask ]'
 done
+# Review fix 3: a gh repository flag in any spelling drops the grant of a me cwd.
+write_settings "$feature_repo" me; write_settings "$main_repo" team
+for cmd in 'gh pr merge 1 -Racme/other' 'gh pr merge 1 -sR acme/other' 'gh -Racme/other pr merge 1' 'gh pr merge 1 --repo=acme/other'; do
+  export WSTACK_CLOCK="$day_clock"; rule Bash "$cmd"; assert "day, from a me repository: $cmd: asks" '[ "$decision" = ask ]'
+  export WSTACK_CLOCK="$night_clock"; rule Bash "$cmd"; assert "night, from a me repository: $cmd: not allowed" '[ "$decision" = deny ]'
+done
+# Review fix 3: a GIT_DIR= or GIT_WORK_TREE= prefix names a target folder for the queue and for the branch check.
+export WSTACK_CLOCK="$night_clock"
+rule Bash "GIT_DIR=$main_repo/.git git push origin wstack/x"; assert "night, from a me repository: a GIT_DIR prefix into a team repository: queued" '[ "$decision" = deny ] && [[ "$reason" == *"waits in the morning queue for $main_repo"* ]]'
+rule Bash "env GIT_WORK_TREE=$main_repo git push origin wstack/x"; assert "night, from a me repository: env GIT_WORK_TREE into a team repository: queued" '[ "$decision" = deny ] && [[ "$reason" == *"waits in the morning queue for $main_repo"* ]]'
+export WSTACK_CLOCK="$day_clock"
+rule Bash "GIT_DIR=$main_repo/.git git push"; assert "day: a bare push with GIT_DIR of a repository on main asks as push-main" '[ "$decision" = ask ] && [[ "$reason" == *"a git push to the default branch"* ]]'
 
 # Ruling 2: a repository with no settings file is always day, audience team, even at 23:30.
 clear_mode; rm -f "$risk_contract"

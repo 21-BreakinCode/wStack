@@ -155,7 +155,7 @@ deploy_commands=("npm publish" "gh release create" "docker push" "terraform appl
 # force-push, or branch-delete. The class reads every word, so the word order never picks it. --mirror, --all, and a
 # push with two kinds (a force push to the default branch) set no class: no rule places them, so the judge or the user does.
 push_is_risky() {  # <words...>, starting at the word "git"
-  local word bare repo_dir="" git_dir="" git_dir_path current positional=0 seen_push=0 skip_next="" refspec_is_current=0 push_kinds="" base branch_dir
+  local word bare repo_dir="${prefix_work_tree:-}" git_dir="${prefix_git_dir:-}" git_dir_path current positional=0 seen_push=0 skip_next="" refspec_is_current=0 push_kinds="" base branch_dir
   add_push_kind() { [[ "$push_kinds" == *" $1"* ]] || push_kinds+=" $1"; }
   push_class=""
   shift  # drop "git"
@@ -249,7 +249,10 @@ git_target_folders() {  # <segment> <base folders, one per line>
       case "$next" in C) case "$word" in /*) dir="$word" ;; *) dir="${dir:+$dir/}$word" ;; esac; values+="$dir"$'\n' ;; G) values+="$word"$'\n' ;; esac
       next=""; continue
     fi
-    if [ "$seen_git" = 0 ]; then [ "${word##*/}" != git ] || seen_git=1; continue; fi
+    if [ "$seen_git" = 0 ]; then  # a GIT_DIR= or GIT_WORK_TREE= prefix, bare or after env or export, names a folder too
+      case "$word" in GIT_DIR=*|GIT_WORK_TREE=*) values+="${word#*=}"$'\n' ;; *) [ "${word##*/}" != git ] || seen_git=1 ;; esac
+      continue
+    fi
     case "$word" in
       -C) next=C ;; --git-dir|--work-tree) next=G ;; -c) next=value ;;
       --git-dir=*|--work-tree=*) values+="${word#*=}"$'\n' ;;
@@ -342,8 +345,10 @@ judge_segment() {
   done
   # shellcheck disable=SC2086
   set -- $segment
+  prefix_git_dir="" prefix_work_tree=""  # a GIT_DIR= or GIT_WORK_TREE= prefix tells push_is_risky which branch is current
   while [ "$#" -gt 0 ]; do
     first_word="${1//[\'\"]/}"
+    case "$first_word" in GIT_DIR=*) prefix_git_dir="${first_word#*=}" ;; GIT_WORK_TREE=*) prefix_work_tree="${first_word#*=}" ;; esac
     if [ "${first_word##*/}" = "git" ] && push_is_risky "$@"; then
       add_risky_kind "a git push to the default branch, a force push, or a remote delete" "$push_class"
       break
@@ -624,7 +629,7 @@ any_folder_is() {  # <night team|night> <folders, one per line>: succeeds when a
 # Review fix 2, the grant rule: audience me and allow_risk_move apply only to a plain command, one that provably runs in
 # the hook cwd's repository. A command that changes folder, names another repository or git folder, or runs text as
 # code gets no grant: by day it asks, and at night the queue or the judge decides.
-not_plain_command='(^|[^[:alnum:]_.-])(cd|pushd|popd|eval)([^[:alnum:]_.-]|$)|[[:space:]]-C([[:space:]]|$)|--git-dir|--work-tree|GIT_DIR|GIT_WORK_TREE|core\.worktree|[[:space:]](-R|--repo)([[:space:]=]|$)|GH_REPO|https?://|git@|repos/[^/[:space:]]+/[^/[:space:]]+|(^|[^[:alnum:]_.-])(bash|sh|zsh)[[:space:]]+-[a-z]*c|[()`]'
+not_plain_command='(^|[^[:alnum:]_.-])(cd|pushd|popd|eval)([^[:alnum:]_.-]|$)|[[:space:]]-C([[:space:]]|$)|--git-dir|--work-tree|GIT_DIR|GIT_WORK_TREE|core\.worktree|[[:space:]](-[a-zA-Z]*R|--repo)|GH_REPO|https?://|git@|repos/[^/[:space:]]+/[^/[:space:]]+|(^|[^[:alnum:]_.-])(bash|sh|zsh)[[:space:]]+-[a-z]*c|[()`]'
 plain_command=1; [[ "$command_text" =~ $not_plain_command ]] && plain_command=0
 # Target folders: the hook cwd, each literal cd or pushd folder (a relative one counts from each folder before it), and
 # each git -C, --git-dir, and --work-tree folder. They only make the night queue stricter: a folder the guard cannot read
@@ -642,7 +647,7 @@ while IFS= read -r segment; do
     new_base=""
     while IFS= read -r base; do case "$cd_dir" in /*) new_base+="$cd_dir"$'\n' ;; *) new_base+="$base/$cd_dir"$'\n' ;; esac; done <<< "$base_folders"
     base_folders+=$'\n'"${new_base%$'\n'}"; all_folders+="$new_base"
-  elif [[ "$segment" == *git* && "$segment" =~ [[:space:]](-C|--git-dir|--work-tree) ]]; then
+  elif [[ "$segment" == *GIT_DIR=* || "$segment" == *GIT_WORK_TREE=* || ( "$segment" == *git* && "$segment" =~ [[:space:]](-C|--git-dir|--work-tree) ) ]]; then
     all_folders+="$(git_target_folders "$segment" "$base_folders")"$'\n'
   fi
 done <<< "$separated"
