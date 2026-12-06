@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.27.1 - 2026-12-06
+
+- **fix:** `status` no longer prints the `personal-repos.txt` note for a listed repository whose `wStack.yaml` already says `audience: me`. When every listed repository has it, one note says to delete the old file.
+
 ## 0.27.0 - 2026-12-06
 
 - **breaking:** The `decision` setting is gone. Night mode replaces `decision: sleep`. `status` prints an `error:` line for it, and `set decision ...` is refused with the fix.

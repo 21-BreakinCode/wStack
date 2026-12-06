@@ -340,6 +340,15 @@ assert "status: a note for the away file and one for the quiet file" 'grep_all -
 assert "status: the old flag files do not change the mode" 'grep_all -x "mode: day (window 22:00-08:00)" <<<"$old_file_status" && grep_all -x "enforce: off" <<<"$old_file_status"'
 assert "status never deletes the old files" '[ -e "$HOME/.wstack/personal-repos.txt" ] && [ -e "$HOME/.wstack/away" ] && [ -e "$HOME/.wstack/quiet" ]'
 rm -f "$HOME/.wstack/personal-repos.txt" "$HOME/.wstack/away" "$HOME/.wstack/quiet"
+# A listed repository that already says audience: me needs no note. With none left, one note says to delete the file.
+mkdir -p "$HOME/me-repo"; printf 'audience: me\n' >"$HOME/me-repo/wStack.yaml"
+printf '/p/one\n%s\n' "$HOME/me-repo" >"$HOME/.wstack/personal-repos.txt"
+mixed_status="$(run_mode status)"
+assert "status: no personal note for a listed repository with audience: me" 'grep_all -x "note: personal-repos.txt is gone since 0.27.0: add audience: me to wStack.yaml of /p/one" <<<"$mixed_status" && ! grep_all "of $HOME/me-repo" <<<"$mixed_status" && ! grep_all "personal-repos.txt file" <<<"$mixed_status"'
+printf '%s\n' "$HOME/me-repo" >"$HOME/.wstack/personal-repos.txt"
+done_status="$(run_mode status)"
+assert "status: one delete note when every listed repository has audience: me" '[ "$(grep -c "^note: " <<<"$done_status")" = 1 ] && grep_all -x "note: the personal-repos.txt file in ~/.wstack is gone since 0.27.0: delete it" <<<"$done_status"'
+rm -rf "$HOME/.wstack/personal-repos.txt" "$HOME/me-repo"
 
 queue_status_repo="$cmd_repo"; printf '# queue test\n' >"$cmd_repo/wStack.yaml"
 rm -f "$contract"

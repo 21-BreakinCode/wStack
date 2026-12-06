@@ -100,9 +100,14 @@ case "${1:-}" in
       echo "note: device in wStack.yaml is unused since 0.26.3: delete that line"
     fi
     if [ -e "$wstack_dir/personal-repos.txt" ]; then
+      personal_note_count=0
       while IFS= read -r personal_path || [ -n "$personal_path" ]; do
-        [ -z "$personal_path" ] || echo "note: personal-repos.txt is gone since 0.27.0: add audience: me to wStack.yaml of $personal_path"
+        [ -n "$personal_path" ] || continue
+        if [ -f "$personal_path/wStack.yaml" ] && [ "$(settings_raw_value "$personal_path/wStack.yaml" audience)" = me ]; then continue; fi
+        echo "note: personal-repos.txt is gone since 0.27.0: add audience: me to wStack.yaml of $personal_path"
+        personal_note_count=$((personal_note_count + 1))
       done <"$wstack_dir/personal-repos.txt"
+      [ "$personal_note_count" -gt 0 ] || echo "note: the personal-repos.txt file in ~/.wstack is gone since 0.27.0: delete it"
     fi
     for old_flag in away quiet; do
       [ ! -e "$wstack_dir/$old_flag" ] || echo "note: the $old_flag file in ~/.wstack is gone since 0.27.0: delete it"
