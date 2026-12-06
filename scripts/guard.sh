@@ -167,11 +167,12 @@ deploy_commands=("npm publish" "gh release create" "docker push" "terraform appl
 # force-push, or branch-delete. The class reads every word, so the word order never picks it. --mirror, --all, and a
 # push with two kinds (a force push to the default branch) set no class: no rule places them, so the judge or the user does.
 push_is_risky() {  # <words...>, starting at the word "git"
-  local word bare repo_dir="" git_dir="${prefix_git_dir:-}" git_dir_path current positional=0 seen_push=0 skip_next="" refspec_is_current=0 push_kinds="" base branch_dir
+  local word raw_word remote_word="" remote_error bare repo_dir="" git_dir="${prefix_git_dir:-}" git_dir_path current positional=0 seen_push=0 skip_next="" refspec_is_current=0 push_kinds="" base branch_dir
   add_push_kind() { [[ "$push_kinds" == *" $1"* ]] || push_kinds+=" $1"; }
   push_class=""
   shift  # drop "git"
   for word in "$@"; do
+    raw_word="$word"
     word="${word//[\'\"]/}"
     if [ -n "$skip_next" ]; then
       case "$skip_next" in
@@ -196,6 +197,7 @@ push_is_risky() {  # <words...>, starting at the word "git"
       --mirror|--all) add_push_kind wide; continue ;;
       --force*|-f) add_push_kind force-push; continue ;;
       --delete|-d) add_push_kind branch-delete; continue ;;
+      --repo|--repo=*) plain_command=0; continue ;;  # names the remote in an option: no grant (fail closed)
       -*)
         [[ ! "$word" =~ ^-[a-zA-Z]*f[a-zA-Z]*$ ]] || add_push_kind force-push
         [[ ! "$word" =~ ^-[a-zA-Z]*d[a-zA-Z]*$ ]] || add_push_kind branch-delete
@@ -204,8 +206,7 @@ push_is_risky() {  # <words...>, starting at the word "git"
       :*) add_push_kind branch-delete ;;
     esac
     positional=$((positional + 1))
-    # A remote that is a path or a URL names another repository, so the command is not plain: no grant (fail closed).
-    [ "$positional" != 1 ] || case "$word" in /*|./*|../*|"~"*|*://*|*@*:*) plain_command=0 ;; esac
+    [ "$positional" != 1 ] || remote_word="$raw_word"  # with its quotes: a quoted or expanded word is never a remote name
     [ "$positional" -ge 2 ] && case "$word" in HEAD|@) refspec_is_current=1 ;; esac
     for bare in "${default_branches[@]}"; do
       case "${word#+}" in "$bare"|"refs/heads/$bare"|*":$bare"|*":refs/heads/$bare") add_push_kind push-main ;; esac
@@ -231,6 +232,17 @@ push_is_risky() {  # <words...>, starting at the word "git"
     done <<< "${segment_bases:-$cwd}"
   fi
   [ -n "$push_kinds" ] || return 1
+  # The narrow grant holds only for a push with no positional word, or one whose first positional word is a remote
+  # that "git remote" names in the cwd repository (an allowlist). A path, a URL, an option value read as the remote, or
+  # any other word drops it (fail closed). The names are read once per guard call, and only for a risky push.
+  if [ "$positional" -ge 1 ] && [ "$plain_command" = 1 ]; then
+    if [ -z "${cwd_remotes+set}" ] && ! cwd_remotes="$(safe_git -C "$cwd" remote 2>&1)"; then
+      remote_error="guard.sh: git remote failed in $cwd, so the push gets no grant: $cwd_remotes"
+      wstack_log_error "$remote_error" || echo "$remote_error" >&2  # logging must not block
+      cwd_remotes=""
+    fi
+    case $'\n'"$cwd_remotes"$'\n' in *$'\n'"$remote_word"$'\n'*) ;; *) plain_command=0 ;; esac
+  fi
   case "$push_kinds" in *wide*|" "*" "*) ;; *) push_class="${push_kinds# }" ;; esac  # one kind names the class
   return 0
 }

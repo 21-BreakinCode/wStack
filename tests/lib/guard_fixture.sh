@@ -9,7 +9,7 @@ export FAKE_LOG="$work_dir/fake.log"
 export PATH="$repo_root/tests/fixtures/bin:$PATH"
 
 main_repo="$work_dir/main-repo"; feature_repo="$work_dir/feature-repo"
-for repo in "$main_repo" "$feature_repo"; do git init -q -b main "$repo"; done
+for repo in "$main_repo" "$feature_repo"; do git init -q -b main "$repo"; git -C "$repo" remote add origin "https://example.com/${repo##*/}.git"; done
 git -C "$feature_repo" symbolic-ref HEAD refs/heads/wstack/feature
 
 # The hook input is built in bash, with no jq start (about 6 ms per check). jq builds it for text with a control

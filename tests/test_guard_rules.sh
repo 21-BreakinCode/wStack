@@ -304,13 +304,46 @@ for cmd in 'gh pr merge 1 -Racme/other' 'gh pr merge 1 -sR acme/other' 'gh -Racm
   export WSTACK_CLOCK="$day_clock"; rule Bash "$cmd"; assert "day, from a me repository: $cmd: asks" '[ "$decision" = ask ]'
   export WSTACK_CLOCK="$night_clock"; rule Bash "$cmd"; assert "night, from a me repository: $cmd: not allowed" '[ "$decision" = deny ]'
 done
-# A git push whose remote is a path or a URL names another repository, so it drops the grant of a me cwd.
-for cmd in "git push ../${main_repo##*/} main" "git push $main_repo main" 'git push ~/x main' 'git push ./x main' \
-  'git push ssh://host/x main' "git push file://$main_repo main" 'git push user@host:x main'; do
+# The narrow grant of a git push holds only for a configured remote of the cwd repository (an allowlist), or no
+# positional word. Every other remote word drops the grant of a me cwd: by day it asks, at night the judge denies.
+while IFS= read -r cmd; do
+  [ -n "$cmd" ] || continue
   export WSTACK_CLOCK="$day_clock"; rule Bash "$cmd"; assert "day, from a me repository: $cmd: asks" '[ "$decision" = ask ]'
   export WSTACK_CLOCK="$night_clock"; rule Bash "$cmd"; assert "night, from a me repository: $cmd: not allowed" '[ "$decision" = deny ]'
+done <<EOF
+git push ../${main_repo##*/} main
+git push $main_repo main
+git push ~/x main
+git push ./x main
+git push . main
+git push .. main
+git push ssh://host/x main
+git push file://$main_repo main
+git push user@host:x main
+git push host:other.git main
+git push sub/repo main
+git push -o ci.skip /abs/repo main
+git push --push-option x ../r main
+git push -o ci.skip origin main
+git push "\$HOME/r" main
+git push \$R main
+git push \${R} main
+git push "origin" main
+git push upstream main
+git push --repo=/abs main
+git push --repo /abs main
+EOF
+for clock in "$day_clock" "$night_clock"; do
+  export WSTACK_CLOCK="$clock"
+  for cmd in 'git push origin main' 'git push origin HEAD:main' 'git push -u origin main'; do
+    rule Bash "$cmd"; assert "clock $clock, from a me repository: $cmd: the remote origin keeps the grant" '[ "$decision" = allow ]'
+  done
+  rule Bash 'git push -u origin feat'; assert "clock $clock, from a me repository: git push -u origin feat: runs" '[ "$decision" = pass ]'
 done
-export WSTACK_CLOCK="$day_clock"; rule Bash 'git push origin main'; assert "day, from a me repository: a push to the named remote origin still runs" '[ "$decision" = allow ]'
+# A cwd whose remotes git cannot read gets no grant, and errors.log names the failure.
+export WSTACK_CLOCK="$day_clock"; mv "$feature_repo/.git/config" "$feature_repo/.git/config.saved"; printf '[core\n' > "$feature_repo/.git/config"
+rule Bash 'git push origin main'; assert "day, from a me repository whose git remote fails: asks, and errors.log names it" '[ "$decision" = ask ] && grep_all "git remote failed in $feature_repo" "$HOME/.wstack/errors.log"'
+mv "$feature_repo/.git/config.saved" "$feature_repo/.git/config"
 # Review fix 3: a GIT_DIR= or GIT_WORK_TREE= prefix names a target folder for the queue and for the branch check.
 export WSTACK_CLOCK="$night_clock"
 rule Bash "GIT_DIR=$main_repo/.git git push origin wstack/x"; assert "night, from a me repository: a GIT_DIR prefix into a team repository: queued" '[ "$decision" = deny ] && [[ "$reason" == *"waits in the morning queue for $main_repo"* ]]'
