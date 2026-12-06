@@ -19,7 +19,7 @@ This file shows the current design only. History goes to `CHANGELOG.md`, and dec
 | One-shot exhaustion | The agent builds too much at once, and the context runs out mid-change | Spec with scope, one task per branch |
 | Early victory | A fresh agent sees progress and calls the task done | Verification plan, evidence lines, the plan lock, the JSON check list, the review gate |
 | Messy handoff | The next session builds on a broken or unknown state | Task folder state, status router, orientation, pause and handover |
-| Self-evaluation bias | The builder praises its own work | Reviewer agent in a fresh context, evidence from the real product |
+| Self-evaluation bias | The builder praises its own work | Reviewer agent in a fresh context, plan review, UI rubric, evidence from the real product |
 | Scope drift and patch loops | The target moves, and patches pile up | Approved spec, re-review after each edit, retry limit, reset to the last good commit, wrong-spec path |
 | Unsafe autonomy | The agent runs a step that it cannot undo | Worktree, undo steps, undo rating, guard rules, scope setting (solo or team), risk judge |
 | Stopping to ask | The agent stops for the user who is away | Work_mode away and here, away stop hook, away decisions table, morning queue |
@@ -88,11 +88,21 @@ Bet: the model calls work done too early, and it lowers the bar when the bar is 
 
 Problem: the agent that built the work praises it.
 
-How: Verify sends the change to the `reviewer` agent. The agent did not write the work, and it starts with a fresh context. It reads the spec, the diff, and the evidence. It writes findings with a kind, and the kind sets whether the finding blocks: spec mismatch, correctness, security, and contract mismatch block. `review-check.sh counts` recounts the findings from their headings, so a wrong count cannot pass the gate. Before the merge, the same agent audits the pull request head in audit mode.
+How: Verify sends the change to the `reviewer` agent. The agent did not write the work, and it starts with a fresh context. It reads the spec, the diff, and the evidence. It writes findings with a kind, and the kind sets whether the finding blocks: spec mismatch, correctness, security, contract mismatch, and UI rubric block. `review-check.sh counts` recounts the findings from their headings, so a wrong count cannot pass the gate. Before the merge, the same agent audits the pull request head in audit mode.
 
 Files: `agents/reviewer.md`, `skills/start-task/references/audit.md`.
 
 Bet: a model is a lenient judge of its own work, and a separate skeptic is easier to tune than a self-critic.
+
+## Plan review and the UI rubric
+
+Problem: a weak check passes bad work, and a reviewer grades UI work too kindly.
+
+How: before the approval ask, Confirmation sends the Goal and the verification plan to the `reviewer` agent in plan mode. It returns the weak checks: a check that cannot fail, a Goal sentence with no check, and a check with no evidence file. Confirmation writes them to `plan-review.md` with a `weak_checks` count, once for each spec version. The task page shows them under the plan, and the light path shows them in the chat. The user still approves. In work_mode away, a weak check blocks the away approval, so the spec ask goes to the user. A plan line can name `rubric: ui`. Then the reviewer scores design, originality, craft, and function from 1 to 5 from the page captures. A score below 3 is a blocking finding of kind `ui-rubric`, and `review-check.sh` knows the kind. A `design` finding stays non-blocking.
+
+Files: `agents/reviewer.md`, `skills/start-task/references/confirmation.md`, `skills/capture-evidence/SKILL.md`, `scripts/build-task-page.sh`, `scripts/review-check.sh`.
+
+Bet: the model writes checks that its own work passes, and it grades taste leniently without a fixed scale.
 
 ## Re-review, retry limit, and the wrong-spec path
 
@@ -173,6 +183,8 @@ Each bet above can go stale at a model release. Test one part at a time: turn it
 | Evidence count | No task ever reaches the gate with a check that has no evidence line |
 | JSON check list | No task ever reaches the gate with a check id that has no pass or no tagged line |
 | Reviewer agent | Reviews of solo runs find no blocking issue that the builder missed |
+| Plan review | Plan reviews find no weak check over many specs |
+| UI rubric | Over many tasks, UI work scores 3 or more, and the user asks for no design fix after the ship |
 | Retry limit | Tasks never reach the limit |
 | Stop hook for work_mode away | The model never ends a running task with a question |
 | Morning queue | Team repositories see no harm from an away step that ran, over many nights |

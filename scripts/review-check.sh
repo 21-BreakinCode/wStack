@@ -54,7 +54,7 @@ count_findings() {  # <review.md>
       blocking=$((blocking + 1)); continue
     fi
     case "$kind" in
-      spec-mismatch|correctness|security|contract-mismatch) expected="blocking:yes" ;;
+      spec-mismatch|correctness|security|contract-mismatch|ui-rubric) expected="blocking:yes" ;;
       design|tests) expected="blocking:no" ;;
       *) echo "review-check: $id has an unknown kind '$kind'" >&2; heading_failed=1; continue ;;
     esac

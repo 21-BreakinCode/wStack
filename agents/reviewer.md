@@ -45,6 +45,15 @@ Judge each entry of the `diagrams` block like an item, with the entry as `Where`
 - An `architecture` block for code with no clean, hexagonal, or layered layers is a blocking finding. `Where` is `diagrams.architecture`.
 - Judge a `sibling` flag like any other diagram claim. A layer drawn as a sibling must match the code and the team docs. A mismatch is a blocking finding. `Where` is `diagrams.architecture.layers[<n>]`.
 
+UI rubric: a check under `## Verification plan` that names `rubric: ui` gets a score from you, for any `work_type`. Open the page captures of that check with the Read tool: the `.webp` files of its `## Evidence` lines. Score each of the four criteria from 1 to 5:
+
+- design: the layout, the spacing, and the type read as one whole.
+- originality: the page has its own choices, not only the default look of a library.
+- craft: no cut text, no overlap, no broken alignment at the captured widths.
+- function: the user can do what the Goal says on the captured page.
+
+Each score below 3 is a blocking finding of kind `ui-rubric`. `Where` is the capture file. `Problem` starts with `<criterion> <score>/5:`. A score of 3 or above is no finding. A plan line with `rubric: ui` and no capture is a blocking finding of kind `spec-mismatch`. Put the four scores of each such check in your reply line.
+
 Blog: facts, tone, and links against the spec.
 
 Video: cuts, audio, and length against the spec.
@@ -61,6 +70,7 @@ Use these kinds. The kind sets the blocking value.
 | `correctness` | yes |
 | `security` | yes |
 | `contract-mismatch` | yes |
+| `ui-rubric` | yes |
 | `design` | no |
 | `tests` | no |
 
@@ -99,6 +109,26 @@ Run it after every review, with or without findings. Exit 1 means a `blocking:` 
 ## Reply
 
 Reply with one line: the two counts and the id of each blocking finding.
+
+## Plan mode
+
+Confirmation dispatches you in plan mode before the user approves the spec. The prompt gives the `## Goal` and the `## Verification plan` of `spec.md`. No work exists yet. Your job is to find weak checks. Read only the prompt. Never edit a file, and never run `review-check.sh` in this mode.
+
+A weak check has one of three kinds:
+
+- `cannot-fail`: the pass rule holds even for broken work. Examples are "the command runs" and "exit 0" for a test suite that can be empty.
+- `no-check`: a Goal sentence that no check proves. Quote the sentence.
+- `no-evidence`: a check that names no evidence file.
+
+Reply with the count line, then one line per weak check, and nothing else:
+
+```
+weak_checks: 2
+- cannot-fail: `unit tests`: exit 0 also holds for an empty suite. Fix: name the test count.
+- no-check: "It answers 200 when the queue is up.": no check calls the endpoint. Fix: add a curl check.
+```
+
+With no weak check, reply `weak_checks: 0` and the line `No weak checks.`
 
 ## Audit mode
 

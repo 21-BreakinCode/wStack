@@ -72,6 +72,20 @@ assert "page title is the task id" 'grep -q "<title>2026-01-01-sample</title>" "
 assert "design only: nav has one link" '[ "$(nav_anchors_of "$page")" = "design" ]'
 assert "design page holds no ask: the Inbox asks the approve question" '[ "$(ask_count "$page")" -eq 0 ] && ! grep -qF "$(bash "$repo_root/scripts/page-head.sh" question spec "$design")" "$page"'
 assert "spec.md Decisions heading renamed in the page" 'grep -q "<h2>Spec choices</h2>" "$page" && ! grep -q "<h2[^>]*>Decisions</h2>" "$page"'
+assert "no plan-review.md: no Plan review block" '! grep -qF "Plan review" "$page"'
+planned="$(make_task planned code no no)"
+printf '\n## Verification plan\n\n- `unit tests`: exit 0. Evidence: check-unit.txt\n\n## Decisions\n\n- Keep the old route.\n' >> "$planned/spec.md"
+printf -- '---\nweak_checks: 1\n---\n\n- cannot-fail: `unit tests`: the rule exit 0 holds for an empty suite\n' > "$planned/plan-review.md"
+fake_build planned "$planned" --active design
+page="$(page_for planned)"
+plan_item_line="$(line_of "$page" "cannot-fail: ")"
+assert "plan-review.md: its count and items sit under the Verification plan" '[ -n "$plan_item_line" ] && [ "$plan_item_line" -gt "$(line_of "$page" "<h2>Verification plan</h2>")" ] && [ "$plan_item_line" -lt "$(line_of "$page" "<h2>Spec choices</h2>")" ] && grep -qF "Weak checks: 1" "$page"'
+assert "plan-review.md: no extra nav link" '[ "$(nav_anchors_of "$page")" = "design" ]'
+printf '\n## Verification plan\n\n- `lint`: exit 0. Evidence: check-lint.txt\n' >> "$design/spec.md"
+cp "$planned/plan-review.md" "$design/"
+fake_build plan-last "$design" --active design
+plan_item_line="$(line_of "$(page_for plan-last)" "cannot-fail: ")"
+assert "plan-review.md: a plan that ends the spec still gets the items" '[ -n "$plan_item_line" ] && [ "$plan_item_line" -gt "$(line_of "$(page_for plan-last)" "<h2>Verification plan</h2>")" ]'
 template="$(make_task template code template no)"
 fake_build template "$template" --active design
 assert "review.md with no result and no finding: no Develop details" '[ "$(nav_anchors_of "$(page_for template)")" = "design" ]'

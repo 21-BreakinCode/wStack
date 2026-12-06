@@ -44,6 +44,15 @@ Use the task slug for `<slug>`, so parallel tasks do not share a browser. To rea
 
 `video-start` needs the Playwright ffmpeg build. If it fails with "Executable doesn't exist ... ffmpeg", tell the user to run `playwright-cli install-browser ffmpeg`. Do not run it yourself.
 
+### UI rubric check
+
+A check that names `rubric: ui` is a web check that the reviewer scores from the captures. Capture it as a web check, with two more rules:
+
+- Take one screenshot at 375 px and one at 1280 px wide. Name them `<check>-375.webp` and `<check>-1280.webp`.
+- Take one screenshot after each step of the main flow that the Goal names. Name them `<check>-step-<n>.webp`. The reviewer reads images, not videos.
+
+Give each capture its own evidence line. The reviewer reads only the captures, so a missing capture is a blocking finding.
+
 ### Terminal check
 
 Record the session with VHS. Save the recording as `.webm` or `.mp4` in the `raw/` folder. Never save it as `.gif`, because `compress-media.sh` rejects GIF files.

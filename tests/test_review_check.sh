@@ -44,6 +44,12 @@ assert "counts: correctness marked blocking:no exits 1" '[ "$status" = 1 ]'
 make_review $'### F1 style blocking:no\n- Where: a.sh:1' "$good_decisions" "$good_evidence"
 status=0; bash "$script" counts "$review" >/dev/null 2>&1 || status=$?
 assert "counts: unknown kind exits 1" '[ "$status" = 1 ]'
+make_review $'### F1 ui-rubric blocking:yes\n- Where: check-3.webp\n\n### F2 design blocking:no\n- Where: b.sh:2' "$good_decisions" "$good_evidence"
+bash "$script" counts "$review" >/dev/null
+assert "counts: ui-rubric blocks and design stays non-blocking" '[ "$(fm_get "$review" blocking_findings)" = 1 ] && [ "$(fm_get "$review" non_blocking_findings)" = 1 ]'
+make_review $'### F1 ui-rubric blocking:no\n- Where: check-3.webp' "$good_decisions" "$good_evidence"
+status=0; err="$(bash "$script" counts "$review" 2>&1 >/dev/null)" || status=$?
+assert "counts: ui-rubric marked blocking:no exits 1 and names F1" '[ "$status" = 1 ] && [[ "$err" == *F1*ui-rubric* ]]'
 status=0; bash "$script" counts "$work_dir/none.md" >/dev/null 2>&1 || status=$?
 assert "counts: missing file exits 2" '[ "$status" = 2 ]'
 # RK7a: a heading that starts with ### F<n> but is not in the exact form counts as blocking

@@ -47,4 +47,9 @@ assert "risk-judge records only through risk-record.sh --source judge --command-
 assert "RF6d: risk-judge gives the quoting rule for --command and says how to pick the category" \
   'grep -qF "write each \`'"'"'\` of a value as \`'"'"'\\'"'"''"'"'\`" "$judge" && grep -qF "\`<category>\` names what the step does, in the words the guard uses" "$judge"'
 assert "risk-judge never runs the step or writes a mode file" 'grep -qF "Never run the step" "$judge" && grep -qF "Never write a mode file" "$judge"'
+reviewer="$repo_root/agents/reviewer.md"
+assert "reviewer has the blocking kind ui-rubric and design stays non-blocking" 'grep -qF "| \`ui-rubric\` | yes |" "$reviewer" && grep -qF "| \`design\` | no |" "$reviewer"'
+assert "reviewer scores the four ui criteria from 1 to 5 and a score below 3 is ui-rubric" 'grep -qF "names \`rubric: ui\`" "$reviewer" && grep -qF "Each score below 3 is a blocking finding of kind \`ui-rubric\`." "$reviewer" && [ "$(grep -cE "^- (design|originality|craft|function): " "$reviewer")" -eq 4 ]'
+assert "reviewer plan mode names the three weak kinds and the count line" 'grep -qx "## Plan mode" "$reviewer" && grep -qF -- "- \`cannot-fail\`:" "$reviewer" && grep -qF -- "- \`no-check\`:" "$reviewer" && grep -qF -- "- \`no-evidence\`:" "$reviewer" && grep -qx "weak_checks: 2" "$reviewer"'
+assert "the kind table of review-check.sh matches reviewer.md" 'grep -qF "contract-mismatch|ui-rubric) expected=\"blocking:yes\"" "$repo_root/scripts/review-check.sh"'
 finish

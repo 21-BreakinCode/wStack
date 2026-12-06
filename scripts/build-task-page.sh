@@ -49,6 +49,20 @@ body_of() {  # <file> [new name of its "## Decisions" heading]: the file without
     { print }
   ' "$1"
 }
+# Adds the weak checks of plan-review.md (written by Confirmation) at the end of the "## Verification plan" section.
+with_plan_review() {
+  local plan_review="$task_dir/plan-review.md"
+  [ -f "$plan_review" ] || { cat; return; }
+  local block="$work_dir/plan-review-block.md"
+  { printf '\n### Plan review\n\nWeak checks: %s\n\n' "$(fm_get "$plan_review" weak_checks)"; body_of "$plan_review"; echo; } > "$block"
+  awk -v block="$block" '
+    function emit(   line) { while ((getline line < block) > 0) print line; close(block); done = 1 }
+    inside && /^## / { emit(); inside = 0 }
+    $0 == "## Verification plan" { inside = 1 }
+    { print }
+    END { if (inside && !done) emit() }
+  '
+}
 without_ask() { awk '/^```ask/ { skip = 1 } !skip { print } skip && /^```$/ { skip = 0 }'; }
 # <marker>: renames the first "## " heading of stdin to "## <marker>", so the marker heading carries content and is no empty card.
 # Content with no "## " heading gets the marker line on top.
@@ -161,7 +175,7 @@ draft="$work_dir/task-draft.md"
   echo
   bash "$script_dir/page-head.sh" spec "$task_dir" | without_ask | as_section Design
   echo
-  body_of "$task_dir/spec.md" "Spec choices"
+  body_of "$task_dir/spec.md" "Spec choices" | with_plan_review
   if $develop_shown; then
     echo
     bash "$script_dir/page-head.sh" review "$task_dir" | as_section "Develop details"
