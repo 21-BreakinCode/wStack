@@ -26,6 +26,14 @@ emit_json() {  # <decision> <reason>: emit, with JSON escapes for new lines and 
     '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: $decision, permissionDecisionReason: $reason}}'
 }
 
+# Collapses ".", "..", and "//" as plain text: the folder may not exist yet, so realpath can fail.
+collapse_folder_into() {  # <variable> <folder>: an absolute folder without ".", "..", and "//"
+  local part collapsed="" IFS=/
+  case "$2" in /*) ;; *) printf -v "$1" '%s' "$2"; return 0 ;; esac
+  for part in $2; do case "$part" in ""|.) ;; ..) collapsed="${collapsed%/*}" ;; *) collapsed+="/$part" ;; esac; done
+  printf -v "$1" '%s' "${collapsed:-/}"
+}
+
 safe_git() {  # git that starts no program from the repo config (ruling R14)
   git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"
 }
@@ -72,16 +80,24 @@ records_reason="wStack: approval records change only through the approval script
 mode_files_reason="wStack: mode files change only through wstack-mode.sh and risk-record.sh"
 queue_note="It waits in the morning queue."
 
+# Records one step in the risk contract and returns the exit status of the record. errors.log names a failed record, or
+# a corrupt contract moved aside. The caller words its own answer.
+record_step() {  # <source> <command> <category> <reason> [<more risk-record.sh options>...]
+  local record_status=0 record_error
+  record_error="$(bash "$scripts_dir/risk-record.sh" --source "$1" --cwd "$cwd" --command "$2" --category "$3" \
+    --reason "$4" "${@:5}" 2>&1 >/dev/null)" || record_status=$?  # handled: stderr is logged below, and the status goes to the caller
+  if [ "$record_status" != 0 ] || [ -n "$record_error" ]; then
+    wstack_log_error "guard.sh: risk-record.sh $1 record in $cwd (exit $record_status): $record_error" \
+      || echo "guard.sh: risk-record.sh $1 record: $record_error" >&2  # logging must not block
+  fi
+  return "$record_status"
+}
+
 # Night: a step that needs the user's own yes is recorded in the morning queue and denied.
 hold_for_consent() {  # <command> <category> <reason>
-  local reason="$3" record_status=0 record_error
-  record_error="$(bash "$scripts_dir/risk-record.sh" --source consent --cwd "$cwd" --command "$1" --category "$2" \
-    --reason "night holds a step that needs the user's own yes" 2>&1 >/dev/null)" || record_status=$?  # fail open: stderr is logged below
-  [ "$record_status" = 0 ] || reason="${reason//$queue_note/The record in the morning queue failed, so note this step yourself.}"
-  if [ -n "$record_error" ]; then  # a failed record, or a corrupt contract moved aside
-    wstack_log_error "guard.sh: risk-record.sh consent record in $cwd (exit $record_status): $record_error" \
-      || echo "guard.sh: risk-record.sh consent record: $record_error" >&2  # logging must not block
-  fi
+  local reason="$3"
+  record_step consent "$1" "$2" "night holds a step that needs the user's own yes" \
+    || reason="${reason//$queue_note/The record in the morning queue failed, so note this step yourself.}"
   emit_json deny "${reason%$'\n'}"
 }
 
@@ -112,11 +128,7 @@ if [ "$tool_name" = "Write" ] || [ "$tool_name" = "Edit" ]; then
     /*) ;;
     *) file_path="$cwd/$file_path" ;;
   esac
-  # Collapse ".", "..", and "//" as plain text: the file may not exist yet, so realpath can fail.
-  resolved_path="" IFS=/
-  for part in $file_path; do
-    case "$part" in ""|.) ;; ..) resolved_path="${resolved_path%/*}" ;; *) resolved_path+="/$part" ;; esac
-  done
+  collapse_folder_into resolved_path "/$file_path"  # the leading / collapses a path under a relative cwd too
   # Ruling RF6c (6): a case-insensitive volume finds ~/.WSTACK/GUARD-OFF as ~/.wstack/guard-off.
   lower_into lower_path "$resolved_path"
   case "$lower_path" in
@@ -363,12 +375,6 @@ judge_segment() {
   return 0
 }
 
-# Prints the category of a step that other people can see, or nothing (spec "Guard rules", the queue).
-# quiet_check.py reads the whole command with shlex. It prints "unreadable" when it cannot read the command.
-queue_category() {  # <command text>
-  printf '%s' "$1" | python3 "$scripts_dir/lib/quiet_check.py" "${deploy_commands[@]}"
-}
-
 # Rule 1 (spec section 5): the reason for a tree approval, from plan.json and git. Never fetches.
 tree_approval_reason() {  # <segment>
   local word stack_id="" tree="" task_id="" seen_script=0 next="" plan app branch sha default counts status_lines state reason_text
@@ -557,6 +563,7 @@ if [ "$exemption_allowed" = 1 ]; then
 fi
 # Only the rules below read the default branch and wStack.yaml, so a read-only command starts no git.
 settings_cache_init "$cwd"  # night_on and queue_on below, and risk-record.sh, then find wStack.yaml without git
+settings_time_init  # and read the clock with one date start
 default_branch="$(safe_git -C "$cwd" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"  # expected: no origin/HEAD falls back to main and master below
 default_branch="${default_branch#origin/}"
 if [ -n "$default_branch" ]; then default_branches=("$default_branch"); else default_branches=(main master); fi
@@ -597,14 +604,9 @@ fi
 # queue_folder names the folder whose night + team rule queued the step.
 queue_folder="$cwd"
 queue_step() {  # <category>: records the command with --source queue and denies it
-  local queue_reason="wStack night: $1 waits in the morning queue for $queue_folder (audience team)." queue_record_status=0 queue_record_error
-  queue_record_error="$(bash "$scripts_dir/risk-record.sh" --source queue --cwd "$cwd" --command "$command_text" --category "$1" \
-    --reason "night queues a step that other people can see (audience team in $queue_folder)" 2>&1 >/dev/null)" || queue_record_status=$?  # fail open: stderr is logged below
-  [ "$queue_record_status" = 0 ] || queue_reason="wStack night: $1 was not saved in the morning queue, so note this step yourself."
-  if [ "$queue_record_status" != 0 ] || [ -n "$queue_record_error" ]; then  # a failed record, or a corrupt contract moved aside
-    wstack_log_error "guard.sh: risk-record.sh queue record in $cwd (exit $queue_record_status): $queue_record_error" \
-      || echo "guard.sh: risk-record.sh queue record: $queue_record_error" >&2  # logging must not block
-  fi
+  local queue_reason="wStack night: $1 waits in the morning queue for $queue_folder (audience team)."
+  record_step queue "$command_text" "$1" "night queues a step that other people can see (audience team in $queue_folder)" \
+    || queue_reason="wStack night: $1 was not saved in the morning queue, so note this step yourself."
   emit_json deny "$queue_reason"
 }
 # The mode and audience of a folder, read once per folder: settings_cache_init holds only the hook cwd.
@@ -645,12 +647,6 @@ target_cd_command="^[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|if|elif|w
 # (logical: "a/.." is the folder itself) and kept once. Past max_base_folders the guard stops reading, and the command
 # counts as one it cannot read, so a long chain of cd steps never runs past the hook timeout.
 max_base_folders=16 base_folder_count=1 folders_overflow=0
-collapse_folder_into() {  # <variable> <folder>: an absolute folder without ".", "..", and "//"
-  local part collapsed="" IFS=/
-  case "$2" in /*) ;; *) printf -v "$1" '%s' "$2"; return 0 ;; esac
-  for part in $2; do case "$part" in ""|.) ;; ..) collapsed="${collapsed%/*}" ;; *) collapsed+="/$part" ;; esac; done
-  printf -v "$1" '%s' "${collapsed:-/}"
-}
 base_folders="$cwd" all_folders="$cwd"$'\n' segment_count=0
 segment_base_list=()
 while IFS= read -r segment; do
@@ -681,7 +677,9 @@ fi
 # folder of the command, the hook cwd included, is night with audience team.
 queued_category=""
 if any_folder_is "night team" "$all_folders"; then
-  queued_category="$(queue_category "$command_text")" || queued_category="unreadable"  # a failed check queues the step
+  # The category of a step that other people can see, or nothing (spec "Guard rules", the queue). quiet_check.py reads
+  # the whole command with shlex. It prints "unreadable" when it cannot read the command.
+  queued_category="$(printf '%s' "$command_text" | python3 "$scripts_dir/lib/quiet_check.py" "${deploy_commands[@]}")" || queued_category="unreadable"  # a failed check queues the step
   [ "$queued_category" != unreadable ] || queued_category="unreadable command"
 fi
 if [ -n "$queued_category" ]; then queue_step "$queued_category"; exit 0; fi
@@ -808,31 +806,9 @@ allow_covers() {  # <segment> <classes, joined by commas> <folder>
     [ "$covered" = 1 ] || return 1
   done
 }
-# Rates one risky segment. Ranks: 0 runs, 1 the judge decides, 2 asks (queued at night), 3 queued. The strictest
-# segment wins for the command. Only a plain command gets the grants of the hook cwd: audience me and allow_risk_move.
-rate_segment() {  # <segment> <classes>
-  local rank
-  if [ "$plain_command" = 0 ]; then  # no grant: queued if a target folder is night + team, the judge at night, else ask
-    if any_folder_is "night team" "$all_folders"; then rank=3
-    elif any_folder_is night "$all_folders"; then rank=1; judge_mode=night
-    else rank=2; fi
-  else
-    read_folder "$cwd"
-    case "$folder_mode $folder_audience" in
-      "night team") rank=3; queue_folder="$cwd" ;;
-      *" me")
-        if [ -z "$2" ]; then rank=1; [ "$folder_mode" = day ] || judge_mode=night
-        else rank=0; run_by_audience=1; run_mode="$folder_mode"; fi ;;
-      *)
-        if [ -n "$2" ] && allow_covers "$1" "$2" "$cwd"; then
-          rank=0
-          [ -n "$allow_note" ] || allow_note="wStack day: allow_risk_move ${2//,/ and } covers $reason. Undo: $(allow_risk_move_undo "${2%%,*}" "$cwd")"
-        else rank=2; fi ;;
-    esac
-  fi
-  [ "$rank" -le "$risky_rank" ] || risky_rank="$rank"
-}
-# Every risky segment counts: the first reason names the step.
+# Every risky segment counts: the first reason names the step. Each one gets a rank: 0 runs, 1 the judge decides, 2 asks
+# (queued at night), 3 queued. The strictest segment wins for the command. Only a plain command gets the grants of the
+# hook cwd: audience me and allow_risk_move.
 first_reason="" undo=yes risky_rank=0 judge_mode=day run_mode="" run_by_audience=0 allow_note="" segment_index=0
 while IFS= read -r segment; do
   segment_bases="${segment_base_list[segment_index]}"
@@ -842,56 +818,61 @@ while IFS= read -r segment; do
   [ -n "$reason" ] || continue
   [ -n "$first_reason" ] || first_reason="$reason"
   case ",$step_class," in *,repo-delete,*|*,r2-delete,*) undo=no ;; esac
-  rate_segment "$segment" "$step_class"
+  if [ "$plain_command" = 0 ]; then  # no grant: queued if a target folder is night + team, the judge at night, else ask
+    if any_folder_is "night team" "$all_folders"; then rank=3
+    elif any_folder_is night "$all_folders"; then rank=1; judge_mode=night
+    else rank=2; fi
+  else
+    read_folder "$cwd"
+    case "$folder_mode $folder_audience" in
+      "night team") rank=3; queue_folder="$cwd" ;;
+      *" me")
+        if [ -z "$step_class" ]; then rank=1; [ "$folder_mode" = day ] || judge_mode=night
+        else rank=0; run_by_audience=1; run_mode="$folder_mode"; fi ;;
+      *)
+        if [ -n "$step_class" ] && allow_covers "$segment" "$step_class" "$cwd"; then
+          rank=0
+          [ -n "$allow_note" ] || allow_note="wStack day: allow_risk_move ${step_class//,/ and } covers $reason. Undo: $(allow_risk_move_undo "${step_class%%,*}" "$cwd")"
+        else rank=2; fi ;;
+    esac
+  fi
+  [ "$rank" -le "$risky_rank" ] || risky_rank="$rank"
 done <<< "$separated"
 reason="$first_reason"
 
-# A --source night entry lists a step in the report. The audience or the night rules allow the step already, so a failed
-# record never blocks it (ruling 3): errors.log names the failure.
-record_night() {  # <category> <reason> [<undo>]
-  local record_status=0 record_error undo_args=()
-  [ -z "${3-}" ] || undo_args=(--undo "$3" --reach self)
-  record_error="$(bash "$scripts_dir/risk-record.sh" --source night --cwd "$cwd" --command "$command_text" --category "$1" \
-    ${undo_args[@]+"${undo_args[@]}"} --reason "$2" 2>&1 >/dev/null)" || record_status=$?  # fail open: the step is allowed, and errors.log names the failure below
-  if [ "$record_status" != 0 ] || [ -n "$record_error" ]; then
-    wstack_log_error "guard.sh: risk-record.sh night record in $cwd (exit $record_status): $record_error" \
-      || echo "guard.sh: risk-record.sh night record: $record_error" >&2  # logging must not block
-  fi
-}
-# The judge decides a risky step that no rule places, with audience me. A judgment is bound to the exact command text
-# and folder. lookup prints the decision as its last line, after any stderr line that names a corrupt contract.
-judge_step() {  # <night|day>: returns on proceed. Denies on hold or stop. With no judgment, denies at night and asks by day.
-  local lookup_output judgment
-  lookup_output="$(bash "$scripts_dir/risk-record.sh" lookup --cwd "$cwd" --command "$command_text" 2>&1)" \
-    && judgment="${lookup_output##*$'\n'}" || judgment=none  # handled: no judgment means deny or ask below (fail closed), and the reason is logged
-  if [ "$lookup_output" != "$judgment" ]; then
-    wstack_log_error "guard.sh: risk-record.sh lookup in $cwd: $lookup_output" || echo "guard.sh: risk-record.sh lookup: $lookup_output" >&2  # logging must not block
-  fi
-  case "$judgment" in
-    proceed) return 0 ;;
-    hold) emit_json deny "wStack $1: hold (level 2): $reason" ;;
-    stop) emit_json deny "wStack $1: stop (level 3): $reason" ;;
-    *) if [ "$1" = night ]; then
-         emit_json deny "wStack night: no risk judgment for this step in folder $cwd. Run the wstack:risk-judge agent on it with that folder, then run it again."
-       else
-         emit ask "wStack guard: $reason. This step cannot be undone. Ask the user first."
-       fi ;;
-  esac
-  exit 0
-}
 # Acts on the rank of the risky segments. 3 queues. 2 queues at night and returns by day for the caller to ask. 1 runs
 # the judge. 0 records an audience me step. Sets risky_allow_line for an allowed step.
+# A --source night entry lists a step in the report. The audience or the night rules allow the step already, so a failed
+# record never blocks it (ruling 3): errors.log names the failure.
 risky_allow_line=""
 risky_outcome() {  # <night|day>: the mode of the hook cwd
+  local lookup_output judgment
   [ -n "$reason" ] || return 0  # expected: no risky step, so nothing to rate
   case "$risky_rank" in
     3) queue_step "$reason"; exit 0 ;;
     2) [ "$1" = day ] && return 0; queue_step "$reason"; exit 0 ;;
     1) [ "$1" = day ] || judge_mode=night
-       judge_step "$judge_mode"
+       # The judge decides a risky step that no rule places, with audience me. A judgment is bound to the exact command
+       # text and folder. lookup prints the decision as its last line, after any stderr line that names a corrupt contract.
+       lookup_output="$(bash "$scripts_dir/risk-record.sh" lookup --cwd "$cwd" --command "$command_text" 2>&1)" \
+         && judgment="${lookup_output##*$'\n'}" || judgment=none  # handled: no judgment means deny or ask below (fail closed), and the reason is logged
+       if [ "$lookup_output" != "$judgment" ]; then
+         wstack_log_error "guard.sh: risk-record.sh lookup in $cwd: $lookup_output" || echo "guard.sh: risk-record.sh lookup: $lookup_output" >&2  # logging must not block
+       fi
+       case "$judgment" in  # a proceed goes on; hold and stop deny; no judgment denies at night and asks by day
+         proceed) ;;
+         hold) emit_json deny "wStack $judge_mode: hold (level 2): $reason"; exit 0 ;;
+         stop) emit_json deny "wStack $judge_mode: stop (level 3): $reason"; exit 0 ;;
+         *) if [ "$judge_mode" = night ]; then
+              emit_json deny "wStack night: no risk judgment for this step in folder $cwd. Run the wstack:risk-judge agent on it with that folder, then run it again."
+            else
+              emit ask "wStack guard: $reason. This step cannot be undone. Ask the user first."
+            fi
+            exit 0 ;;
+       esac
        risky_allow_line="wStack $judge_mode: a proceed judgment covers $reason" ;;
     *) if [ "$run_by_audience" = 1 ]; then
-         record_night "$reason" "audience me runs a risky step" "$undo"
+         record_step night "$command_text" "$reason" "audience me runs a risky step" --undo "$undo" --reach self || true  # handled: record_step logged the failure, and the step runs (ruling 3)
          risky_allow_line="wStack $run_mode: audience me runs $reason"
        else
          risky_allow_line="$allow_note"
@@ -899,9 +880,10 @@ risky_outcome() {  # <night|day>: the mode of the hook cwd
   esac
 }
 
+read_folder "$cwd"  # the cached mode of the hook cwd: no second mode_with_source
 # Night (spec "Guard rules"): the guard never asks. It allows or denies, then exits.
-night_decision() {
-  local category hold_categories="" hold_lines="" run_categories="" allow_lines=""
+if [ "$folder_mode" = night ]; then
+  hold_categories="" hold_lines="" run_categories="" allow_lines=""
   while IFS= read -r category; do
     case "$category" in
       "") ;;
@@ -914,15 +896,13 @@ night_decision() {
   risky_outcome night
   [ -z "$risky_allow_line" ] || allow_lines+="$risky_allow_line"$'\n'
   if [ -n "$run_categories" ]; then
-    record_night "$run_categories" "night runs a /stack approval and lists it in the report"
+    record_step night "$command_text" "$run_categories" "night runs a /stack approval and lists it in the report" || true  # handled: record_step logged the failure, and the step runs (ruling 3)
     allow_lines+="wStack night: $run_categories runs and is listed in the report."$'\n'
   fi
   [ -n "$allow_lines" ] || exit 0  # expected: no risky step found
   emit_json allow "${allow_lines%$'\n'}"
   exit 0
-}
-read_folder "$cwd"  # the cached mode of the hook cwd: no second mode_with_source
-if [ "$folder_mode" = night ]; then night_decision; fi
+fi
 
 # Day in the hook cwd: a step that a night team repository sees is queued first. Then the stack rules ask. Then each
 # risky segment follows its folder: audience me runs, and audience team asks unless allow_risk_move names it.
