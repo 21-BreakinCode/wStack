@@ -43,9 +43,9 @@ Run all remaining targets that need no approval first. Then handle the ones that
 
 Read the mode once, before the first target: run `bash "$scripts/wstack-mode.sh" status` and read its `mode:` and `audience:` lines. The night queue is on when the mode is `night` and the audience is `team`.
 
-With the night queue on, a target that other people can see is queued. Do not ship it. The scripts and the guard record each queued step themselves, in the morning queue. Append the Target name of each queued target to the `held` list of `report.md`. `held` is the internal name of the key, and it stays so, because `review-check.sh` reads it. The list is a one-line JSON string array, for example `["pull request"]`, because `review-check.sh` fails the gate on any other form. A queued target shows as the exit 4 of `pr-attach.sh` (the text `queued: night`) or a guard deny with the night text. After the last target, set `status` to `waiting-user`, append one stop item with `"stage":"deliver"` and the reason `night queue: <targets>`, and stop. Keep the worktree while a target waits: do not remove it.
+With the night queue on, a target that other people can see is queued. Do not ship it. The scripts and the guard record each queued step themselves, in the morning queue. Append the Target name of each queued target to the `held` list of `report.md`. `held` is the internal name of the key, and it stays so, because `review-check.sh` reads it. The list is a one-line JSON string array, for example `["pull request"]`, because `review-check.sh` fails the gate on any other form. A queued target shows as the exit 4 of `pr-attach.sh` (the text `queued: night`) or a guard deny with the night text. After the last target, set `status` to `waiting-user`, append one stop item for each queued target with `"stage":"deliver"`, its `"target"`, and the reason `night queue: <target>`, and stop. Keep the worktree while a target waits: do not remove it.
 
-After the stop item, post one Inbox ask "Ship the queued steps?". Write `$task_dir/ask-queue.md` with one `:::question` block, the choices `Ship now` and `Wait`, and the line `Recommended: Wait`. Ask with it as "Post the ask" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/inbox.md` says. The typed words are `ship` and `wait`. An answer of `Ship now` resumes the task in day mode (the user's answer counts as the user's own request to run `/wstack:mode day`). Deliver then ships the queued targets the normal way. Name the task page in the reply, as the link that `bash "$scripts/page-url.sh" "$HOME/.wstack/pages/<task_id>/task.html" develop-details` prints: with the green stack run of Verify, it is the last step of a queued task. The user can also run `/wstack:mode day` and resume the task.
+After the stop item, post one Inbox ask "Ship the queued steps?". Write `$task_dir/ask-queue.md` with one `:::question` block, the choices `Ship now` and `Wait`, and the line `Recommended: Wait`. Ask with it as "Post the ask" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/inbox.md` says. The typed words are `ship` and `wait`. Deliver never runs `/wstack:mode day` itself: only the user does. An answer of `Ship now` resumes the task, and "Queued targets" in "After the user answers" says what Deliver does next. Name the task page in the reply, as the link that `bash "$scripts/page-url.sh" "$HOME/.wstack/pages/<task_id>/task.html" develop-details` prints: with the green stack run of Verify, it is the last step of a queued task. The user can also run `/wstack:mode day` and resume the task.
 
 `pr-attach.sh` exit 4 means queued: the night queue is on, so the pull request target is queued.
 
@@ -155,7 +155,7 @@ If `ship_approved_at` in `report.md` is set, the user picked Deliver on the ship
 
 ## After the user answers
 
-This rule runs the same way in the same session and in a resumed task. If `status` is `waiting-user`, a target failed. Go to "Retry a failed target". Otherwise find the first remaining target that needs approval and handle only that one. Ask the user about the next one in the same reply when the user has not answered it yet.
+This rule runs the same way in the same session and in a resumed task. If `status` is `waiting-user` and the last stop item has the reason `night queue: <target>`, go to "Queued targets". If `status` is `waiting-user` for any other reason, a target failed. Go to "Retry a failed target". Otherwise find the first remaining target that needs approval and handle only that one. Ask the user about the next one in the same reply when the user has not answered it yet.
 
 - No: keep `status` as `awaiting-deliver-approval`. Ask what to change. If the user wants to drop the target, remove it from the spec's `## Deliver targets` first. A dropped target does not remain. Then go on as in "When no target remains". If the user wants a change to the work, write a `step` line in `run-log.md` with the change. Set `result` in `review.md` to empty and `status` to `executing`. Make the change as "An edit after the last review" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/verify.md` says. That rule clears `ship_approved_at`. Set `status` to `verifying` before you run the Order of Verify again, so the task stops at a new ship ask.
 - Yes: set `approved_at` in `report.md` to `date -u +%Y-%m-%dT%H:%M:%SZ`. Run the target.
@@ -163,6 +163,14 @@ This rule runs the same way in the same session and in a resumed task. If `statu
 ### Other targets
 
 Run the target. Record its URL and its undo, or `"undo":"none"` if it has none.
+
+### Queued targets
+
+The queued targets are the `target` values of the stop items with the reason `night queue: <target>`. Read the answer to `$task_dir/ask-queue.md` as "Read the answer" in `${CLAUDE_PLUGIN_ROOT}/skills/start-task/references/inbox.md` says, with the caller `ask-queue`. A typed `ship` counts as Ship. A typed `wait`, or no pick, counts as Wait.
+
+- Ship, and the `mode:` line of `bash "$scripts/wstack-mode.sh" status` reads `day`: ship each queued target as "Yes" says. Then run `mv "$task_dir/ask-queue.md" "$task_dir/ask-queue.done.md"` and go on as in "When no target remains".
+- Ship, and the `mode:` line still reads `night`: keep `status` as `waiting-user`. Tell the user that the night window is still on, and that `/wstack:mode day` (the user's own command) or the morning ends it. Do not run it.
+- Wait, or no pick: keep `status` as `waiting-user` and keep the queue. End the reply.
 
 ### Retry a failed target
 

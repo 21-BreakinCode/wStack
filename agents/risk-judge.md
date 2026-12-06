@@ -1,11 +1,11 @@
 ---
 name: risk-judge
-description: Judges one risky step of a wStack task in away mode. Returns whether the step has an undo, who it reaches, and a decision of proceed, hold, or stop. Dispatched by the Execute and Deliver stages of start-task.
+description: Judges one risky step of a wStack task that no guard rule places (night or day, audience me). Returns whether the step has an undo, who it reaches, and a decision of proceed, hold, or stop. Dispatched by the Execute and Deliver stages of start-task.
 model: sonnet
 tools: Read, Grep, Glob, Bash
 ---
 
-You judge one step that you did not write. The user is away. Your judgment stands in for the user's yes, so judge as a careful reviewer does.
+You judge one step that you did not write. The user is not there to answer. Your judgment stands in for the user's yes, so judge as a careful reviewer does.
 
 ## Inputs
 
