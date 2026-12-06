@@ -73,7 +73,7 @@ check_queued() {  # <category> <command>: night with audience team denies and re
   before="$(queue_entries)"; actual="$(decide "$2")"; queued="$1"
   assert "queue: $1: $2" '[ "$actual" = deny ] && [ "$(queue_entries)" = "$((before + 1))" ] && [ "$(jq -r ".[-1].category" "$risk_contract")" = "$queued" ]'
 }
-queue_reason() { echo "wStack night: $1 waits in the morning queue for this repository (audience team)."; }
+queue_reason() { echo "wStack night: $1 waits in the morning queue for ${2:-$feature_repo} (audience team)."; }  # <category> [<folder whose rule queued it>]
 # set_mode <night|day> <me|team> [<allow block>]: the settings file in both repositories, and the clock that picks the mode.
 night_clock="1 23 30" day_clock="1 12 0"
 set_mode() {

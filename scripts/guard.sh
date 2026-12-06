@@ -155,20 +155,25 @@ deploy_commands=("npm publish" "gh release create" "docker push" "terraform appl
 # force-push, or branch-delete. The class reads every word, so the word order never picks it. --mirror, --all, and a
 # push with two kinds (a force push to the default branch) set no class: no rule places them, so the judge or the user does.
 push_is_risky() {  # <words...>, starting at the word "git"
-  local word bare repo_dir="" current positional=0 seen_push=0 skip_next="" refspec_is_current=0 push_kinds="" base branch_dir
+  local word bare repo_dir="" git_dir="" git_dir_path current positional=0 seen_push=0 skip_next="" refspec_is_current=0 push_kinds="" base branch_dir
   add_push_kind() { [[ "$push_kinds" == *" $1"* ]] || push_kinds+=" $1"; }
   push_class=""
   shift  # drop "git"
   for word in "$@"; do
     word="${word//[\'\"]/}"
     if [ -n "$skip_next" ]; then
-      [ "$skip_next" = "C" ] && repo_dir="$word"
+      case "$skip_next" in
+        C) case "$word" in /*) repo_dir="$word" ;; *) repo_dir="${repo_dir:+$repo_dir/}$word" ;; esac ;;  # a relative -C counts from the one before it
+        G) git_dir="$word" ;;
+      esac
       skip_next=""; continue
     fi
     if [ "$seen_push" = 0 ]; then
       case "$word" in
         -C) skip_next="C" ;;
         -c) skip_next="c" ;;
+        --git-dir) skip_next="G" ;;
+        --git-dir=*) git_dir="${word#*=}" ;;
         -*) ;;
         push) seen_push=1 ;;
         *) return 1 ;;  # another git subcommand
@@ -194,10 +199,16 @@ push_is_risky() {  # <words...>, starting at the word "git"
   done
   [ "$seen_push" = 1 ] || return 1
   if [[ "$push_kinds" != *push-main* ]] && { [ "$positional" -le 1 ] || [ "$refspec_is_current" = 1 ]; }; then  # no refspec, HEAD, or @: pushes the current branch
-    # The branch of each folder the segment can run in: the hook cwd, or the folders of earlier cd steps.
+    # The branch of each folder the segment can run in: the hook cwd and the folders of earlier cd steps, with the -C
+    # folder joined once, or the --git-dir folder.
     while IFS= read -r base; do
       case "$repo_dir" in "") branch_dir="${base:-$cwd}" ;; /*) branch_dir="$repo_dir" ;; *) branch_dir="${base:-$cwd}/$repo_dir" ;; esac
-      current="$(safe_git -C "$branch_dir" symbolic-ref --short HEAD 2>/dev/null || true)"  # expected: a detached HEAD or no repository is no default branch
+      if [ -n "$git_dir" ]; then
+        case "$git_dir" in /*) git_dir_path="$git_dir" ;; *) git_dir_path="$branch_dir/$git_dir" ;; esac
+        current="$(safe_git --git-dir="$git_dir_path" symbolic-ref --short HEAD 2>/dev/null || true)"  # expected: a folder that is no git folder is no default branch
+      else
+        current="$(safe_git -C "$branch_dir" symbolic-ref --short HEAD 2>/dev/null || true)"  # expected: a detached HEAD or no repository is no default branch
+      fi
       for bare in "${default_branches[@]}"; do
         [ "$current" != "$bare" ] || add_push_kind push-main
         [ "$switches_to_default" != 1 ] || add_push_kind push-main  # an earlier segment switched to the default branch
@@ -227,27 +238,31 @@ cd_folder_word() {  # <segment>
   printf '%s\n' "$dir"
 }
 
-# Prints the folders a git segment runs in: its -C folder against each base folder, else the base folders.
-# Fails for a -C folder that is not a literal, more than one -C, or a segment that xargs cannot read.
-git_c_folders() {  # <segment> <base folders, one per line>
-  local words_text word next="" seen_git=0 dir="" c_count=0 base folders=""
-  words_text="$(printf '%s\n' "$1" | xargs printf '%s\n' 2>/dev/null)" || return 1  # expected: quotes xargs cannot read are a folder the guard cannot read
+# Prints the folders a git segment names before its subcommand: each -C folder (a relative -C counts from the one
+# before it), --git-dir, and --work-tree, against each base folder. A value that is not a literal is skipped: these
+# folders only make the night queue stricter, never grant a step (review fix 2).
+git_target_folders() {  # <segment> <base folders, one per line>
+  local words_text word next="" seen_git=0 dir="" base folders="" values=""
+  words_text="$(printf '%s\n' "$1" | xargs printf '%s\n' 2>/dev/null)" || return 0  # expected: quotes xargs cannot read name no folder the guard can read
   while IFS= read -r word; do
-    if [ -n "$next" ]; then [ "$next" = C ] && { dir="$word"; c_count=$((c_count + 1)); }; next=""; continue; fi
+    if [ -n "$next" ]; then
+      case "$next" in C) case "$word" in /*) dir="$word" ;; *) dir="${dir:+$dir/}$word" ;; esac; values+="$dir"$'\n' ;; G) values+="$word"$'\n' ;; esac
+      next=""; continue
+    fi
     if [ "$seen_git" = 0 ]; then [ "${word##*/}" != git ] || seen_git=1; continue; fi
-    case "$word" in -C) next=C ;; -c) next=value ;; -*) ;; *) break ;; esac
+    case "$word" in
+      -C) next=C ;; --git-dir|--work-tree) next=G ;; -c) next=value ;;
+      --git-dir=*|--work-tree=*) values+="${word#*=}"$'\n' ;;
+      -*) ;; *) break ;;
+    esac
   done <<< "$words_text"
-  [ "$c_count" -le 1 ] || return 1
-  if [ -z "$dir" ]; then printf '%s\n' "$2"; return 0; fi
-  case "$dir" in
-    *'$'*|*'`'*|*[*?[{]*) return 1 ;;
-    "~"|"~/"*) dir="$HOME${dir#\~}" ;;
-    "~"*) return 1 ;;
-  esac
-  while IFS= read -r base; do
-    case "$dir" in /*) folders+="$dir"$'\n' ;; *) folders+="$base/$dir"$'\n' ;; esac
-  done <<< "$2"
-  printf '%s\n' "${folders%$'\n'}"
+  while IFS= read -r dir; do
+    case "$dir" in ""|*'$'*|*'`'*|*[*?[{]*|"~"[!/]*) continue ;; "~"|"~/"*) dir="$HOME${dir#\~}" ;; esac
+    while IFS= read -r base; do
+      case "$dir" in /*) folders+="$dir"$'\n' ;; *) folders+="$base/$dir"$'\n' ;; esac
+    done <<< "$2"
+  done <<< "$values"
+  printf '%s' "$folders"
 }
 
 # Read-only exemption. Off when the whole command can run text as code or fan out to another command.
@@ -299,7 +314,8 @@ judge_segment() {
     [[ "$segment" =~ ^[[:space:]]*${command_prefix}${optional_quote}([^[:space:]]*/)?git${optional_quote}${cf_flags}${space}(checkout|switch)([[:space:]]+-[^[:space:]]+)*${space}${optional_quote}${bare}${optional_quote}([^[:alnum:]_./-]|$) ]] && switches_to_default=1
   done
   if [[ "$segment" =~ ${start}gh${cf_flags}${space}pr${cf_flags}${space}merge ]]; then
-    if [[ "$segment" =~ [[:space:]](-d|--delete-branch)([[:space:]]|$) ]]; then add_risky_kind "a pull request merge" merge,branch-delete
+    # --delete-branch with or without a value, or a short flag cluster with d (-d, -sd, -ds)
+    if [[ "$segment" =~ [[:space:]]${optional_quote}(-[a-zA-Z]*d[a-zA-Z]*|--delete-branch(=[^[:space:]]*)?)${optional_quote}([[:space:]]|$) ]]; then add_risky_kind "a pull request merge" merge,branch-delete
     else add_risky_kind "a pull request merge" merge; fi
   elif [[ "$segment" =~ ${start}gh${space}api.*pulls/[^[:space:]]+/merge ]]; then
     add_risky_kind "a pull request merge through the API" merge
@@ -570,10 +586,12 @@ if [[ "$command_text" != *'`'* && "$command_text" != *'$('* \
   exit 0
 fi
 # Night with audience team (spec "Guard rules"): a step that other people can see waits in the morning queue.
+# queue_folder names the folder whose night + team rule queued the step.
+queue_folder="$cwd"
 queue_step() {  # <category>: records the command with --source queue and denies it
-  local queue_reason="wStack night: $1 waits in the morning queue for this repository (audience team)." queue_record_status=0 queue_record_error
+  local queue_reason="wStack night: $1 waits in the morning queue for $queue_folder (audience team)." queue_record_status=0 queue_record_error
   queue_record_error="$(bash "$scripts_dir/risk-record.sh" --source queue --cwd "$cwd" --command "$command_text" --category "$1" \
-    --reason "night queues a step that other people can see (audience team)" 2>&1 >/dev/null)" || queue_record_status=$?  # fail open: stderr is logged below
+    --reason "night queues a step that other people can see (audience team in $queue_folder)" 2>&1 >/dev/null)" || queue_record_status=$?  # fail open: stderr is logged below
   [ "$queue_record_status" = 0 ] || queue_reason="wStack night: $1 was not saved in the morning queue, so note this step yourself."
   if [ "$queue_record_status" != 0 ] || [ -n "$queue_record_error" ]; then  # a failed record, or a corrupt contract moved aside
     wstack_log_error "guard.sh: risk-record.sh queue record in $cwd (exit $queue_record_status): $queue_record_error" \
@@ -593,52 +611,46 @@ read_folder() {  # <folder>: sets folder_mode (night|day) and folder_audience (m
   folder_audience="$(settings_audience "$1")"
   folder_settings+="$1"$'\t'"$folder_mode $folder_audience"$'\n'
 }
-any_folder_is() {  # <night team|night> <folders, one per line>: succeeds when a folder is in that mode (and audience)
+any_folder_is() {  # <night team|night> <folders, one per line>: succeeds when a folder is in that mode (and audience), and sets queue_folder to it
   local folder
   while IFS= read -r folder; do
     [ -n "$folder" ] || continue
     read_folder "$folder"
     [ "$folder_mode" = night ] || continue
-    [ "$1" = night ] || [ "$folder_audience" = team ] && return 0
+    if [ "$1" = night ] || [ "$folder_audience" = team ]; then queue_folder="$folder"; return 0; fi
   done <<< "$2"
   return 1
 }
-# Target folders (review fix 1): the rules of the repository a segment acts on count, not those of the hook cwd. A segment
-# runs in the hook cwd, in the folder of an earlier cd or pushd, or in its git -C folder. A subshell, a pipe, a background
-# step, or popd can leave a cd behind, so in such a command every folder the command visits counts for each later segment.
-# gh -R, --repo, or GH_REPO, or a folder the guard cannot read, leaves the segment unresolved.
+# Review fix 2, the grant rule: audience me and allow_risk_move apply only to a plain command, one that provably runs in
+# the hook cwd's repository. A command that changes folder, names another repository or git folder, or runs text as
+# code gets no grant: by day it asks, and at night the queue or the judge decides.
+not_plain_command='(^|[^[:alnum:]_.-])(cd|pushd|popd|eval)([^[:alnum:]_.-]|$)|[[:space:]]-C([[:space:]]|$)|--git-dir|--work-tree|GIT_DIR|GIT_WORK_TREE|core\.worktree|[[:space:]](-R|--repo)([[:space:]=]|$)|GH_REPO|https?://|git@|repos/[^/[:space:]]+/[^/[:space:]]+|(^|[^[:alnum:]_.-])(bash|sh|zsh)[[:space:]]+-[a-z]*c|[()`]'
+plain_command=1; [[ "$command_text" =~ $not_plain_command ]] && plain_command=0
+# Target folders: the hook cwd, each literal cd or pushd folder (a relative one counts from each folder before it), and
+# each git -C, --git-dir, and --work-tree folder. They only make the night queue stricter: a folder the guard cannot read
+# adds nothing, and the hook cwd always counts, so a cd that fails never hides a step (review fix 2). push_is_risky
+# reads the branch of each base folder (segment_base_list).
 cd_command='^[[:space:]]*((then|do|else|\{|!|builtin|command)[[:space:]]+)*(cd|pushd)([[:space:]]|$)'
-folders_can_stay='[()`]|(^|[^|])\|([^|]|$)|(^|[^&>])&([^&>]|$)|(^|[^[:alnum:]_])popd([^[:alnum:]_]|$)'
-gh_other_repo="${start}gh[[:space:]].*[[:space:]](-R|--repo)([[:space:]=]|[^[:space:]-])"
-union_folders=0; [[ "$command_text" =~ $folders_can_stay ]] && union_folders=1
-base_folders="$cwd" base_unresolved=0 all_folders="$cwd" run_folders="" any_unresolved=0 segment_count=0
-segment_folder_list=() segment_unresolved=()
+# The queue also reads a cd after if, while, or until, and inside bash -c or eval, where a quote can stay open.
+target_cd_command="^[[:space:]]*((if|elif|while|until|then|do|else|\\{|!|builtin|command|env|eval|bash|sh|zsh|-c)[[:space:]]+)*${optional_quote}(cd|pushd)([[:space:]]|$)"
+base_folders="$cwd" all_folders="$cwd"$'\n' segment_count=0
+segment_base_list=()
 while IFS= read -r segment; do
-  folders="$base_folders" unresolved="$base_unresolved"
-  if [[ "$segment" =~ $cd_command ]]; then
-    if cd_dir="$(cd_folder_word "$segment")"; then
-      new_base=""
-      while IFS= read -r base; do case "$cd_dir" in /*) new_base+="$cd_dir"$'\n' ;; *) new_base+="$base/$cd_dir"$'\n' ;; esac; done <<< "$base_folders"
-      new_base="${new_base%$'\n'}"; all_folders+=$'\n'"$new_base"
-      if [ "$union_folders" = 1 ]; then base_folders+=$'\n'"$new_base"; else base_folders="$new_base"; fi
-    else
-      base_unresolved=1
-    fi
-    folders=""  # a cd step itself shows nothing to anyone
-  elif [[ "$segment" == *git* && "$segment" =~ [[:space:]]-C ]]; then
-    if git_folders="$(git_c_folders "$segment" "$base_folders")"; then folders="$git_folders"; all_folders+=$'\n'"$folders"; else unresolved=1; fi
+  segment_base_list[segment_count]="$base_folders"; segment_count=$((segment_count + 1))
+  if [[ "$segment" =~ $target_cd_command ]]; then
+    cd_dir="$(cd_folder_word "$segment" || cd_folder_word "${segment//[\'\"]/}")" || continue  # handled: a folder the guard cannot read adds no folder, and the grant rule refuses the command
+    new_base=""
+    while IFS= read -r base; do case "$cd_dir" in /*) new_base+="$cd_dir"$'\n' ;; *) new_base+="$base/$cd_dir"$'\n' ;; esac; done <<< "$base_folders"
+    base_folders+=$'\n'"${new_base%$'\n'}"; all_folders+="$new_base"
+  elif [[ "$segment" == *git* && "$segment" =~ [[:space:]](-C|--git-dir|--work-tree) ]]; then
+    all_folders+="$(git_target_folders "$segment" "$base_folders")"$'\n'
   fi
-  if [[ "$segment" =~ $gh_other_repo || ( "$command_text" == *GH_REPO* && "$segment" =~ ${start}gh[[:space:]] ) ]]; then unresolved=1; fi
-  segment_folder_list[segment_count]="$folders"; segment_unresolved[segment_count]="$unresolved"
-  segment_count=$((segment_count + 1))
-  [ "$unresolved" = 0 ] || any_unresolved=1
-  [ -z "$folders" ] || [[ $'\n'"$run_folders" == *$'\n'"$folders"$'\n'* ]] || run_folders+="$folders"$'\n'
 done <<< "$separated"
 # Ruling RF6c (2): the judge's plain record call above only writes the local contract, so the queue never holds it.
-# The queue comes before the kill switch, so the switch never lets a visible step through. It applies when a folder a
-# step runs in is night with audience team, or a step is unresolved and any folder of the command is.
+# The queue comes before the kill switch, so the switch never lets a visible step through. It applies when any target
+# folder of the command, the hook cwd included, is night with audience team.
 queued_category=""
-if any_folder_is "night team" "$run_folders" || { [ "$any_unresolved" = 1 ] && any_folder_is "night team" "$all_folders"; }; then
+if any_folder_is "night team" "$all_folders"; then
   queued_category="$(queue_category "$command_text")" || queued_category="unreadable"  # a failed check queues the step
   [ "$queued_category" != unreadable ] || queued_category="unreadable command"
 fi
@@ -766,44 +778,41 @@ allow_covers() {  # <segment> <classes, joined by commas> <folder>
     [ "$covered" = 1 ] || return 1
   done
 }
-# Rates one risky segment by the rules of each folder it acts on (review fix 1). Ranks: 0 runs, 1 the judge decides,
-# 2 asks (queued at night), 3 queued. The strictest folder wins, and the strictest segment wins for the command.
-rate_segment() {  # <segment> <classes> <unresolved 0|1> <folders, one per line>
-  local folder rank=0 folder_rank
-  if [ "$3" = 1 ]; then  # no audience me and no allow entries: day + team, or the night rules of any folder involved
+# Rates one risky segment. Ranks: 0 runs, 1 the judge decides, 2 asks (queued at night), 3 queued. The strictest
+# segment wins for the command. Only a plain command gets the grants of the hook cwd: audience me and allow_risk_move.
+rate_segment() {  # <segment> <classes>
+  local rank
+  if [ "$plain_command" = 0 ]; then  # no grant: queued if a target folder is night + team, the judge at night, else ask
     if any_folder_is "night team" "$all_folders"; then rank=3
     elif any_folder_is night "$all_folders"; then rank=1; judge_mode=night
     else rank=2; fi
   else
-    while IFS= read -r folder; do
-      read_folder "${folder:-$cwd}"
-      case "$folder_mode $folder_audience" in
-        "night team") folder_rank=3 ;;
-        *" me")
-          if [ -z "$2" ]; then folder_rank=1; [ "$folder_mode" = day ] || judge_mode=night
-          else folder_rank=0; run_by_audience=1; [ -n "$run_mode" ] || run_mode="$folder_mode"; fi ;;
-        *)
-          if [ -n "$2" ] && allow_covers "$1" "$2" "${folder:-$cwd}"; then
-            folder_rank=0
-            [ -n "$allow_note" ] || allow_note="wStack day: allow_risk_move ${2//,/ and } covers $reason. Undo: $(allow_risk_move_undo "${2%%,*}" "${folder:-$cwd}")"
-          else folder_rank=2; fi ;;
-      esac
-      [ "$folder_rank" -le "$rank" ] || rank="$folder_rank"
-    done <<< "${4:-$cwd}"
+    read_folder "$cwd"
+    case "$folder_mode $folder_audience" in
+      "night team") rank=3; queue_folder="$cwd" ;;
+      *" me")
+        if [ -z "$2" ]; then rank=1; [ "$folder_mode" = day ] || judge_mode=night
+        else rank=0; run_by_audience=1; run_mode="$folder_mode"; fi ;;
+      *)
+        if [ -n "$2" ] && allow_covers "$1" "$2" "$cwd"; then
+          rank=0
+          [ -n "$allow_note" ] || allow_note="wStack day: allow_risk_move ${2//,/ and } covers $reason. Undo: $(allow_risk_move_undo "${2%%,*}" "$cwd")"
+        else rank=2; fi ;;
+    esac
   fi
   [ "$rank" -le "$risky_rank" ] || risky_rank="$rank"
 }
-# Every risky segment counts: the first reason names the step, and each segment is rated by its own folders.
+# Every risky segment counts: the first reason names the step.
 first_reason="" undo=yes risky_rank=0 judge_mode=day run_mode="" run_by_audience=0 allow_note="" segment_index=0
 while IFS= read -r segment; do
-  segment_bases="${segment_folder_list[segment_index]}" segment_unknown="${segment_unresolved[segment_index]}"
+  segment_bases="${segment_base_list[segment_index]}"
   segment_index=$((segment_index + 1))
   reason="" step_class=""
   judge_segment "$segment"
   [ -n "$reason" ] || continue
   [ -n "$first_reason" ] || first_reason="$reason"
   case ",$step_class," in *,repo-delete,*|*,r2-delete,*) undo=no ;; esac
-  rate_segment "$segment" "$step_class" "$segment_unknown" "$segment_bases"
+  rate_segment "$segment" "$step_class"
 done <<< "$separated"
 reason="$first_reason"
 

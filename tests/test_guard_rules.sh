@@ -204,10 +204,15 @@ for clock in "$night_clock" "$day_clock"; do
   else
     assert "$when: from a me repository, gh -R: asks" '[ "$decision" = ask ]'
   fi
-  # From a team repository into an audience me repository: the me rules apply.
+  # From a team repository into an audience me repository: no grant (review fix 2), and the cwd's team rule queues at night.
   write_settings "$feature_repo" team; write_settings "$main_repo" me
   for cmd in "$c_push" "$cd_merge"; do
-    rule Bash "$cmd"; assert "$when: from a team repository into a me repository: $cmd: runs" '[ "$decision" = allow ] && [[ "$reason" == "wStack $when: audience me runs"* ]]'
+    rule Bash "$cmd"
+    if [ "$when" = night ]; then
+      assert "$when: from a team repository into a me repository: $cmd: queued by the cwd's rule" '[ "$decision" = deny ] && [[ "$reason" == *"for $feature_repo (audience team)." ]]'
+    else
+      assert "$when: from a team repository into a me repository: $cmd: no grant, asks" '[ "$decision" = ask ]'
+    fi
   done
   rule Bash "$other_merge"
   if [ "$when" = night ]; then
@@ -231,6 +236,58 @@ rule Bash "cd \$X && gh pr merge 1"; assert "day, from a me repository: a cd to 
 # A cd into a repository on its default branch makes a bare push a push to the default branch.
 write_settings "$feature_repo" me; write_settings "$main_repo" team
 rule Bash "cd $main_repo && git push"; assert "day: a bare push after a cd into a repository on main: asks as push-main" '[ "$decision" = ask ]'
+
+# Review fix 2: the reviewer's probes. The hook cwd is feature_repo (audience me), and main_repo is a team repository.
+# A command that is not plain gets no grant: by day it asks; at night a night + team target queues it, else the judge.
+write_settings "$feature_repo" me; write_settings "$main_repo" team; mkdir -p "$main_repo/sub"
+team_name="${main_repo##*/}"
+while IFS='|' read -r label cmd night_expect; do
+  [ -n "$label" ] || continue
+  rm -f "$risk_contract"
+  export WSTACK_CLOCK="$day_clock"; rule Bash "$cmd"
+  assert "day, from a me repository: $label: asks" '[ "$decision" = ask ]'
+  export WSTACK_CLOCK="$night_clock"; rule Bash "$cmd"
+  case "$night_expect" in
+    queue) assert "night, from a me repository: $label: queued for the team repository" '[ "$decision" = deny ] && [[ "$reason" == *"waits in the morning queue for "*"$team_name"*" (audience team)." ]]' ;;
+    judge) assert "night, from a me repository: $label: the judge decides" '[ "$decision" = deny ] && [[ "$reason" == "wStack night: no risk judgment"* ]]' ;;
+  esac
+done <<EOF
+two cds|cd /tmp && cd $main_repo && git push --force origin wstack/x|queue
+pushd and popd|pushd $main_repo; git push -f origin wstack/x; popd|queue
+two -C, force|git -C $feature_repo -C $main_repo push -f origin wstack/x|queue
+relative -C into the team repository|git -C ../$team_name push -f origin wstack/x|queue
+env GH_REPO|env GH_REPO=x gh pr merge 1|judge
+if cd team; then merge|if cd $main_repo; then gh pr merge 1; fi|queue
+bash -c cd team and merge|bash -c 'cd $main_repo && gh pr merge 1'|queue
+git --git-dir of the team repository|git --git-dir=$main_repo/.git push -f origin wstack/x|queue
+gh pr merge with another repository's URL|gh pr merge https://github.com/acme/other/pull/1|judge
+gh api merge in another repository|gh api -X PUT repos/acme/other/pulls/1/merge|judge
+EOF
+# A plain push to a task branch through two -C folders: it runs by day, and the team target queues it at night.
+export WSTACK_CLOCK="$day_clock"; rule Bash "git -C $feature_repo -C $main_repo push origin wstack/x"
+assert "day, from a me repository: two -C, a task branch push: runs" '[ "$decision" = pass ]'
+export WSTACK_CLOCK="$night_clock"; rule Bash "git -C $feature_repo -C $main_repo push origin wstack/x"
+assert "night, from a me repository: two -C, a task branch push: queued for the team repository" '[ "$decision" = deny ] && [ "$reason" = "$(queue_reason "a git push" "$main_repo")" ]'
+# A failed cd never hides a visible step from the queue of a night + team cwd.
+write_settings "$feature_repo" team
+for cmd in 'cd /nonexistent-dir 2>/dev/null; git push origin wstack/x' 'cd /nonexistent-dir || true; gh pr comment 1 --body x'; do
+  rule Bash "$cmd"; assert "night, team cwd: $cmd: queued" '[ "$decision" = deny ] && [[ "$reason" == *"for $feature_repo (audience team)." ]]'
+done
+# A relative -C is joined once: a bare push in a subfolder of a repository on main asks by day.
+export WSTACK_CLOCK="$day_clock"
+rule Bash 'git -C sub push' "" "$main_repo"; assert "day: git -C sub push in a repository on main: asks" '[ "$decision" = ask ]'
+rule Bash "git -C $team_name push" "" "${main_repo%/*}"; assert "day: git -C <repo> push from its parent folder: asks" '[ "$decision" = ask ]'
+# The positive case: a plain force push in an audience me cwd still runs, at night and by day.
+write_settings "$feature_repo" me
+for clock in "$night_clock" "$day_clock"; do
+  export WSTACK_CLOCK="$clock"; rule Bash 'git push --force origin wstack/x'
+  assert "clock $clock: a plain force push in a me cwd runs" '[ "$decision" = allow ] && [[ "$reason" == *"audience me runs"* ]]'
+done
+# Review fix 2 (D): every spelling of a merge that deletes the branch needs the branch-delete entry too.
+set_mode day team "$(printf 'allow_risk_move:\n  - move: merge\n    undo: gh pr reopen\n')"
+for cmd in 'gh pr merge 1 -sd' 'gh pr merge 1 -ds' 'gh pr merge 1 --delete-branch=true'; do
+  rule Bash "$cmd"; assert "day, audience team: a merge entry alone does not cover $cmd" '[ "$decision" = ask ]'
+done
 
 # Ruling 2: a repository with no settings file is always day, audience team, even at 23:30.
 clear_mode; rm -f "$risk_contract"
