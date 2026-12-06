@@ -714,7 +714,7 @@ while IFS= read -r segment; do
   [[ ! "$segment" =~ $wstack_folder_move ]] || add_mode_reason "$mode_files_reason"
   if [[ "$segment" =~ $mode_call && ! "$segment" =~ $free_mode_call ]]; then
     if [[ "$segment" =~ $settings_call ]]; then add_mode_reason "wStack: only the user changes the mode or the settings of a repository"
-    else add_mode_reason "wStack: the guard cannot read this wstack-mode.sh call, so only the user runs it"
+    else add_mode_reason "wStack: the guard cannot read this wstack-mode.sh call, so only the user runs it. To read the mode, run wstack-mode.sh status or report alone, as one command"
     fi
   fi
 done <<< "$separated"

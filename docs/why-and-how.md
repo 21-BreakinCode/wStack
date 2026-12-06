@@ -95,7 +95,9 @@ Problem: an agent that runs alone can do a step that it cannot take back. Exampl
 
 How: the work happens in a worktree on a task branch, so the default branch stays clean. Verify writes the undo steps under `## Decisions` and proves that they work. The spec gets an undo rating from the risk map in the service contract, and Verify rates the changed files again. The guard runs its rules first. The `audience` of the repository decides a risky step: `me` runs it and records it, and `team` queues it at night and asks by day. An `allow_risk_move` entry in `wStack.yaml` (a move, an undo command, and a reason) lets one day-time team step run without the ask. A grant, from `audience: me` or from an entry, applies only to a plain command that provably runs in the session repository. A command with `cd`, `git -C`, another folder, or a push to anything but a named remote of the repository does not get it. The `risk-judge` agent rates only a night step that no rule places, and it returns proceed, hold, or stop. Hold and stop wait for the user. The judge records its judgment from a command file (`--command-file`), so the record holds the exact command, and the guard looks it up. By day the guard asks the user for such a step.
 
-Files: `scripts/guard.sh`, `scripts/risk_rate.py`, `scripts/risk-record.sh`, `agents/risk-judge.md`, `skills/mode/SKILL.md`, `hooks/hooks.json`.
+The queue does not need a task. A session can still start ticket work without a task and hold its outward steps only in chat. To stop that, `scripts/ticket-nudge.sh` runs on each prompt in a repository with a service contract and no open task. A prompt with a ticket key or a work word gets the mode, the audience, and that the user starts a task with `/wstack:start-task`.
+
+Files: `scripts/guard.sh`, `scripts/risk_rate.py`, `scripts/risk-record.sh`, `scripts/ticket-nudge.sh`, `agents/risk-judge.md`, `skills/mode/SKILL.md`, `hooks/hooks.json`.
 
 Known limit: the guard watches Bash commands. A post through an MCP tool, such as a Slack or Jira message, is outside its scope, so the night queue does not hold it. See `docs/roadmap.md`.
 
