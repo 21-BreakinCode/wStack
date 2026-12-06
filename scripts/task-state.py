@@ -23,7 +23,8 @@ usage: task-state.py init <task_dir>
          blockers. --smoke-check must be an id in checks[]. It also sets updated_at, and files_touched from
          "git diff --name-only <base_commit>..HEAD" in workspace_cwd of spec.md.
        task-state.py good <task_dir>
-         Sets last_good_commit to HEAD in workspace_cwd of spec.md (the task branch).
+         Sets last_good_commit to HEAD in workspace_cwd of spec.md. It refuses when the branch there is not
+         task_branch of spec.md, so a later reset to last_good_commit stays on the task branch.
        task-state.py job <job_dir> --next TEXT [--task-dir DIR] [--blocker TEXT]... [--done ID]...
                          [--agent NAME]... [--shell TEXT]...
          Writes <job_dir>/job.json. With --task-dir, the task fields, done, and blockers come from that task's
@@ -282,7 +283,14 @@ def command_handoff(args):
 def command_good(args):
     state_path = os.path.join(args.task_dir, "state.json")
     state = read_checked(state_path)
-    head = git(workspace_of(args.task_dir), "rev-parse", "HEAD").strip()
+    workspace = workspace_of(args.task_dir)
+    task_branch = frontmatter_value(os.path.join(args.task_dir, "spec.md"), "task_branch")
+    current_branch = git(workspace, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    if not task_branch or current_branch != task_branch:
+        raise Refused("good: %s is on branch %s, not on task_branch %r of spec.md. A reset to this commit would leave "
+                      "the task branch. Fix: run git switch %s in %s, then run good again."
+                      % (workspace, current_branch, task_branch, task_branch or "<task_branch>", workspace))
+    head = git(workspace, "rev-parse", "HEAD").strip()
     write_checked(dict(state, handoff=dict(state["handoff"], last_good_commit=head, updated_at=now_iso())), state_path)
     print("last_good_commit: %s" % head)
 

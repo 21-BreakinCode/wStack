@@ -20,7 +20,7 @@ This file shows the current design only. History goes to `CHANGELOG.md`, and dec
 | Early victory | A fresh agent sees progress and calls the task done | Verification plan, evidence lines, the plan lock, the JSON check list, the review gate |
 | Messy handoff | The next session builds on a broken or unknown state | Task folder state, status router, orientation, pause and handover |
 | Self-evaluation bias | The builder praises its own work | Reviewer agent in a fresh context, evidence from the real product |
-| Scope drift and patch loops | The target moves, and patches pile up | Approved spec, re-review after each edit, retry limit, wrong-spec path |
+| Scope drift and patch loops | The target moves, and patches pile up | Approved spec, re-review after each edit, retry limit, reset to the last good commit, wrong-spec path |
 | Unsafe autonomy | The agent runs a step that it cannot undo | Worktree, undo steps, undo rating, guard rules, audience, risk judge |
 | Stopping to ask | The agent stops for the user who is away | Night and day mode, night stop hook, night decisions table, morning queue |
 | Stale code knowledge | The agent works from an old picture of the service | Service contract, contract reader, contract hook |
@@ -87,9 +87,9 @@ Bet: a model is a lenient judge of its own work, and a separate skeptic is easie
 
 Problem: the target moves during the work, and the agent patches on top of patches.
 
-How: any edit after a review needs a new review of that edit. Execute and Verify share one retry counter, `retries` in `run-log.md`, and the task stops for the user at the retry limit (3 by default). When the plan contradicts the goal, Verify sends the spec back to Confirmation for a new approval instead of a new patch.
+How: any edit after a review needs a new review of that edit. Execute and Verify share one retry counter, `retries` in `run-log.md`, and the task stops for the user at the retry limit (3 by default). When the plan contradicts the goal, Verify sends the spec back to Confirmation for a new approval instead of a new patch. After the second failed try, the agent throws the patches away: `git reset --hard <last_good_commit>` on the task branch, then a new approach named in the run log. Verify step 1 and the orientation smoke check set `last_good_commit` with `task-state.py good`, which refuses a branch that is not `task_branch`. A `step` line keeps the old `HEAD`, so `git reset --hard <old HEAD>` undoes the reset. `task-state.py reset-passes` runs after it. The counter stays. With no `last_good_commit` or no `state.json`, the old path runs. No guard rule names a reset, so the guard and the risk judge never see it (`tests/test_guard_reset.sh`).
 
-Files: `skills/start-task/references/verify.md` ("An edit after the last review", "Count the try", "A check fails"), `skills/start-task/references/execute.md` ("Retry").
+Files: `skills/start-task/references/verify.md` ("An edit after the last review", "Count the try", "Reset to the last good commit", "A check fails"), `skills/start-task/references/execute.md` ("Retry"), `scripts/task-state.py` (`good`, `reset-passes`).
 
 Bet: without a fixed target and a stop rule, the model loops on surface fixes.
 

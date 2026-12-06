@@ -25,6 +25,7 @@ cat >"$task_dir/spec.md" <<EOF
 task_id: $task_id
 status: executing
 workspace_cwd: $repo
+task_branch: main
 ---
 
 ## Verification plan
@@ -112,6 +113,13 @@ assert "handoff: no flag exits 1" '[ "$rc" = 1 ]'
 # good
 run good "$task_dir"
 assert "good: last_good_commit is HEAD of workspace_cwd" '[ "$rc" = 0 ] && [ "$(jq_state .handoff.last_good_commit)" = "$(git -C "$repo" rev-parse HEAD)" ]'
+good_sha="$(jq_state .handoff.last_good_commit)"
+git -C "$repo" switch -q -c other-branch
+git -c user.name=t -c user.email=t@t -C "$repo" commit -q --allow-empty -m other
+run good "$task_dir"
+assert "good: a branch that is not task_branch is refused, named, and changes nothing" \
+  '[ "$rc" = 1 ] && [[ "$err" == *other-branch*main* ]] && [[ "$err" == *"git switch main"* ]] && [ "$(jq_state .handoff.last_good_commit)" = "$good_sha" ]'
+git -C "$repo" switch -q main
 
 # job
 job_dir="$work_dir/job"; mkdir -p "$job_dir"
