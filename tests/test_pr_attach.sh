@@ -9,6 +9,8 @@ export HOME="$work_dir/home"; mkdir -p "$HOME/.wstack"
 export PATH="$repo_root/tests/fixtures/bin:$PATH"
 export WSTACK_EVIDENCE_ROOT="$work_dir/evidence"
 export FAKE_LOG="$work_dir/gh.log"
+export WSTACK_CLOCK="1 12 0"  # day: a settings file in the folder that runs this test never queues the pull request
+cd "$work_dir"
 echo "body" > "$work_dir/body.md"
 ffmpeg -loglevel error -f lavfi -i testsrc=duration=1:size=320x180:rate=1 -frames:v 1 "$work_dir/shot.png"
 cwebp -quiet "$work_dir/shot.png" -o "$work_dir/shot.webp"
@@ -116,18 +118,25 @@ for bad_id in "" ".." "a/b" "2026-01-01-a b" "../2026-01-01-x"; do
   assert "bad task id '$bad_id' exits $expected" '[ "$status" -eq "$expected" ]'
   assert "bad task id '$bad_id' runs no gh and keeps files" '[ ! -s "$FAKE_LOG" ] && [ -d "$WSTACK_EVIDENCE_ROOT/keep" ]'
 done
+# Night with audience team: the pull request waits in the morning queue.
+night_repo="$work_dir/night repo"; git init -q -b main "$night_repo"
+printf 'night: 22:00-08:00\naudience: team\n' > "$night_repo/wStack.yaml"
 : > "$FAKE_LOG"
-touch "$HOME/.wstack/quiet"
-quiet_status=0
-out="$(run)" || quiet_status=$?
-assert "quiet: exit 4" '[ "$quiet_status" -eq 4 ]'
-assert "quiet: held line" '[[ "$out" == *"held: quiet mode"* ]]'
-assert "quiet: no gh call" '[ ! -s "$FAKE_LOG" ]'
-assert "quiet: one quiet entry, category pull request" '[ "$(jq -r "[.[] | select(.source == \"quiet\" and .category == \"pull request\")] | length" "$HOME/.wstack/risk-contract.json")" = 1 ]'
+queue_status=0
+out="$(cd "$night_repo" && WSTACK_CLOCK="1 23 30" run)" || queue_status=$?
+assert "queue: exit 4" '[ "$queue_status" -eq 4 ]'
+assert "queue: queued line" '[ "$out" = "queued: night" ]'
+assert "queue: no gh call" '[ ! -s "$FAKE_LOG" ]'
+assert "queue: one queue entry, category pull request" '[ "$(jq -r "[.[] | select(.source == \"queue\" and .category == \"pull request\")] | length" "$HOME/.wstack/risk-contract.json")" = 1 ]'
 bad_status=0
-bash "$script" --task-id bad --title T --body-file "$work_dir/body.md" --max-mb 5 >/dev/null 2>&1 || bad_status=$?
-assert "quiet: bad input still exits 1" '[ "$bad_status" -eq 1 ]'
-rm -f "$HOME/.wstack/quiet" "$HOME/.wstack/risk-contract.json"
+(cd "$night_repo" && WSTACK_CLOCK="1 23 30" bash "$script" --task-id bad --title T --body-file "$work_dir/body.md" --max-mb 5 >/dev/null 2>&1) || bad_status=$?
+assert "queue: bad input still exits 1" '[ "$bad_status" -eq 1 ]'
+rm -f "$HOME/.wstack/risk-contract.json"
+: > "$FAKE_LOG"
+printf 'night: 22:00-08:00\naudience: me\n' > "$night_repo/wStack.yaml"
+out="$(cd "$night_repo" && WSTACK_CLOCK="1 23 30" run)"
+assert "night, audience me: the pull request is made" 'grep -q "pr create" "$FAKE_LOG" && [[ "$out" == *"/pull/1"* ]]'
+printf 'night: 22:00-08:00\naudience: team\n' > "$night_repo/wStack.yaml"
 
 # --head: an open pull request on the branch is reused, and no second one is made
 : > "$FAKE_LOG"
@@ -140,10 +149,9 @@ assert "head: no pr create and no attach" '! grep -q "pr create" "$FAKE_LOG" && 
 out="$(run --head wstack/demo)"
 assert "head: no open pr creates one" 'grep -q "pr create" "$FAKE_LOG" && [[ "$out" == *"/pull/1"* ]]'
 : > "$FAKE_LOG"
-touch "$HOME/.wstack/quiet"
-quiet_status=0
-out="$(FAKE_PR_LIST='[{"number":7,"url":"https://github.com/o/r/pull/7"}]' run --head wstack/demo)" || quiet_status=$?
-assert "head: quiet mode still exits 4 and looks up nothing" '[ "$quiet_status" -eq 4 ] && [ ! -s "$FAKE_LOG" ]'
-rm -f "$HOME/.wstack/quiet" "$HOME/.wstack/risk-contract.json"
+queue_status=0
+out="$(cd "$night_repo" && WSTACK_CLOCK="1 23 30" FAKE_PR_LIST='[{"number":7,"url":"https://github.com/o/r/pull/7"}]' run --head wstack/demo)" || queue_status=$?
+assert "head: the queue still exits 4 and looks up nothing" '[ "$queue_status" -eq 4 ] && [ ! -s "$FAKE_LOG" ]'
+rm -f "$HOME/.wstack/risk-contract.json"
 
 finish

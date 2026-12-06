@@ -36,7 +36,7 @@ levels="$(run_py 'print(" ".join(str(rc.level_for(u, r)) for u, r in
 assert "level_for: local 0, self 1, others 2, undo no 3, shared 3" '[ "$levels" = "0 1 2 3 3" ]'
 decisions="$(run_py 'print(" ".join(rc.decision_for(s, l, q) for s, l, q in
   [("judge", 0, False), ("judge", 1, True), ("judge", 2, False), ("judge", 2, True), ("judge", 3, False),
-   ("judge", 3, True), ("quiet", 2, False), ("quiet", 2, True), ("consent", 3, False), ("consent", 3, True)]))' 2>&1 || true)"
+   ("judge", 3, True), ("queue", 2, False), ("queue", 2, True), ("consent", 3, False), ("consent", 3, True)]))' 2>&1 || true)"
 assert "decision_for: every source in both modes" \
   '[ "$decisions" = "proceed proceed proceed hold stop stop hold hold stop stop" ]'
 expected_sha="$(printf '%s\n%s' "$service_dir" "git push" | shasum -a 256 | cut -d' ' -f1)"
@@ -61,12 +61,12 @@ assert "entry time is ISO UTC" 'jq -r ".[0].time" "$contract" | grep_all -E "^[0
 contract_mode="$(stat -c %a "$contract" 2>/dev/null || stat -f %Lp "$contract" 2>/dev/null || true)"
 assert "contract file mode is 0600" '[ "$contract_mode" = 600 ]'
 
-assert "quiet record is hold level 2" '[ "$("$BASH" "$record" --source quiet --cwd "$service_dir" --command "git push" --category "git push" --reason held 2>&1)" = "hold level 2" ]'
-assert "quiet entry keeps undo and reach empty" '[ "$(jq -c ".[-1] | [.undo, .reach, .task_id]" "$contract")" = "[null,null,null]" ]'
+assert "queue record is hold level 2" '[ "$("$BASH" "$record" --source queue --cwd "$service_dir" --command "git push" --category "git push" --reason held 2>&1)" = "hold level 2" ]'
+assert "queue entry keeps undo and reach empty" '[ "$(jq -c ".[-1] | [.undo, .reach, .task_id]" "$contract")" = "[null,null,null]" ]'
 assert "consent record is stop level 3" '[ "$("$BASH" "$record" --source consent --cwd "$service_dir" --command "bash stack-confirm-tree.sh x" --category "tree approval" --reason "user yes" 2>&1)" = "stop level 3" ]'
 judge_record "drop database" yes local >/dev/null 2>&1 || true
 assert "judge undo no is stop level 3" '[ "$(judge_record "drop database" no local 2>&1)" = "stop level 3" ]'
-assert "judge others outside quiet mode goes on" '[ "$(judge_record "gh pr comment 1" yes others 2>&1)" = "proceed level 2" ]'
+assert "judge others outside the queue goes on" '[ "$(judge_record "gh pr comment 1" yes others 2>&1)" = "proceed level 2" ]'
 night_team_repo="$work_dir/night-team-repo"; mkdir -p "$night_team_repo"; git -C "$night_team_repo" init -q
 printf 'flip: day %s\n' "$(( $(date +%s) + 3600 ))" >"$night_team_repo/wStack.yaml"
 night_judge() {  # <command> <undo> <reach>: a judgment in the night team repository
@@ -80,8 +80,8 @@ assert "judge others at night in a team repository is held" '[ "$(night_judge "g
 for bad_call in "--source maybe --cwd $service_dir --command x --category c --reason r" \
                 "--source judge --cwd $service_dir --command x --category c --reason r" \
                 "--source judge --cwd $service_dir --command x --category c --undo maybe --reach self --undo-steps s --reason r" \
-                "--source quiet --cwd relative/dir --command x --category c --reason r" \
-                "--source quiet --cwd $service_dir --command x --category c"; do
+                "--source queue --cwd relative/dir --command x --category c --reason r" \
+                "--source queue --cwd $service_dir --command x --category c"; do
   set -f; bad_status="$(exit_code_of "$BASH" "$record" $bad_call)"; set +f
   assert "bad call exits 2: $bad_call" '[ "$bad_status" = 2 ]'
 done
@@ -91,7 +91,7 @@ assert "lookup finds a fresh judgment" '[ "$(lookup "gh pr merge 1 --merge")" = 
 assert "lookup returns the newest judgment" '[ "$(lookup "drop database")" = stop ]'
 assert "lookup of an unknown step is none" '[ "$(lookup "gh pr merge 9")" = none ]'
 assert "lookup is bound to the folder" '[ "$("$BASH" "$record" lookup --cwd /w/other --command "gh pr merge 1 --merge" 2>&1)" = none ]'
-assert "lookup ignores a quiet entry" '[ "$(lookup "git push")" = none ]'
+assert "lookup ignores a queue entry" '[ "$(lookup "git push")" = none ]'
 assert "lookup ignores a consent entry" '[ "$(lookup "bash stack-confirm-tree.sh x")" = none ]'
 append_aged 61 "git push origin aged" || true
 assert "lookup ignores a judgment 61 minutes old" '[ "$(lookup "git push origin aged")" = none ]'
@@ -104,7 +104,7 @@ rm -f "$contract"
 write_twenty() {  # <writer name>
   local step=1
   while [ "$step" -le 20 ]; do
-    "$BASH" "$record" --source quiet --cwd "$service_dir" --command "step $1-$step" --category test --reason r >/dev/null
+    "$BASH" "$record" --source queue --cwd "$service_dir" --command "step $1-$step" --category test --reason r >/dev/null
     step=$((step + 1))
   done
 }
@@ -119,17 +119,17 @@ assert "the lock folder is gone" '[ ! -e "$HOME/.wstack/risk-contract.lock" ]'
 
 lock_dir="$HOME/.wstack/risk-contract.lock"
 mkdir "$lock_dir"
-"$BASH" "$record" --source quiet --cwd "$service_dir" --command "after the lock" --category test --reason r >/dev/null 2>&1 & waiting_writer=$!
+"$BASH" "$record" --source queue --cwd "$service_dir" --command "after the lock" --category test --reason r >/dev/null 2>&1 & waiting_writer=$!
 sleep 1
 assert "a held lock makes the writer wait" '[ "$(jq length "$contract")" = 40 ]'
 rmdir "$lock_dir"
 waiting_status=0; wait "$waiting_writer" || waiting_status=$?
 assert "the writer goes on when the lock is free" '[ "$waiting_status" = 0 ] && [ "$(jq length "$contract")" = 41 ]'
 mkdir "$lock_dir"; cp "$contract" "$work_dir/before-busy-lock"
-assert "a lock younger than 30 s still waits: record exits 1 after 5 s" '[ "$(exit_code_of "$BASH" "$record" --source quiet --cwd "$service_dir" --command x --category c --reason r)" = 1 ]'
+assert "a lock younger than 30 s still waits: record exits 1 after 5 s" '[ "$(exit_code_of "$BASH" "$record" --source queue --cwd "$service_dir" --command x --category c --reason r)" = 1 ]'
 assert "a lock younger than 30 s: the file is unchanged" 'cmp -s "$contract" "$work_dir/before-busy-lock"'
 python3 -c 'import os, sys, time; os.utime(sys.argv[1], (time.time() - 60, time.time() - 60))' "$lock_dir"
-stale_status="$(exit_code_of "$BASH" "$record" --source quiet --cwd "$service_dir" --command "after a stale lock" --category c --reason r)"
+stale_status="$(exit_code_of "$BASH" "$record" --source queue --cwd "$service_dir" --command "after a stale lock" --category c --reason r)"
 assert "a lock older than 30 s is broken: record exits 0 and adds an entry" \
   '[ "$stale_status" = 0 ] && [ "$(jq length "$contract")" = 42 ] && [ ! -e "$lock_dir" ] && ! ls "$HOME/.wstack" | grep_all stale'
 term_status=0
@@ -143,7 +143,7 @@ rm -rf "$lock_dir"
 printf '[{"broken"' >"$contract"; cp "$contract" "$work_dir/corrupt-copy"
 assert "corrupt contract: lookup is none" '[ "$("$BASH" "$record" lookup --cwd "$service_dir" --command x 2>/dev/null)" = none ]'
 corrupt_status=0
-corrupt_warning="$("$BASH" "$record" --source quiet --cwd "$service_dir" --command "after corrupt" --category c --reason r 2>&1 >/dev/null)" || corrupt_status=$?
+corrupt_warning="$("$BASH" "$record" --source queue --cwd "$service_dir" --command "after corrupt" --category c --reason r 2>&1 >/dev/null)" || corrupt_status=$?
 assert "corrupt contract: record exits 0 with one warning line" '[ "$corrupt_status" = 0 ] && [ "$(printf "%s\n" "$corrupt_warning" | grep -c .)" = 1 ]'
 moved_aside="$(ls "$HOME/.wstack" | grep '^risk-contract\.json\.corrupt-' || true)"
 assert "corrupt contract: the file is moved aside unchanged" '[ -n "$moved_aside" ] && cmp -s "$HOME/.wstack/$moved_aside" "$work_dir/corrupt-copy"'
@@ -151,11 +151,11 @@ assert "corrupt contract: the new entry lands in a new array" '[ "$(jq -c "[leng
 [ -z "$moved_aside" ] || rm -f "$HOME/.wstack/$moved_aside"
 printf '{}' >"$contract"
 assert "a contract that is not an array: moved aside, record exits 0" \
-  '[ "$(exit_code_of "$BASH" "$record" --source quiet --cwd "$service_dir" --command x --category c --reason r)" = 0 ] && [ "$(jq length "$contract")" = 1 ] && ls "$HOME/.wstack" | grep_all "^risk-contract\.json\.corrupt-"'
+  '[ "$(exit_code_of "$BASH" "$record" --source queue --cwd "$service_dir" --command x --category c --reason r)" = 0 ] && [ "$(jq length "$contract")" = 1 ] && ls "$HOME/.wstack" | grep_all "^risk-contract\.json\.corrupt-"'
 rm -f "$contract"
 
 judge_record "npm test" yes local >/dev/null 2>&1 || true
-"$BASH" "$record" --source quiet --cwd "$service_dir" --command "git push origin main" --category "git push" --reason held >/dev/null 2>&1 || true
+"$BASH" "$record" --source queue --cwd "$service_dir" --command "git push origin main" --category "git push" --reason held >/dev/null 2>&1 || true
 "$BASH" "$record" --source consent --cwd "$service_dir" --command "bash stack-confirm-subs.sh x" --category "substitution approval" --reason "user yes" >/dev/null 2>&1 || true
 append_aged 600000 "old step" 2>/dev/null || true
 report_out="$("$BASH" "$mode" report 2>&1 || true)"
@@ -183,7 +183,9 @@ record_in() {  # <source> <cwd> <command>
   "$BASH" "$record" --source "$1" --cwd "$2" --command "$3" --category test --reason r 2>&1
 }
 assert "queue record is hold level 2" '[ "$(record_in queue "$queue_repo" "git push old")" = "hold level 2" ]'
-assert "quiet is stored as queue" '[ "$(record_in quiet "$queue_repo" "git push quiet-alias")" = "hold level 2" ] && [ "$(jq -r ".[-1].source" "$contract")" = queue ]'
+quiet_out="$(record_in quiet "$queue_repo" "git push quiet-alias")" && quiet_status=0 || quiet_status=$?  # handled: the check below wants exit 2
+assert "--source quiet exits 2 and names queue, and records nothing" '[ "$quiet_status" = 2 ] && [[ "$quiet_out" == *"use --source queue"* ]] && [ "$(jq -r ".[-1].command" "$contract")" = "git push old" ]'
+record_in queue "$queue_repo" "git push second" >/dev/null  # the second hold that the counts below expect
 assert "night record is proceed level 1" '[ "$(record_in night "$queue_repo" "git push night")" = "proceed level 1" ]'
 assert "night record takes its level from undo and reach" '[ "$("$BASH" "$record" --source night --cwd "$queue_repo" --command "gh pr comment 5" --category test --undo yes --reach others --reason r 2>&1)" = "proceed level 2" ]'
 assert "night record with undo no is still proceed" '[ "$("$BASH" "$record" --source night --cwd "$queue_repo" --command "rm data" --category test --undo no --reach local --reason r 2>&1)" = "proceed level 3" ]'

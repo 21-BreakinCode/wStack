@@ -45,7 +45,7 @@ GH_WRITES = (  # (command group, write verbs, category)
 )
 MAX_DEPTH = 8
 READ_ONLY_ACTIONS = {"risk-record.sh": {"lookup"}, "risk_contract.py": {"lookup", "report", "held-count"}}
-FREE_SOURCES = {"consent", "quiet"}  # a record with these sources opens no step
+FREE_SOURCES = {"consent", "queue"}  # a record with these sources opens no step
 FAN_OUT = {"xargs", "parallel"}  # they add words that the guard cannot see
 EXPANSION = re.compile(r"[$`*?\[{]")  # a word that the shell can expand into more words, as $x into --source judge
 
@@ -252,7 +252,7 @@ def source_values(args: list) -> list:
 
 def record_call_held(words: list, index: int) -> bool:
     """A risk script call passes only as a read-only action, or as a risk-record.sh call in literal words where each
-    --source value is consent or quiet. A script name with no words after it is no call, as in git add risk-record.sh."""
+    --source value is consent or queue. A script name with no words after it is no call, as in git add risk-record.sh."""
     script, args = _basename(words[index]), words[index + 1:]
     if any(_basename(word) in FAN_OUT for word in words[:index]):
         return True

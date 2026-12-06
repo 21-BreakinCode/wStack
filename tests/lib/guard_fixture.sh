@@ -67,11 +67,24 @@ up_plan="$HOME/.wstack/stacks/up-stack/plan.json"
 mkdir -p "$work_dir/failing-python"; printf '#!/bin/sh\nexit 1\n' > "$work_dir/failing-python/python3"
 chmod +x "$work_dir/failing-python/python3"
 risk_contract="$HOME/.wstack/risk-contract.json"
-quiet_entries() { jq '[.[] | select(.source == "quiet")] | length' "$risk_contract" 2>/dev/null || echo 0; }
-check_held() {  # <category> <command>: quiet mode denies and records one entry with this category
-  before="$(quiet_entries)"; actual="$(decide "$2")"; held="$1"
-  assert "quiet: $1: $2" '[ "$actual" = deny ] && [ "$(quiet_entries)" = "$((before + 1))" ] && [ "$(jq -r ".[-1].category" "$risk_contract")" = "$held" ]'
+source_entries() { jq --arg source "$1" '[.[] | select(.source == $source)] | length' "$risk_contract" 2>/dev/null || echo 0; }  # expected: no contract yet counts 0
+queue_entries() { source_entries queue; }
+check_queued() {  # <category> <command>: night with audience team denies and records one queue entry with this category
+  before="$(queue_entries)"; actual="$(decide "$2")"; queued="$1"
+  assert "queue: $1: $2" '[ "$actual" = deny ] && [ "$(queue_entries)" = "$((before + 1))" ] && [ "$(jq -r ".[-1].category" "$risk_contract")" = "$queued" ]'
 }
+queue_reason() { echo "wStack night: $1 waits in the morning queue for this repository (audience team)."; }
+# set_mode <night|day> <me|team> [<allow block>]: the settings file in both repositories, and the clock that picks the mode.
+night_clock="1 23 30" day_clock="1 12 0"
+set_mode() {
+  local repo
+  for repo in "$main_repo" "$feature_repo"; do
+    printf 'night: 22:00-08:00\naudience: %s\n%s' "$2" "${3-}" > "$repo/wStack.yaml"
+  done
+  if [ "$1" = night ]; then export WSTACK_CLOCK="$night_clock"; else export WSTACK_CLOCK="$day_clock"; fi
+}
+clear_mode() { rm -f "$main_repo/wStack.yaml" "$feature_repo/wStack.yaml"; export WSTACK_CLOCK="$night_clock"; }  # no file is day, even at 23:30
+clear_mode
 now_ms() { python3 -c 'import time; print(int(time.time() * 1000))'; }
 timed_decision() {  # <command>: sets decision and elapsed_ms for the guard under /bin/bash
   local start_ms; start_ms="$(now_ms)"
@@ -89,8 +102,9 @@ run_guard() {  # <tool> <command> [<file_path>] [<cwd>]: sets decision ("pass" f
   decision="$(printf '%s' "$output" | jq -r '.hookSpecificOutput.permissionDecision // empty')"; decision="${decision:-pass}"
   reason="$(printf '%s' "$output" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' | sed '/^If you say yes: /d')"
 }
-consent_entries() { jq '[.[] | select(.source == "consent")] | length' "$risk_contract" 2>/dev/null || echo 0; }
-away() { run_guard "$@"; away_decisions+=" $decision"; }  # <tool> <command> [<file_path>] [<cwd>]: keeps each decision for RF3d
+consent_entries() { source_entries consent; }
+night_entries() { source_entries night; }
+at_night() { run_guard "$@"; night_decisions+=" $decision"; }  # <tool> <command> [<file_path>] [<cwd>]: keeps each decision for RF3d
 record_judgment() {  # <undo> <reach> <command> [<minutes ago>]: a judge entry for the command in $feature_repo
   python3 - "$repo_root/scripts/lib" "$feature_repo" "$@" <<'EOF'
 import sys; sys.path.insert(0, sys.argv[1])
@@ -102,7 +116,7 @@ rc.append({"time": when.strftime("%Y-%m-%dT%H:%M:%SZ"), "source": "judge", "cwd"
            "decision": rc.decision_for("judge", level, False), "reason": "test", "task_id": None})
 EOF
 }
-consent_reason() { echo "wStack away mode: $1 needs the user's own yes. It waits in the held list."; }
+consent_reason() { echo "wStack night: $1 needs the user's own yes. It waits in the morning queue."; }
 
 make_stack_fixture() {  # rule 1: a stack with a main repo, a feature tree, and its plan.json
   stack_main="$work_dir/ws/example-service"

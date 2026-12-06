@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Sleep enforcement: the guard denies AskUserQuestion, and the Stop hook blocks a reply that ends with a question,
-# only in a session with an open wStack task and decision sleep.
+# Night enforcement: the guard denies AskUserQuestion, and the Stop hook blocks a reply that ends with a question,
+# only in a session with an open wStack task at night in its repository.
 set -euo pipefail
 repo_root="${BASH_SOURCE[0]}"; repo_root="${repo_root%/*}"; [ "$repo_root" != "${BASH_SOURCE[0]}" ] || repo_root=.; repo_root="$(cd "$repo_root/.." && pwd)"
 source "$repo_root/tests/_assert.sh"
@@ -13,7 +13,9 @@ unset CLAUDE_CODE_SESSION_ID CLAUDE_PLUGIN_OPTION_VAULT_PATH
 
 repo="$work_dir/my repo"
 git init -q -b main "$repo"
-printf 'decision: sleep\n' >"$repo/wStack.yaml"
+printf 'night: 22:00-08:00\n' >"$repo/wStack.yaml"
+night_clock="1 23 30" day_clock="1 12 0"
+export WSTACK_CLOCK="$night_clock"
 spec="$WSTACK_VAULT_PATH/Tasks/2026-12-05-alpha/work/spec.md"
 mkdir -p "$(dirname "$spec")"
 write_spec() {  # <status>
@@ -33,16 +35,14 @@ ask_reason() {
     | bash "$repo_root/scripts/guard.sh" | jq -r '.hookSpecificOutput.permissionDecisionReason'
 }
 
-assert "AskUserQuestion in a sleep task session is denied" '[ "$(ask_decision s-task)" = deny ]'
-assert "the deny reason names sleep-decisions.md and the task" '[[ "$(ask_reason s-task)" == *sleep-decisions.md* && "$(ask_reason s-task)" == *2026-12-05-alpha* ]]'
-assert "the deny reason names the way to lift it" '[[ "$(ask_reason s-task)" == *"/wstack-set decision interact"* ]]'
+night_ask_text="wStack night is on for task 2026-12-05-alpha: do not ask the user. Pick the option by \"night\" in skills/start-task/references/decisions.md, and append a row to night-decisions.md. /wstack:mode day lifts this for this repository."
+assert "AskUserQuestion in a task session at night is denied" '[ "$(ask_decision s-task)" = deny ]'
+assert "the deny reason is the night text" '[ "$(ask_reason s-task)" = "$night_ask_text" ]'
 assert "AskUserQuestion in another session passes" '[ "$(ask_decision s-other)" = pass ]'
 touch "$HOME/.wstack/guard-off"
 assert "AskUserQuestion with the kill switch passes" '[ "$(ask_decision s-task)" = pass ]'
 rm -f "$HOME/.wstack/guard-off"
-printf 'decision: interact\n' >"$repo/wStack.yaml"
-assert "AskUserQuestion with decision interact passes" '[ "$(ask_decision s-task)" = pass ]'
-printf 'decision: sleep\n' >"$repo/wStack.yaml"
+assert "AskUserQuestion by day passes" '[ "$(WSTACK_CLOCK="$day_clock" ask_decision s-task)" = pass ]'
 assert "hooks.json routes AskUserQuestion to the guard" \
   '[ "$(jq -r '"'"'.hooks.PreToolUse[] | select(.matcher == "AskUserQuestion") | .hooks[0].command'"'"' "$repo_root/hooks/hooks.json")" = "bash \"\${CLAUDE_PLUGIN_ROOT}/scripts/guard.sh\"" ]'
 
@@ -73,9 +73,9 @@ stop_output() {  # <session id> [<stop_hook_active>] [<message>]: what the Stop 
     '{hook_event_name:"Stop", session_id:$sid, cwd:$cwd, stop_hook_active:$active, last_assistant_message:$msg}' \
     | python3 "$repo_root/scripts/sleep_stop.py"
 }
-assert "Stop: a question in a sleep task session is blocked" '[ "$(stop_output s-task | jq -r .decision)" = block ]'
+assert "Stop: a question in a task session at night is blocked" '[ "$(stop_output s-task | jq -r .decision)" = block ]'
 assert "Stop: the block reason names the task" '[[ "$(stop_output s-task | jq -r .reason)" == *2026-12-05-alpha* ]]'
-assert "Stop: a report in a sleep task session passes" '[ -z "$(stop_output s-task false "All tests pass.")" ]'
+assert "Stop: a report in a task session at night passes" '[ -z "$(stop_output s-task false "All tests pass.")" ]'
 assert "Stop: stop_hook_active passes" '[ -z "$(stop_output s-task true)" ]'
 assert "Stop: another session passes" '[ -z "$(stop_output s-other)" ]'
 for running_status in drafting verifying; do
@@ -87,15 +87,14 @@ for waiting_status in awaiting-approval waiting-user awaiting-ship awaiting-deli
   assert "Stop: status $waiting_status passes" '[ -z "$(stop_output s-task)" ]'
 done
 write_spec executing
-printf 'decision: interact\n' >"$repo/wStack.yaml"
-assert "Stop: decision interact passes" '[ -z "$(stop_output s-task)" ]'
-printf 'decision: sleep\n' >"$repo/wStack.yaml"
+assert "Stop: by day passes" '[ -z "$(WSTACK_CLOCK="$day_clock" stop_output s-task)" ]'
+assert "Stop: the block reason says night, and names night-decisions.md" '[[ "$(stop_output s-task | jq -r .reason)" == "wStack night is on for task "*night-decisions.md* ]] && ! stop_output s-task | grep_all -i -E "sleep|away|interact"'
 bad_output="$(printf 'not json' | python3 "$repo_root/scripts/sleep_stop.py")" && bad_exit=0 || bad_exit=$?
 assert "Stop: bad input passes with exit 0" '[ -z "$bad_output" ] && [ "$bad_exit" = 0 ]'
 assert "Stop: bad input is logged in errors.log, so it is not swallowed" 'grep -q "sleep_stop.py: .*not json\|sleep_stop.py: .*Expecting value" "$HOME/.wstack/errors.log"'
 rm -f "$HOME/.wstack/errors.log"
 ghost_output="$(jq -n --arg cwd "$work_dir/no such folder" '{tool_name:"AskUserQuestion", tool_input:{}, cwd:$cwd, session_id:"s-task"}' | bash "$repo_root/scripts/guard.sh")"
-assert "guard: a status that cannot run lets the ask through and logs why" '[ -z "$ghost_output" ] && grep -q "guard.sh: sleep check failed" "$HOME/.wstack/errors.log"'
+assert "guard: a status that cannot run lets the ask through and logs why" '[ -z "$ghost_output" ] && grep -q "guard.sh: night check failed" "$HOME/.wstack/errors.log"'
 assert "guard: the log line names the reason, not an empty colon" '! grep -q ": $" "$HOME/.wstack/errors.log" && grep -qi "no such file\|not a directory\|cannot" "$HOME/.wstack/errors.log"'
 rm -f "$HOME/.wstack/errors.log"
 read_only_home="$work_dir/ro home"; mkdir -p "$read_only_home"; chmod 500 "$read_only_home"

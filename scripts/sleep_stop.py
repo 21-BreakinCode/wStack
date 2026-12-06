@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stop hook: in a wStack task session with sleep or away on, a reply must not end by waiting for the user.
+"""Stop hook: in a wStack task session at night, a reply must not end by waiting for the user.
 
 It blocks once when the last reply ends with a question or an offer while the task runs on its own.
 It lets the stop through on any error, and always on the second pass (stop_hook_active).
@@ -83,9 +83,9 @@ def log_error(message: str) -> None:
 
 def block_reason(task_id: str) -> str:
     return (
-        f"wStack sleep mode is on for task {task_id}, and this reply ends with a question or an offer. "
-        'Do not wait for the user: decide by "sleep" in skills/start-task/references/decisions.md, '
-        "log the row in sleep-decisions.md, and go on. If the step needs the user's own yes, "
+        f"wStack night is on for task {task_id}, and this reply ends with a question or an offer. "
+        'Do not wait for the user: decide by "night" in skills/start-task/references/decisions.md, '
+        "log the row in night-decisions.md, and go on. If the step needs the user's own yes, "
         "append a stop item and set status to waiting-user first."
     )
 

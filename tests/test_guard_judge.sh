@@ -34,50 +34,58 @@ fan_out_call="printf '%s\\n' --source ju''dge | xargs bash /p/scripts/risk-recor
 consent_extra_call="bash /p/scripts/risk-record.sh --source consent $record_args \$extra"
 two_sources_call="bash /p/scripts/risk-record.sh --source consent --source judge $record_args"
 nested_call="bash -c 'bash /p/scripts/risk-record.sh --source jud\"\"ge $record_args'"
-quiet_call='bash /p/scripts/risk-record.sh --source quiet --cwd /w --command "gh pr comment 1" --category x --reason x'
+queue_call='bash /p/scripts/risk-record.sh --source queue --cwd /w --command "gh pr comment 1" --category x --reason x'
+quiet_call='bash /p/scripts/risk-record.sh --source quiet --cwd /w --command "gh pr comment 1" --category x --reason x'  # the old name opens nothing now, so only the judge passes
 lookup_call='bash /p/scripts/risk-record.sh lookup --cwd /w --command "gh pr merge 1"'
 report_call='python3 /p/scripts/lib/risk_contract.py report --since 2026-11-29T00:00:00Z'
 git_add_call='git add scripts/risk-record.sh'
 ask_reason="wStack: only the wstack:risk-judge agent records a judgment"
-deny_reason="wStack away mode: only the wstack:risk-judge agent records a judgment"
-# Each line: <flag file or none>|<agent_type>|<command variable>|<decision>|<reason>
+deny_reason="wStack night: only the wstack:risk-judge agent records a judgment"
+# The hook cwd is outside a repository, so its settings file is the one in that folder. 23:30 is in its night window.
+export WSTACK_CLOCK="1 23 30"
+# Each line: <night, guard-off, or none>|<agent_type>|<command variable>|<decision>|<reason>
 while IFS='|' read -r flag agent call expected expected_reason; do
-  rm -f "$HOME/.wstack/away" "$HOME/.wstack/guard-off"
-  [ "$flag" = none ] || touch "$HOME/.wstack/$flag"
+  rm -f "$work_dir/wStack.yaml" "$HOME/.wstack/guard-off"
+  case "$flag" in
+    night) printf 'night: 22:00-08:00\n' > "$work_dir/wStack.yaml" ;;
+    guard-off) touch "$HOME/.wstack/guard-off" ;;
+  esac
   run_guard "$agent" "${!call}"
   assert "$flag, agent ${agent:-none}, $call: $expected" '[ "$decision" = "$expected" ] && [ "$reason" = "$expected_reason" ]'
 done <<EOF
 none||judge_call|ask|$ask_reason
-away||judge_call|deny|$deny_reason
-away|general-purpose|judge_call|deny|$deny_reason
-away||judge_quoted_call|deny|$deny_reason
+night||judge_call|deny|$deny_reason
+night|general-purpose|judge_call|deny|$deny_reason
+night||judge_quoted_call|deny|$deny_reason
 guard-off||judge_call|ask|$ask_reason
 none|wstack:risk-judge|judge_call|pass|
-away|wstack:risk-judge|judge_call|pass|
-away|risk-judge|judge_call|deny|$deny_reason
-away|my-risk-judge|judge_call|deny|$deny_reason
+night|wstack:risk-judge|judge_call|pass|
+night|risk-judge|judge_call|deny|$deny_reason
+night|my-risk-judge|judge_call|deny|$deny_reason
 none||consent_call|pass|
-away||consent_call|pass|
+night||consent_call|pass|
 none||split_quote_call|ask|$ask_reason
-away||split_quote_call|deny|$deny_reason
-away||backslash_call|deny|$deny_reason
-away||joined_call|deny|$deny_reason
-away||abbreviated_call|deny|$deny_reason
-away||variable_call|deny|$deny_reason
-away||unparsable_call|deny|$deny_reason
-away||split_name_call|deny|$deny_reason
-away||contract_py_call|deny|$deny_reason
-away||fan_out_call|deny|$deny_reason
-away||consent_extra_call|deny|$deny_reason
-away||two_sources_call|deny|$deny_reason
-away||nested_call|deny|$deny_reason
-away|wstack:risk-judge|split_quote_call|pass|
-none||quiet_call|pass|
-away||quiet_call|pass|
+night||split_quote_call|deny|$deny_reason
+night||backslash_call|deny|$deny_reason
+night||joined_call|deny|$deny_reason
+night||abbreviated_call|deny|$deny_reason
+night||variable_call|deny|$deny_reason
+night||unparsable_call|deny|$deny_reason
+night||split_name_call|deny|$deny_reason
+night||contract_py_call|deny|$deny_reason
+night||fan_out_call|deny|$deny_reason
+night||consent_extra_call|deny|$deny_reason
+night||two_sources_call|deny|$deny_reason
+night||nested_call|deny|$deny_reason
+night|wstack:risk-judge|split_quote_call|pass|
+none||queue_call|pass|
+night||queue_call|pass|
+none||quiet_call|ask|$ask_reason
+night||quiet_call|deny|$deny_reason
 none||lookup_call|pass|
-away||lookup_call|pass|
-away||report_call|pass|
-away||git_add_call|pass|
+night||lookup_call|pass|
+night||report_call|pass|
+night||git_add_call|pass|
 EOF
 
 finish

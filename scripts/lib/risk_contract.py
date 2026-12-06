@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 LOCK_WAIT_S = 5
 STALE_LOCK_S = 30
-FIXED_LEVELS = {"queue": 2, "quiet": 2, "consent": 3}  # shortcut: "quiet" is the old name of "queue", kept until the guard and pr-attach record "queue" (0.27.0 Task 4)
+FIXED_LEVELS = {"queue": 2, "consent": 3}
 REPORT_GROUPS = (("proceed", "Went on"), ("hold", "Held"), ("stop", "Stopped"))
 
 
@@ -40,7 +40,7 @@ def level_for(undo: str, reach: str) -> int:
 def decision_for(source: str, level: int, quiet: bool) -> str:
     if source == "night":
         return "proceed"
-    if source in ("queue", "quiet"):
+    if source == "queue":
         return "hold"
     if source == "consent" or level == 3:
         return "stop"
@@ -195,7 +195,7 @@ def report_md(since: str | None, cwd: str | None = None) -> str:
 
 
 def _record(args: argparse.Namespace) -> str:
-    source = "queue" if args.source == "quiet" else args.source  # the old name is stored under the new one
+    source = args.source
     level = FIXED_LEVELS.get(source)
     if level is None and source == "night" and args.undo is None and args.reach is None:
         level = 1
@@ -216,7 +216,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="risk_contract.py")
     actions = parser.add_subparsers(dest="action", required=True)
     record = actions.add_parser("record")
-    record.add_argument("--source", required=True, choices=["judge", "queue", "quiet", "consent", "night"])
+    record.add_argument("--source", required=True, choices=["judge", "queue", "quiet", "consent", "night"])  # quiet only to name its replacement in main
     record.add_argument("--category", required=True)
     record.add_argument("--undo", choices=["yes", "no"])
     record.add_argument("--reach", choices=["local", "self", "others", "shared"])
@@ -254,6 +254,8 @@ def main(argv: list[str]) -> int:
     if args is None:
         parser = _parser()
         args = parser.parse_args(argv)
+        if args.action == "record" and args.source == "quiet":
+            parser.error("--source quiet is gone since 0.27.0: use --source queue")
         if args.action in ("record", "lookup"):
             if (args.command is None) == (args.command_file is None):
                 parser.error("give exactly one of --command and --command-file")

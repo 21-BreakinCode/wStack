@@ -53,10 +53,10 @@ if [ -d "$gh_dir" ]; then  # each run deletes gh/, so an input inside it would b
 fi
 
 source "$script_dir/lib/modes.sh"
-if quiet_on; then
-  bash "$script_dir/risk-record.sh" --source quiet --cwd "$PWD" --command "pr-attach.sh --task-id $task_id --title $title" \
-    --category "pull request" --reason "quiet mode holds the pull request" --task "$task_id" >/dev/null || true  # expected: risk-record prints its own error, and the hold still applies
-  echo "held: quiet mode"
+if queue_on; then
+  bash "$script_dir/risk-record.sh" --source queue --cwd "$PWD" --command "pr-attach.sh --task-id $task_id --title $title" \
+    --category "pull request" --reason "night queues the pull request (audience team)" --task "$task_id" >/dev/null || true  # expected: risk-record prints its own error, and the queue still applies
+  echo "queued: night"
   exit 4
 fi
 

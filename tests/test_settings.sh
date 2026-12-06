@@ -237,10 +237,10 @@ guard_decision() {  # <cwd> <tool> <command> [<file_path>]
   output="$(printf '%s' "$payload" | bash "$repo_root/scripts/guard.sh")"
   if [ -z "$output" ]; then echo pass; else jq -r '.hookSpecificOutput.permissionDecision' <<<"$output"; fi
 }
-assert "guard: quiet project holds a push" '[ "$(guard_decision "$repo" Bash "git push origin feature")" = deny ]'
-assert "guard: the held push is in the queue count" '[ "$(cd "$repo" && bash "$repo_root/scripts/wstack-mode.sh" status | sed -n "s/^queue: //p")" = 1 ]'
+assert "guard: night, audience team, queues a push" '[ "$(guard_decision "$repo" Bash "git push origin feature")" = deny ]'
+assert "guard: the queued push is in the queue count" '[ "$(cd "$repo" && bash "$repo_root/scripts/wstack-mode.sh" status | sed -n "s/^queue: //p")" = 1 ]'
 plain_repo="$work_dir/plain repo"; git init -q -b main "$plain_repo"
-assert "guard: a project without the file is not held" '[ "$(guard_decision "$plain_repo" Bash "git push origin main")" = ask ]'
+assert "guard: a project without the file is day: a push to main asks" '[ "$(guard_decision "$plain_repo" Bash "git push origin main")" = ask ]'
 assert "guard: Write of wStack.yaml asks" '[ "$(guard_decision "$no_repo" Write "" "$repo/wStack.yaml")" = ask ]'
 assert "guard: Edit of WSTACK.YAML asks" '[ "$(guard_decision "$no_repo" Edit "" "$repo/WSTACK.YAML")" = ask ]'
 assert "guard: a Bash write asks" '[ "$(guard_decision "$no_repo" Bash "echo dev_mode: to_remote > wStack.yaml")" = ask ]'
@@ -251,10 +251,10 @@ assert "guard: grep reads it" '[ "$(guard_decision "$no_repo" Bash "grep -n dev_
 assert "guard: ls finds it" '[ "$(guard_decision "$no_repo" Bash "ls /r/wStack.yaml && echo found >&2")" = pass ]'
 record_judge() { bash "$repo_root/scripts/risk-record.sh" --source judge --cwd "$repo" --command "gh pr create" \
   --category "a pull request" --undo yes --reach others --undo-steps "gh pr close" --reason test; }
-assert "judge: level 2 in a quiet project holds" '[ "$(record_judge)" = "hold level 2" ]'
-assert "judge: lookup in a quiet project holds" '[ "$(bash "$repo_root/scripts/risk-record.sh" lookup --cwd "$repo" --command "gh pr create")" = hold ]'
+assert "judge: level 2 at night in a team project holds" '[ "$(record_judge)" = "hold level 2" ]'
+assert "judge: lookup at night in a team project holds" '[ "$(bash "$repo_root/scripts/risk-record.sh" lookup --cwd "$repo" --command "gh pr create")" = hold ]'
 printf 'flip: night %s\n' "$(( $(date +%s) + 3600 ))" >"$repo/wStack.yaml"
-assert "guard: sleep denies a Write of the file" '[ "$(guard_decision "$repo" Write "" "$repo/wStack.yaml")" = deny ]'
+assert "guard: night denies a Write of the file" '[ "$(guard_decision "$repo" Write "" "$repo/wStack.yaml")" = deny ]'
 
 # wstack-mode.sh init writes the file once, and the guard lets it run.
 init_repo="$work_dir/init repo"; git init -q -b main "$init_repo"
