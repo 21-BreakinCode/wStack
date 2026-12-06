@@ -2,22 +2,35 @@
 # Project settings in wStack.yaml at the repository root. Source this file.
 # device left in 0.26.3: the Plannotator Inbox shows every ask on the laptop and the phone, so nothing reads it.
 set -euo pipefail
+case "${BASH_SOURCE[0]}" in */*) source "${BASH_SOURCE[0]%/*}/frontmatter.sh" ;; *) source frontmatter.sh ;; esac  # fm_replace: a write keeps the file mode
 
-# settings_clock prints "<weekday 1-7> <hour 0-23> <minute 0-59>" in the zone of WSTACK_TIMEZONE, else in UTC+8.
-# WSTACK_CLOCK overrides it for tests, and a WSTACK_CLOCK without minutes means minute 0.
-settings_clock() {
-  if [ -n "${WSTACK_CLOCK:-}" ]; then printf '%s\n' "$WSTACK_CLOCK"; return 0; fi
-  local zone="${WSTACK_TIMEZONE:-}" zone_file="/usr/share/zoneinfo/${WSTACK_TIMEZONE:-}"
-  case "$zone" in /*|*..*) zone_file="" ;; esac  # a path, not a zone name
-  # date reads an unknown zone as UTC without an error, so only a file of the zone database counts.
-  if [ -n "$zone" ] && [ ! -f "$zone_file" ]; then
-    echo "wStack: WSTACK_TIMEZONE=$zone is not a zone name such as Asia/Taipei. wStack uses UTC+8." >&2
-    zone=""
+risk_moves="push-main force-push merge branch-delete repo-delete r2-delete deploy"  # the moves an allow_risk_move entry can name
+night_window_re='^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$'  # HH:MM-HH:MM
+
+# settings_time_init sets settings_time to "<epoch> <weekday 1-7> <hour 0-23> <minute 0-59>" with one date start per
+# shell: a caller that reads the time many times calls it first, so its subshells reuse it. The clock is in the zone of
+# WSTACK_TIMEZONE, else UTC+8; the epoch has no zone. WSTACK_NOW and WSTACK_CLOCK override them for tests, and a
+# WSTACK_CLOCK without minutes means minute 0. A changed override reads again.
+settings_time="" settings_time_key=""
+settings_time_init() {
+  local key="${WSTACK_NOW:-}|${WSTACK_CLOCK:-}" zone="${WSTACK_TIMEZONE:-}" zone_file="/usr/share/zoneinfo/${WSTACK_TIMEZONE:-}"
+  local epoch weekday hour minute
+  [ -z "$settings_time" ] || [ "$settings_time_key" != "$key" ] || return 0  # expected: the time of this shell is read already
+  if [ -n "${WSTACK_NOW:-}" ] && [ -n "${WSTACK_CLOCK:-}" ]; then
+    epoch="$WSTACK_NOW"
+  else
+    case "$zone" in /*|*..*) zone_file="" ;; esac  # a path, not a zone name
+    # date reads an unknown zone as UTC without an error, so only a file of the zone database counts.
+    if [ -z "${WSTACK_CLOCK:-}" ] && [ -n "$zone" ] && [ ! -f "$zone_file" ]; then
+      echo "wStack: WSTACK_TIMEZONE=$zone is not a zone name such as Asia/Taipei. wStack uses UTC+8." >&2
+      zone=""
+    fi
+    IFS=' ' read -r epoch weekday hour minute <<<"$(TZ="${zone:-UTC-8}" date '+%s %u %H %M')"
   fi
-  local weekday hour minute
-  read -r weekday hour minute <<<"$(TZ="${zone:-UTC-8}" date '+%u %H %M')"
-  printf '%s %s %s\n' "$weekday" "$((10#$hour))" "$((10#$minute))"  # 10# reads 08 and 09 as decimal
+  [ -z "${WSTACK_CLOCK:-}" ] || IFS=' ' read -r weekday hour minute <<<"$WSTACK_CLOCK"
+  settings_time="${WSTACK_NOW:-$epoch} $weekday $((10#$hour)) $((10#${minute:-0}))" settings_time_key="$key"  # 10# reads 08 and 09 as decimal
 }
+settings_clock() { settings_time_init; printf '%s\n' "${settings_time#* }"; }  # "<weekday> <hour> <minute>"
 
 main_worktree() {  # <dir>: the folder of the main worktree of the repository of dir. Fails outside a repository.
   local main_top
@@ -78,7 +91,7 @@ settings_set() {
   case "$key:$value" in
     audience:me|audience:team) new_line="$key: $value" ;;
     night:*)
-      [[ "$value" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || { echo "settings: night $value is not HH:MM-HH:MM" >&2; return 1; }
+      [[ "$value" =~ $night_window_re ]] || { echo "settings: night $value is not HH:MM-HH:MM" >&2; return 1; }
       new_line="$key: $value" ;;
     device:*) echo "settings: device is gone since 0.26.3, because the Plannotator Inbox shows every ask on the laptop and the phone: delete the device line of wStack.yaml" >&2; return 1 ;;
     decision:*|dev_mode:*) echo "settings: $(settings_gone_text "$key")" >&2; return 1 ;;
@@ -94,38 +107,44 @@ settings_set() {
     FNR == (read_line ? read_line : template_line) { print new_line; done = 1; next }
     done && index($0, key ":") == 1 { next }  # a later key line is never read, and it would come back after a default
     { print }
-    END { if (!done) print new_line }' "$file" "$file" >"$temp_file" && mv "$temp_file" "$file"
+    END { if (!done) print new_line }' "$file" "$file" >"$temp_file" && fm_replace "$temp_file" "$file"
 }
 
 # ---- night mode (0.27.0) ----
 
-settings_now_epoch() { printf '%s\n' "${WSTACK_NOW:-$(date +%s)}"; }
+settings_now_epoch() { settings_time_init; printf '%s\n' "${settings_time%% *}"; }
 
 settings_window() {  # [dir]: HH:MM-HH:MM, default 22:00-08:00
   local default_window=22:00-08:00 file raw
   file="$(settings_file "${1:-$PWD}")" || { echo "$default_window"; return 0; }  # handled: no file means the default window
   raw="$(settings_raw_value "$file" night)"
   if [ -z "$raw" ]; then echo "$default_window"; return 0; fi
-  if [[ "$raw" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$ ]]; then echo "$raw"; return 0; fi
+  if [[ "$raw" =~ $night_window_re ]]; then echo "$raw"; return 0; fi
   echo "settings: night: $raw is not HH:MM-HH:MM: uses $default_window" >&2
   echo "$default_window"
 }
 
-settings_audience() {  # [dir]: me or team, default team
-  local file
+settings_audience() {  # [dir]: me or team, default team. A bad value warns on stderr.
+  local file value
   file="$(settings_file "${1:-$PWD}")" || { echo team; return 0; }  # handled: no file means the default
-  if [ "$(settings_raw_value "$file" audience)" = me ]; then echo me; else echo team; fi
+  value="$(settings_raw_value "$file" audience)"
+  case "$value" in
+    me) echo me ;;
+    ""|team) echo team ;;
+    *) echo "settings: audience: $value is not me or team: uses team" >&2; echo team ;;
+  esac
 }
 
 window_minutes() {  # <window>: "<start minute> <end minute>" of the day
   local window="$1"
   echo "$((10#${window:0:2} * 60 + 10#${window:3:2})) $((10#${window:6:2} * 60 + 10#${window:9:2}))"
 }
-clock_minute() { local weekday hour minute; IFS=' ' read -r weekday hour minute <<<"$(settings_clock)"; echo "$((hour * 60 + ${minute:-0}))"; }
+clock_minute() { local epoch weekday hour minute; settings_time_init; IFS=' ' read -r epoch weekday hour minute <<<"$settings_time"; echo "$((hour * 60 + minute))"; }
 floor_now_epoch() { local now; now="$(settings_now_epoch)"; echo "$((now - now % 60))"; }
 
 settings_next_edge_epoch() {  # [dir]: epoch of the next window edge, in whole minutes. An edge at this minute counts a day later.
   local start end now_minute to_start to_end
+  settings_time_init
   IFS=' ' read -r start end <<<"$(window_minutes "$(settings_window "${1:-$PWD}")")"
   now_minute="$(clock_minute)"
   to_start=$(( (start - now_minute + 1439) % 1440 + 1 )); to_end=$(( (end - now_minute + 1439) % 1440 + 1 ))
@@ -134,22 +153,27 @@ settings_next_edge_epoch() {  # [dir]: epoch of the next window edge, in whole m
 
 settings_last_night_start_epoch() {  # [dir]: epoch of the latest window start at or before now, in whole minutes
   local start end
+  settings_time_init
   IFS=' ' read -r start end <<<"$(window_minutes "$(settings_window "${1:-$PWD}")")"
   echo "$(( $(floor_now_epoch) - 60 * ((($(clock_minute) - start) % 1440 + 1440) % 1440) ))"
 }
 
 flip_line() {  # <file>: "<night|day> <epoch>" of the flip line. Nothing when there is none. A bad line warns.
   local line flip_mode flip_epoch
-  line="$(grep -m1 '^flip:' "$1")" || return 0  # expected: no flip line is the normal case
-  IFS=' ' read -r _ flip_mode flip_epoch <<<"$line"
-  if [[ "$flip_mode" =~ ^(night|day)$ && "$flip_epoch" =~ ^[0-9]+$ ]]; then echo "$flip_mode $flip_epoch"; return 0; fi
-  echo "settings: flip line '$line' is not 'flip: night|day <epoch>': ignored" >&2
+  while IFS= read -r line || [ -n "$line" ]; do  # bash, not grep: no program start
+    [[ "$line" == flip:* ]] || continue
+    IFS=' ' read -r _ flip_mode flip_epoch <<<"$line"
+    if [[ "$flip_mode" =~ ^(night|day)$ && "$flip_epoch" =~ ^[0-9]+$ ]]; then echo "$flip_mode $flip_epoch"; return 0; fi
+    echo "settings: flip line '$line' is not 'flip: night|day <epoch>': ignored" >&2
+    return 0
+  done <"$1"
 }
 
 # mode_with_source [dir]: night window 22:00-08:00 | day window 22:00-08:00 | night flip until 08:00 | day flip until 22:00 | day no wStack.yaml
 mode_with_source() {
   local dir="${1:-$PWD}" file window flip flip_mode flip_epoch start end now_minute until_minute
   file="$(settings_file "$dir")" || { echo "day no wStack.yaml"; return 0; }  # handled: the answer is the day line
+  settings_time_init
   window="$(settings_window "$dir")"
   flip="$(flip_line "$file")"
   now_minute="$(clock_minute)"
@@ -175,21 +199,25 @@ settings_flip() {
   case "$flip_mode" in night|day|auto) ;; *) echo "settings: flip needs night, day, or auto, not $flip_mode" >&2; return 1 ;; esac
   next_edge="$(settings_next_edge_epoch "$dir")"
   temp_file="$(mktemp "$file.XXXXXX")"
-  { grep -v '^flip:' "$file" || true; [ "$flip_mode" = auto ] || echo "flip: $flip_mode $next_edge"; } >"$temp_file" && mv "$temp_file" "$file"  # expected: grep -v exits 1 when no line is left
+  { grep -v '^flip:' "$file" || true; [ "$flip_mode" = auto ] || echo "flip: $flip_mode $next_edge"; } >"$temp_file" && fm_replace "$temp_file" "$file"  # expected: grep -v exits 1 when no line is left
 }
+
+# The awk value() of an allow_risk_move line: a quoted value ends at its closing quote. allow_risk_entries and
+# allow_risk_remove both read entries with it.
+allow_value_awk='
+  function value(text, drop_comment,   quote, close_at) {
+    sub(/^[^:]*:[ \t]*/, "", text); quote = substr(text, 1, 1)
+    if (quote == "\"" || quote == "'"'"'") { close_at = index(substr(text, 2), quote); if (close_at > 0) return substr(text, 2, close_at - 1) }
+    if (drop_comment) sub(/[ \t]+#.*$/, "", text)
+    sub(/[ \t]+$/, "", text); return text
+  }'
 
 # allow_risk_entries [dir]: "<move>\t<match>\t<undo>" per valid entry of the allow_risk_move block. Invalid entries warn on stderr.
 allow_risk_entries() {
   local file
   file="$(settings_file "${1:-$PWD}")" || return 0  # handled: no file means no entries
-  awk '
-    BEGIN { split("push-main force-push merge branch-delete repo-delete r2-delete deploy", names, " "); for (i in names) valid_move[names[i]] = 1 }
-    function value(text, drop_comment,   quote, close_at) {  # a quoted value ends at its closing quote
-      sub(/^[^:]*:[ \t]*/, "", text); quote = substr(text, 1, 1)
-      if (quote == "\"" || quote == "'"'"'") { close_at = index(substr(text, 2), quote); if (close_at > 0) return substr(text, 2, close_at - 1) }
-      if (drop_comment) sub(/[ \t]+#.*$/, "", text)
-      sub(/[ \t]+$/, "", text); return text
-    }
+  awk -v risk_moves="$risk_moves" "$allow_value_awk"'
+    BEGIN { split(risk_moves, names, " "); for (i in names) valid_move[names[i]] = 1 }
     function flush(   why) {
       if (!in_entry) return
       if (move == "") why = "needs move:"
@@ -210,6 +238,26 @@ allow_risk_entries() {
 }
 
 allow_risk_moves() { allow_risk_entries "${1:-$PWD}" | cut -f1,2; }  # [dir]: "<move>\t<match>" per valid entry
+allow_risk_move_names() { allow_risk_entries "${1:-$PWD}" | cut -f1; }  # [dir]: "<move>" per valid entry
+
+# allow_risk_remove <file> <move> drops every allow_risk_move entry whose move: is that move, and keeps the file mode.
+# Entries split as allow_risk_entries splits them: each "- " line starts one, and its move: can be on any line of it.
+# Fails when no line changed.
+allow_risk_remove() {
+  local file="$1" temp_file
+  temp_file="$(mktemp "$file.XXXXXX")"
+  awk -v move="$2" "$allow_value_awk"'
+    function flush() { if (entry_move != move) printf "%s", entry_text; entry_text = ""; entry_move = ""; in_entry = 0 }
+    /^allow_risk_move:/ { in_block = 1; print; next }
+    in_block && /^[^ \t#]/ { flush(); in_block = 0 }
+    !in_block { print; next }
+    /^[ \t]*-[ \t]/ { flush(); in_entry = 1; entry_line = $0; sub(/^[ \t]*-[ \t]+/, "", entry_line); if (entry_line ~ /^move:/) entry_move = value(entry_line, 1); entry_text = $0 "\n"; next }
+    in_entry { entry_text = entry_text $0 "\n"; if ($0 ~ /^[ \t]*move:/) entry_move = value($0, 1); next }
+    { print }
+    END { flush() }' "$file" >"$temp_file"
+  if cmp -s "$temp_file" "$file"; then rm -f "$temp_file"; return 1; fi
+  fm_replace "$temp_file" "$file"
+}
 
 allow_risk_move_undo() {  # <move> [dir]: the undo text of the first entry for that move
   allow_risk_entries "${2:-$PWD}" | awk -F '\t' -v move="$1" '$1 == move && !printed { print $3; printed = 1 }'
@@ -222,10 +270,12 @@ settings_gone_text() {  # <key>
   esac
 }
 
-settings_gone_keys() {  # [dir]: one line per old key present in wStack.yaml
-  local file key
+settings_gone_keys() {  # [dir]: one line per old key present in wStack.yaml, read in one pass
+  local file line has_decision=0 has_dev_mode=0
   file="$(settings_file "${1:-$PWD}")" || return 0  # handled: no file has no old keys
-  for key in decision dev_mode; do
-    if grep -q "^$key:" "$file"; then settings_gone_text "$key"; fi
-  done
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in decision:*) has_decision=1 ;; dev_mode:*) has_dev_mode=1 ;; esac
+  done <"$file"
+  [ "$has_decision" = 0 ] || settings_gone_text decision
+  [ "$has_dev_mode" = 0 ] || settings_gone_text dev_mode
 }

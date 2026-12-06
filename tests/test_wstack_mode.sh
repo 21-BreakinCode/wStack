@@ -299,6 +299,11 @@ assert "status: an error line for a bad night window" 'grep_all -x "error: night
 assert "status: an error line for a bad audience" 'grep_all -x "error: audience: Me is not me or team: uses team" <<<"$bad_value_status" && grep_all -x "audience: team" <<<"$bad_value_status"'
 assert "status: an error line for a bad flip line" 'grep_all -x "error: flip line '"'"'flip: tonight 5'"'"' is not '"'"'flip: night|day <epoch>'"'"': ignored" <<<"$bad_value_status"'
 assert "status: an error line per invalid allow entry" 'grep_all -x "error: allow_risk_move entry 1: unknown move push_main" <<<"$bad_value_status" && grep_all -x "error: allow_risk_move entry 2: needs undo:" <<<"$bad_value_status" && grep_all -x "allow: none" <<<"$bad_value_status"'
+assert "status: the bad value lines come in the order window, flip, allow, audience, each once" '[ "$(grep "^error: " <<<"$bad_value_status" | cut -d" " -f2 | tr "\n" " ")" = "night: flip allow_risk_move allow_risk_move audience: " ]'
+# Every write keeps the file mode: set, allow add, allow remove, and a flip.
+printf 'audience: team\n' >"$cmd_repo/wStack.yaml"; chmod 644 "$cmd_repo/wStack.yaml"
+run_mode set audience me >/dev/null; run_mode allow add deploy "redeploy old" why >/dev/null; run_mode allow remove deploy >/dev/null; run_mode night >/dev/null
+assert "set, allow add, allow remove, and night keep the file mode 644" '[ "$(stat -f %Lp "$cmd_repo/wStack.yaml" 2>/dev/null || stat -c %a "$cmd_repo/wStack.yaml")" = 644 ] && grep_all -x "audience: me" "$cmd_repo/wStack.yaml" && grep_all "^flip: night " "$cmd_repo/wStack.yaml"'  # expected: BSD stat first, then GNU stat
 assert "status: good settings print no error line" '! grep_all "^error:" <<<"$(printf "night: 23:00-07:00\naudience: me\n" >"$cmd_repo/wStack.yaml"; run_mode status)"'
 # A1: allow add on a file whose last line has no new line keeps that line.
 printf 'audience: me' >"$cmd_repo/wStack.yaml"
